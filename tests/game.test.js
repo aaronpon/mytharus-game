@@ -200,6 +200,18 @@ test("blacksmith: buying a weapon costs money and equips it", () => {
   el("trader-close").dispatch("click");
 });
 
+test("skills: XP levels a skill up and persists through save/load", () => {
+  k.player.skills.mining.xp = 0;
+  assert.equal(k.lvl("mining"), 1, "starts at level 1");
+  k.gainXp("mining", 100000); // plenty of XP
+  const leveled = k.lvl("mining");
+  assert.ok(leveled > 1, `mining should have leveled up (got ${leveled})`);
+  k.saveGame();
+  k.player.skills.mining.xp = 0;
+  k.loadGame();
+  assert.equal(k.lvl("mining"), leveled, "skill level persists across save/load");
+});
+
 test("runs many frames with input churn and no runtime errors", () => {
   for (const key of ["1", "2", "3", "4", "5", "6", "7", "i", "e", "b", "c", " ", "-", "="]) {
     dispatchWin("keydown", { key }); flush(1); dispatchWin("keyup", { key });

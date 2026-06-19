@@ -22,6 +22,7 @@
       <div id="hud-right">
         <div id="online" class="off">offline</div>
         <div id="cash">$500</div>
+        <button id="skills-btn" title="Skills (K)">📊</button>
         <button id="inv-btn" title="Inventory (I)">🎒</button>
         <button id="logout-btn" title="Log out">⎋</button>
       </div>
@@ -48,6 +49,14 @@
       <div class="inv-box">
         <div class="inv-head"><span>Blacksmith</span><span id="trader-cash">$0</span><button id="trader-close">✕</button></div>
         <div id="trader-body"></div>
+      </div>
+    </div>
+
+    <!-- Skills panel -->
+    <div id="skills" class="hidden">
+      <div class="inv-box">
+        <div class="inv-head"><span>Skills</span><span id="skills-total"></span><button id="skills-close">✕</button></div>
+        <div id="skills-body"></div>
       </div>
     </div>
 

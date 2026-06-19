@@ -43,6 +43,36 @@ const ARMORS = [
 ];
 const weaponDmg = () => (player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].dmg : 0);
 const armorReduce = () => (player.armorTier > 0 ? ARMORS[player.armorTier - 1].reduce : 0);
+
+// ---- skills & XP ----
+const SKILLS = [
+  { id: "combat", name: "Combat", ico: "⚔️" },
+  { id: "mining", name: "Mining", ico: "⛏️" },
+  { id: "woodcutting", name: "Woodcutting", ico: "🪓" },
+  { id: "fishing", name: "Fishing", ico: "🎣" },
+  { id: "cooking", name: "Cooking", ico: "🍳" },
+  { id: "farming", name: "Farming", ico: "🌾" },
+];
+const SKILL_CAP = 50;
+player.skills = {};
+for (const s of SKILLS) player.skills[s.id] = { xp: 0 };
+// cumulative XP to REACH a level — early levels quick, later ones slow
+function xpForLevel(l) { return Math.floor(40 * Math.pow(Math.max(0, l - 1), 1.65)); }
+function skillLevel(xp) { let l = 1; while (l < SKILL_CAP && xp >= xpForLevel(l + 1)) l++; return l; }
+function lvl(id) { return skillLevel(player.skills[id] ? player.skills[id].xp : 0); }
+function gainXp(id, amount) {
+  const sk = player.skills[id]; if (!sk) return;
+  const before = skillLevel(sk.xp);
+  sk.xp += amount;
+  const after = skillLevel(sk.xp);
+  if (after > before) {
+    const meta = SKILLS.find((s) => s.id === id);
+    toast(`⭐ ${meta.name} reached level ${after}!`);
+    floatText(player.gx, player.gy, `${meta.name} Lv ${after}`, "#ffe14a");
+    if (questHook) questHook("level", { skill: id, level: after });
+  }
+}
+let questHook = null; // set by the quest system (B) to observe progress
 let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
@@ -165,9 +195,10 @@ function attackMobs(t) {
   for (const m of mobs) { const d = Math.hypot(m.x - t.x, m.y - t.y); if (d < bd) { bd = d; best = m; } }
   if (!best || !inRange(best.x, best.y)) return false;
   const tool = TOOLS[selectedTool].id;
-  const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6);
+  const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // +1 dmg/combat level
   swing(tool === "axe" || tool === "pick" ? tool : "hand");
   best.hp -= dmg; best.hurtT = 0.25;
+  gainXp("combat", 3);
   const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
   if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
     best.x += kx / kl * 0.5; best.y += ky / kl * 0.5;
@@ -179,6 +210,8 @@ function attackMobs(t) {
     inv.meat = (inv.meat || 0) + def.meat;
     flash(`${def.label} defeated!`); floatText(best.x, best.y, `+${def.meat} meat`, "#e09078");
     spawnParticles(best.x, best.y, def.blood, 12, 30);
+    gainXp("combat", 12 + (best.maxHp || 30) * 0.3);
+    if (questHook) questHook("kill", { mob: best.type });
   } else flash(`Hit the ${def.label.toLowerCase()}`);
   return true;
 }
@@ -231,6 +264,7 @@ function catchFish() {
   const tile = fishing.tile;
   spawnParticles(tile.x, tile.y, FISH[f].color, 10, 24);
   flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`); floatText(tile.x, tile.y, `+1 ${FISH[f].name}`, FISH[f].color);
+  gainXp("fishing", 14 + (FISH[f].value || 0) * 0.2); if (questHook) questHook("fish", { fish: f });
   fishing = null;
 }
 function updateFishing(dt) {
@@ -259,6 +293,7 @@ function saveGame() {
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
       weaponTier: player.weaponTier, armorTier: player.armorTier,
       weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
+      skills: player.skills,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
@@ -288,6 +323,7 @@ function loadGame() {
     player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
     inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
     inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
+    if (d.skills) for (const s of SKILLS) if (d.skills[s.id]) player.skills[s.id].xp = d.skills[s.id].xp || 0;
     env.day = d.day || env.day; env.timeMin = d.time ?? env.timeMin;
     inv.money = d.money ?? inv.money;
     for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
@@ -373,6 +409,7 @@ addEventListener("keydown", (e) => {
   if (k === "-" || k === "_") cam.zoom = Math.max(0.5, +(cam.zoom - 0.1).toFixed(2));
   if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
   if (k === "i") toggleInventory();
+  if (k === "k") { if (skillsEl.classList.contains("hidden")) openSkills(); else closeSkills(); }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
@@ -499,7 +536,7 @@ function useToolAt(t) {
   // a ripe crop harvests with ANY tool (just tap it)
   if (ripeCropAt(t)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); }
+    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
     return;
   }
 
@@ -522,11 +559,15 @@ function useToolAt(t) {
       swing("axe"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
+      gainXp("woodcutting", 3);
       if (r === "wood") {
-        inv.wood += 2; floatText(t.x, t.y, "+2 wood", "#d2a96a"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
+        const bonus = Math.random() < lvl("woodcutting") * 0.01 ? 1 : 0; // higher level -> occasional bonus log
+        inv.wood += 2 + bonus; floatText(t.x, t.y, `+${2 + bonus} wood`, "#d2a96a"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
+        gainXp("woodcutting", 10);
         const st = activeWorld.props[activeWorld.idx(t.x, t.y)]; // a stump now — regrows later
         if (st && st.type === "stump") st.regrowAt = performance.now() / 1000 + TREE_REGROW;
         spawnPropFx("fall", t.x, t.y, st ? st.variant : 0, player.gx <= t.x ? 1 : -1); // topple away from you
+        if (questHook) questHook("chop", {});
       }
     }
   } else if (tool === "pick") {
@@ -534,10 +575,14 @@ function useToolAt(t) {
       swing("pick"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
+      gainXp("mining", 3);
       if (r === "stone") {
-        inv.stone += 2; floatText(t.x, t.y, "+2 stone", "#cdd2d4"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
+        const bonus = Math.random() < lvl("mining") * 0.01 ? 1 : 0;
+        inv.stone += 2 + bonus; floatText(t.x, t.y, `+${2 + bonus} stone`, "#cdd2d4"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
         spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
+        gainXp("mining", 10);
         if (Math.random() < 0.4) { inv.flint++; floatText(t.x, t.y - 0.4, "+1 flint", "#aab0b4"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
+        if (questHook) questHook("mine", {});
       }
     }
   } else if (tool === "hand") {
@@ -1151,10 +1196,10 @@ function equipInventory(kind, id) {
   // ---- food: raw fish/meat must be cooked at a campfire; veg/berries eat raw ----
   if (kind === "fish" && inv.fish[id] > 0) {
     if (!nearFire()) flash("Raw — cook it at a campfire (press C near flint+wood)");
-    else { inv.fish[id]--; inv.cookedFish++; floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
+    else { inv.fish[id]--; inv.cookedFish++; floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 12); if (questHook) questHook("cook", {}); }
   } else if (kind === "material" && id === "meat" && inv.meat > 0) {
     if (!nearFire()) flash("Raw meat — cook it at a campfire first");
-    else { inv.meat--; inv.cookedMeat++; floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
+    else { inv.meat--; inv.cookedMeat++; floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 14); if (questHook) questHook("cook", {}); }
   } else if (kind === "cooked") {
     if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) inv.cookedFish--; }
     else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) inv.cookedMeat--; }
@@ -1170,6 +1215,28 @@ function toggleInventory(force) {
 }
 document.getElementById("inv-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(); });
 document.getElementById("logout-btn").addEventListener("click", () => { saveGame(); clearAuth(); location.reload(); });
+
+// ---------------- skills panel ----------------
+const skillsEl = document.getElementById("skills");
+const skillsBody = document.getElementById("skills-body");
+const skillsTotalEl = document.getElementById("skills-total");
+function renderSkills() {
+  let total = 0;
+  const rows = SKILLS.map((s) => {
+    const xp = player.skills[s.id].xp, l = skillLevel(xp); total += l;
+    const cur = xpForLevel(l), next = xpForLevel(l + 1);
+    const pct = l >= SKILL_CAP ? 100 : Math.max(2, Math.floor(((xp - cur) / (next - cur)) * 100));
+    const tag = l >= SKILL_CAP ? "MAX" : `Lv ${l}`;
+    return `<div class="skill-row"><div class="skill-ico">${s.ico}</div><div class="skill-meta"><div class="skill-name"><span>${s.name}</span><span class="skill-lvl">${tag}</span></div><div class="skill-bar"><div class="skill-fill" style="width:${pct}%"></div></div></div></div>`;
+  }).join("");
+  skillsBody.innerHTML = rows;
+  skillsTotalEl.textContent = `Total Lv ${total}`;
+}
+function openSkills() { renderSkills(); skillsEl.classList.remove("hidden"); }
+function closeSkills() { skillsEl.classList.add("hidden"); }
+document.getElementById("skills-close").addEventListener("click", closeSkills);
+document.getElementById("skills-btn").addEventListener("click", (e) => { e.stopPropagation(); openSkills(); });
+skillsEl.addEventListener("click", (e) => { if (e.target === skillsEl) closeSkills(); });
 document.getElementById("inv-close").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(false); });
 invEl.addEventListener("click", (e) => {
   // ignore the tap that opened it (mobile ghost-click) before backdrop-closing
@@ -1326,6 +1393,7 @@ window.__mytharus = {
   get activeWorld() { return activeWorld; },
   get fishing() { return fishing; },
   set fishing(v) { fishing = v; },
+  gainXp, skillLevel, lvl, SKILLS,
 };
 
 // remembered session -> skip the login screen entirely
