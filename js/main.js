@@ -1,4 +1,4 @@
-import { World, CROPS, T, makeInterior } from "./world.js";
+import { World, CROPS, FISH, T, makeInterior } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 import { Net } from "./net.js";
@@ -27,7 +27,9 @@ const player = {
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
   equip: { kind: "tool", tool: "hoe" }, // what's shown in the hand
   health: 100, maxHealth: 100,
+  energy: 100, maxEnergy: 100,
 };
+let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 
 // transient visual effects
@@ -136,6 +138,38 @@ function respawnPlayer() {
   flash("You were knocked out — woke up at home");
 }
 
+// ---------------- fishing ----------------
+function startFishing(t) {
+  if (!world.inBounds(t.x, t.y) || world.ground[world.idx(t.x, t.y)] !== T.WATER) { flash("Cast toward the water"); return; }
+  if (player.energy < 4) { flash("Too tired to fish — sleep or eat"); return; }
+  player.energy = Math.max(0, player.energy - 4);
+  fishing = { state: "wait", tile: { x: t.x, y: t.y }, t: 0, biteAt: 1.5 + Math.random() * 3 };
+  swing("rod"); flash("Cast! Wait for a bite…"); updateEnergy();
+}
+function doFishing() {
+  if (!fishing) return;
+  if (fishing.state === "bite") catchFish();
+  else { fishing = null; flash("Reeled in — nothing yet"); }
+}
+function pickFish() {
+  for (const k of ["goldfish", "pufferfish", "salmon", "bass", "carp"]) if (Math.random() < FISH[k].rarity) return k;
+  return "minnow";
+}
+function catchFish() {
+  const f = pickFish();
+  inv.fish[f] = (inv.fish[f] || 0) + 1;
+  const tile = fishing.tile;
+  spawnParticles(tile.x, tile.y, FISH[f].color, 10, 24);
+  flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`);
+  fishing = null;
+}
+function updateFishing(dt) {
+  if (!fishing) return;
+  fishing.t += dt;
+  if (fishing.state === "wait" && fishing.t >= fishing.biteAt) { fishing.state = "bite"; fishing.t = 0; flash("Bite! Tap / click to hook!"); }
+  else if (fishing.state === "bite" && fishing.t > 1.0) { fishing = null; flash("It got away…"); }
+}
+
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
@@ -152,9 +186,9 @@ function saveGame() {
     for (const [i, c] of world.crops) crops.push([i, c.crop, c.stage, c.growth, c.watered ? 1 : 0]);
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, seed: world.seed, name: username,
-      px: player.gx, py: player.gy, health: player.health,
+      px: player.gx, py: player.gy, health: player.health, energy: player.energy,
       day: env.day, time: env.timeMin,
-      money: inv.money, seeds: inv.seeds, produce: inv.produce,
+      money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
       selectedSeed: inv.selectedSeed,
       ground: Array.from(world.ground), props, crops,
@@ -174,13 +208,15 @@ function loadGame() {
     for (const [i, c, s, g, w] of d.crops || []) if (CROPS[c]) world.crops.set(i, { crop: c, stage: s, growth: g, watered: !!w });
     if (typeof d.px === "number") placePlayer(d.px, d.py);
     if (typeof d.health === "number") player.health = d.health;
+    if (typeof d.energy === "number") player.energy = d.energy;
     env.day = d.day || env.day; env.timeMin = d.time ?? env.timeMin;
     inv.money = d.money ?? inv.money;
     for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
     for (const c in inv.produce) if (d.produce && c in d.produce) inv.produce[c] = d.produce[c];
+    for (const f in inv.fish) if (d.fish && f in d.fish) inv.fish[f] = d.fish[f];
     inv.wood = d.wood || 0; inv.stone = d.stone || 0; inv.berry = d.berry || 0; inv.meat = d.meat || 0;
     if (d.selectedSeed && CROPS[d.selectedSeed]) inv.selectedSeed = d.selectedSeed;
-    updateHud(); updateHotbar(); updateHealth();
+    updateHud(); updateHotbar(); updateHealth(); updateEnergy();
     return true;
   } catch { return false; }
 }
@@ -192,6 +228,7 @@ const inv = {
   money: 500,
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
+  fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
   wood: 0, stone: 0, berry: 0, meat: 0,
   selectedSeed: "turnip",
 };
@@ -205,8 +242,10 @@ const TOOLS = [
   { id: "axe",  ico: "🪓", lbl: "Axe",   key: "4" },
   { id: "pick", ico: "⚒", lbl: "Pick",  key: "5" },
   { id: "hand", ico: "✋", lbl: "Hand",  key: "6" },
+  { id: "rod",  ico: "🎣", lbl: "Rod",   key: "7" },
 ];
 let selectedTool = 0;
+const ENERGY_COST = { hoe: 2, can: 1, seed: 1, axe: 4, pick: 5, hand: 1, rod: 0 };
 
 // time
 const env = {
@@ -238,7 +277,7 @@ addEventListener("keydown", (e) => {
   if (e.target && e.target.tagName === "INPUT") return; // typing in chat/username
   const k = e.key.toLowerCase();
   keys.add(k);
-  if (k >= "1" && k <= "6") {
+  if (k >= "1" && k <= "7") {
     const idx = +k - 1;
     if (idx === selectedTool && TOOLS[idx].id === "seed") cycleSeed();
     selectTool(idx);
@@ -309,6 +348,7 @@ canvas.addEventListener("touchend", (e) => {
 
 // Tap a tile: use the current tool if it's adjacent & valid, otherwise walk there.
 function handleTap(sx, sy) {
+  if (fishing) { doFishing(); return; } // a tap hooks/reels while fishing
   const t = tileAt(sx, sy);
   if (!activeWorld.inBounds(t.x, t.y)) return;
   mouse.x = sx; mouse.y = sy;
@@ -345,6 +385,7 @@ function inRange(tx, ty) {
 function useTool() { useToolAt(env.target); }
 
 function useToolAt(t) {
+  if (fishing) { doFishing(); return; }                 // active fishing: hook/reel
   if (!t || !inRange(t.x, t.y) || !activeWorld.inBounds(t.x, t.y)) return;
   const tool = TOOLS[selectedTool].id;
   const i = activeWorld.idx(t.x, t.y);
@@ -355,40 +396,47 @@ function useToolAt(t) {
   if (Math.abs(dx) >= Math.abs(dy)) player.facing = dx > 0 ? 2 : (dx < 0 ? 1 : player.facing);
   else player.facing = dy > 0 ? 0 : 3;
 
-  if (attackMobs(t)) return; // a wolf on/near the tile takes the hit
+  if (tool === "rod") { startFishing(t); return; }
+  if (attackMobs(t)) return;                            // a wolf on/near the tile takes the hit
+
+  const cost = ENERGY_COST[tool] || 0;
+  if (cost && player.energy < cost) { flash("Too tired — sleep or eat something"); return; }
+  let acted = false;
 
   if (tool === "hoe") {
     swing("hoe");
-    if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); }
+    if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
   } else if (tool === "can") {
     swing("hoe");
-    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnParticles(t.x, t.y, "#6fb6e8", 6, 14); }
+    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnParticles(t.x, t.y, "#6fb6e8", 6, 14); acted = true; }
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (activeWorld.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); }
+    if (activeWorld.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); acted = true; }
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
-      swing("axe"); shakeProp(t.x, t.y);
+      swing("axe"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
       if (r === "wood") { inv.wood += 2; flash("Chopped! +2 wood"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30); }
     }
   } else if (tool === "pick") {
     if (prop && prop.type === "rock") {
-      swing("pick"); shakeProp(t.x, t.y);
+      swing("pick"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
       if (r === "stone") { inv.stone += 2; flash("Mined! +2 stone"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30); }
     }
   } else if (tool === "hand") {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); }
+    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand");
-      if (activeWorld.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); }
+      if (activeWorld.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
     }
   }
+
+  if (acted && cost) { player.energy = Math.max(0, player.energy - cost); updateEnergy(); }
 }
 
 function nearBin() {
@@ -454,6 +502,7 @@ function sellAll() {
     total += inv.produce[c] * CROPS[c].sell;
     inv.produce[c] = 0;
   }
+  for (const f in inv.fish) { total += inv.fish[f] * FISH[f].value; inv.fish[f] = 0; }
   total += inv.wood * SELL.wood + inv.stone * SELL.stone + inv.berry * SELL.berry + inv.meat * SELL.meat;
   inv.wood = inv.stone = inv.berry = inv.meat = 0;
   if (total > 0) { inv.money += total; flash(`Sold produce for $${total}`); }
@@ -479,8 +528,10 @@ function trySleep() {
   env.timeMin = 6 * 60;
   world.newDay();
   player.health = player.maxHealth; // a good night's rest
+  player.energy = player.maxEnergy;
+  fishing = null;
   flash(`You slept. Day ${env.day}.`);
-  updateHud(); updateHealth();
+  updateHud(); updateHealth(); updateEnergy();
   saveGame();
 }
 
@@ -599,6 +650,8 @@ function update(dt) {
   // mobs + combat feedback
   updateMobs(dt);
   env.mobs = inside ? [] : mobs;
+  updateFishing(dt);
+  env.fishing = fishing;
   if (env.hurt > 0) env.hurt -= dt;
   if (player.health < player.maxHealth) player.health = Math.min(player.maxHealth, player.health + dt * 1.5); // slow regen
   updateHealth();
@@ -623,6 +676,7 @@ function validForTool(tool, t) {
   if (tool === "can") return activeWorld.crops.has(i);
   if (tool === "axe") return prop && prop.type === "tree";
   if (tool === "pick") return prop && prop.type === "rock";
+  if (tool === "rod") return g === T.WATER;
   if (tool === "hand") {
     const c = activeWorld.crops.get(i);
     return (c && c.stage >= CROPS[c.crop].stages - 1) || (prop && prop.type === "bush" && prop.berries);
@@ -655,6 +709,13 @@ function updateHealth() {
   const pct = Math.max(0, Math.min(100, (player.health / player.maxHealth) * 100));
   elHealthFill.style.width = pct + "%";
   elHealthTxt.textContent = Math.ceil(player.health);
+}
+const elEnergyFill = document.getElementById("energy-fill");
+const elEnergyTxt = document.getElementById("energy-txt");
+function updateEnergy() {
+  const pct = Math.max(0, Math.min(100, (player.energy / player.maxEnergy) * 100));
+  elEnergyFill.style.width = pct + "%";
+  elEnergyTxt.textContent = Math.ceil(player.energy);
 }
 
 function updateHud() {
@@ -808,31 +869,43 @@ function renderInventory() {
     .map((c) => invItem("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c)).join("");
   const produce = SEED_ORDER.filter((c) => inv.produce[c] > 0)
     .map((c) => invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c)).join("");
+  const fish = Object.keys(FISH).filter((f) => inv.fish[f] > 0)
+    .map((f) => invItem("🐟", FISH[f].name, inv.fish[f], "fish", f)).join("");
   const mats = [];
   if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
   if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
   if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
   if (inv.meat) mats.push(invItem("🍖", "Meat", inv.meat, "material", "meat"));
+  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   invBody.innerHTML =
     `<div class="inv-section-title">Wallet</div><div class="inv-grid">${invItem("💰", "Cash", "$" + inv.money)}</div>` +
     `<div class="inv-section-title">Seeds</div><div class="inv-grid">${seeds || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Produce</div><div class="inv-grid">${produce || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Materials &nbsp;<span style="color:var(--ui-dim);font-size:10px">tap to hold</span></div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
+    `<div class="inv-section-title">Produce${dim("tap to eat")}</div><div class="inv-grid">${produce || '<div class="inv-empty">— none —</div>'}</div>` +
+    `<div class="inv-section-title">Fish${dim("tap to eat")}</div><div class="inv-grid">${fish || '<div class="inv-empty">— none —</div>'}</div>` +
+    `<div class="inv-section-title">Materials${dim("berry eats · wood/stone hold")}</div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
 }
-// equip an inventory item into the player's hand
+// eat food for energy, or equip seeds/materials
+function eat(amount, label) {
+  if (player.energy >= player.maxEnergy) { flash("You're not hungry"); return false; }
+  player.energy = Math.min(player.maxEnergy, player.energy + amount);
+  updateEnergy(); flash(`Ate ${label} (+${amount} energy)`);
+  return true;
+}
 function equipInventory(kind, id) {
   if (kind === "seed") {
-    inv.selectedSeed = id;
-    selectTool(2);                 // seeds tool, shows the seed pouch in hand
+    inv.selectedSeed = id; selectTool(2); // seeds tool, shows the seed pouch in hand
     flash(`Equipped ${CROPS[id].name} seeds`);
-  } else if (kind === "produce") {
-    player.equip = { kind: "item", color: CROPS[id].color, label: CROPS[id].name };
-    flash(`Holding ${CROPS[id].name}`);
-  } else if (kind === "material") {
-    player.equip = { kind: "item", color: MAT_COLOR[id], label: id };
-    flash(`Holding ${id}`);
+    toggleInventory(false); return;
   }
-  toggleInventory(false);
+  if (kind === "material" && id !== "berry") {
+    player.equip = { kind: "item", color: MAT_COLOR[id], label: id };
+    flash(`Holding ${id}`); toggleInventory(false); return;
+  }
+  // food → eat for energy; keep the panel open and refresh counts
+  if (kind === "produce" && inv.produce[id] > 0) { if (eat(28, CROPS[id].name)) inv.produce[id]--; }
+  else if (kind === "fish" && inv.fish[id] > 0) { if (eat(34, FISH[id].name)) inv.fish[id]--; }
+  else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) inv.berry--; }
+  renderInventory();
 }
 let invOpenedAt = 0;
 function toggleInventory(force) {
@@ -860,6 +933,7 @@ document.getElementById("tz-in").addEventListener("click", () => { cam.zoom = Ma
 buildHotbar();
 updateHud();
 updateHealth();
+updateEnergy();
 spawnWolves(8);
 onResize();
 requestAnimationFrame(loop);
@@ -875,4 +949,6 @@ window.__mytharus = {
   saveGame, loadGame, hasSave,
   get inside() { return inside; },
   get activeWorld() { return activeWorld; },
+  get fishing() { return fishing; },
+  set fishing(v) { fishing = v; },
 };

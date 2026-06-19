@@ -61,6 +61,13 @@ canvas#game {
 }
 #health-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #c93b34, #e06b54); transition: width .15s; }
 #health-txt { position: absolute; inset: 0; text-align: center; font-size: 9px; line-height: 12px; color: #fff; text-shadow: 0 1px 1px #000; }
+#energy {
+  position: relative; margin-top: 4px;
+  width: 120px; height: 12px;
+  background: #2a2a14; border: 1px solid #5a5a2f; border-radius: 6px; overflow: hidden;
+}
+#energy-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #c9a834, #ecd24a); transition: width .15s; }
+#energy-txt { position: absolute; inset: 0; text-align: center; font-size: 9px; line-height: 12px; color: #1a1a1a; text-shadow: 0 1px 1px rgba(255,255,255,.3); }
 
 #cash {
   background: var(--ui-bg);
@@ -80,6 +87,9 @@ canvas#game {
   transform: translateX(-50%);
   display: flex;
   gap: 6px;
+  max-width: 96vw;
+  flex-wrap: wrap;
+  justify-content: center;
   pointer-events: auto;
 }
 .slot {

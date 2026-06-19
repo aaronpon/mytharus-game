@@ -9,6 +9,17 @@ export const T = {
   TILLED: 4,  // hoed soil, ready for seeds
   STONE:  5,  // house foundation / paving
   WOOD:   6,  // interior floor
+  DOCK:   7,  // wooden plank dock over water (walkable)
+};
+
+// Fish you can catch, by rarity/value
+export const FISH = {
+  minnow:  { name: "Minnow",   value: 15,  color: "#9fb6c2", rarity: 1.0 },
+  carp:    { name: "Carp",     value: 35,  color: "#a7895a", rarity: 0.8 },
+  bass:    { name: "Bass",     value: 70,  color: "#6f8f6a", rarity: 0.6 },
+  salmon:  { name: "Salmon",   value: 120, color: "#d98a6a", rarity: 0.35 },
+  pufferfish: { name: "Pufferfish", value: 180, color: "#d8c24a", rarity: 0.18 },
+  goldfish: { name: "Golden Fish", value: 450, color: "#f0c33a", rarity: 0.05 },
 };
 
 // Crop definitions: stages of growth, days per stage, sell value, seed cost
@@ -122,6 +133,32 @@ export class World {
     // dirt path from the porch down to the farm
     for (let y = h1y + 2; y <= fc.y; y++)
       if (this.inBounds(this.houseDoor.x, y)) this.ground[this.idx(this.houseDoor.x, y)] = T.DIRT;
+
+    // ---- fishing pond + dock, south-east of the farm ----
+    const pond = { x: fc.x + 9, y: fc.y + 7, r: 3.6 };
+    for (let dy = -5; dy <= 5; dy++)
+      for (let dx = -5; dx <= 5; dx++) {
+        const x = pond.x + dx, y = pond.y + dy;
+        if (this.inBounds(x, y) && Math.hypot(dx, dy) <= pond.r) {
+          this.ground[this.idx(x, y)] = T.WATER; this.props[this.idx(x, y)] = null;
+        }
+      }
+    // sandy rim around the pond
+    for (let dy = -5; dy <= 5; dy++)
+      for (let dx = -5; dx <= 5; dx++) {
+        const x = pond.x + dx, y = pond.y + dy; if (!this.inBounds(x, y)) continue;
+        const i = this.idx(x, y);
+        if (this.ground[i] === T.GRASS &&
+            (this.isWater(x + 1, y) || this.isWater(x - 1, y) || this.isWater(x, y + 1) || this.isWater(x, y - 1)))
+          this.ground[i] = T.SAND;
+      }
+    // plank dock reaching out over the water
+    const dockY = pond.y - 1, dockX0 = pond.x - 4;
+    for (let dx = 0; dx <= 6; dx++) {
+      const x = dockX0 + dx;
+      if (this.inBounds(x, dockY)) { this.ground[this.idx(x, dockY)] = T.DOCK; this.props[this.idx(x, dockY)] = null; }
+    }
+    this.dock = { x: dockX0, y: dockY, len: 7 };
 
     this.bed = null; // the bed lives inside the house now
   }

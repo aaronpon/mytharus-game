@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setupDom } from "./helpers/dom.js";
 import { T } from "../js/world.js";
+import { gridToWorld } from "../js/iso.js";
 
 // Boot the REAL game (input, loop, inventory, combat, multiplayer client) under a
 // DOM/canvas mock. Tests run sequentially and share this one booted instance.
@@ -117,8 +118,52 @@ test("save/load round-trips world, crops and inventory", () => {
   assert.ok(w.crops.has(i) && w.crops.get(i).crop === "potato", "planted crop restored");
 });
 
+test("fishing on the dock: cast on water then hook a catch", () => {
+  const w = k.world, d = w.dock, p = k.player;
+  // stand on a dock tile near the end, energy full
+  const dtx = d.x + d.len - 2, dty = d.y;
+  p.gx = p.tx = p.fromx = dtx; p.gy = p.ty = p.fromy = dty;
+  p.moving = false; p.nav = null; p.energy = 100;
+  flush(2); // camera follows the player
+  // an adjacent water tile to cast at
+  let wx, wy;
+  for (const [ox, oy] of [[0, 1], [1, 0], [0, -1], [-1, 0]])
+    if (w.ground[w.idx(dtx + ox, dty + oy)] === T.WATER) { wx = dtx + ox; wy = dty + oy; break; }
+  assert.ok(wx !== undefined, "dock has water beside it");
+
+  dispatchWin("keydown", { key: "7" }); dispatchWin("keyup", { key: "7" }); // select rod
+  const wp = gridToWorld(wx, wy);
+  const s = k.cam.worldToScreen(wp.x, wp.y);
+  const tap = () => {
+    el("game").dispatch("touchstart", { touches: [{ clientX: s.x, clientY: s.y }], changedTouches: [{ clientX: s.x, clientY: s.y }] });
+    el("game").dispatch("touchend", { touches: [], changedTouches: [{ clientX: s.x, clientY: s.y }] });
+  };
+  tap();
+  assert.ok(k.fishing && k.fishing.state === "wait", "casting starts fishing");
+  assert.ok(k.player.energy < 100, "casting costs energy");
+
+  k.fishing.state = "bite"; // force a bite, then hook it
+  const before = Object.values(k.inv.fish).reduce((a, b) => a + b, 0);
+  tap();
+  assert.equal(k.fishing, null, "hooking ends the cast");
+  assert.equal(Object.values(k.inv.fish).reduce((a, b) => a + b, 0), before + 1, "caught one fish");
+});
+
+test("eating produce restores energy", () => {
+  k.player.energy = 50;
+  k.inv.produce.potato = 2;
+  el("inv-btn").dispatch("click"); // open inventory
+  // simulate clicking the potato cell (mock element resolves via closest())
+  // find/emulate a click event whose target resolves to the produce item
+  const fakeCell = { dataset: { kind: "produce", id: "potato" }, closest() { return fakeCell; } };
+  el("inv-body").dispatch("click", { target: fakeCell });
+  assert.ok(k.player.energy > 50, "eating produce raised energy");
+  assert.equal(k.inv.produce.potato, 1, "ate one potato");
+  el("inv-close").dispatch("click");
+});
+
 test("runs many frames with input churn and no runtime errors", () => {
-  for (const key of ["1", "2", "3", "4", "5", "6", "i", "e", "b", " ", "-", "="]) {
+  for (const key of ["1", "2", "3", "4", "5", "6", "7", "i", "e", "b", " ", "-", "="]) {
     dispatchWin("keydown", { key }); flush(1); dispatchWin("keyup", { key });
   }
   el("game").dispatch("mousemove", { clientX: 640, clientY: 360 });

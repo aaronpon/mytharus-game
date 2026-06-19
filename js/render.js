@@ -215,6 +215,8 @@ export class Renderer {
           this.flat(cx, cy, z, PAL.stoneTop, PAL.stoneGrid, 1, true);
         } else if (t === T.WOOD) {
           this.flat(cx, cy, z, PAL.woodTop, PAL.woodGrid, 1, true);
+        } else if (t === T.DOCK) {
+          this.flat(cx, cy, z, "#9c763f", "rgba(60,40,22,0.7)", 1, true);
         } else if (t === T.TILLED) {
           const c = world.crops.get(i);
           this.flat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid, 1, true);
@@ -284,6 +286,23 @@ export class Renderer {
         ctx.fillRect(s.x - sz / 2, s.y - p.z * z - sz / 2, sz, sz);
       }
       ctx.globalAlpha = 1;
+    }
+
+    // ---- fishing bobber ----
+    if (env.fishing) {
+      const wp = gridToWorld(env.fishing.tile.x, env.fishing.tile.y);
+      const s = cam.worldToScreen(wp.x, wp.y);
+      const bob = Math.sin((env.now || 0) * 6) * 2 * z;
+      const by = s.y - 2 * z + bob;
+      ctx.fillStyle = "#eee"; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, 0, Math.PI); ctx.fill();
+      ctx.fillStyle = "#c93b34"; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, Math.PI, 0); ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, 0, Math.PI * 2); ctx.stroke();
+      if (env.fishing.state === "bite") {
+        ctx.fillStyle = "#ffd83a"; ctx.font = `bold ${11 * z}px monospace`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("!", s.x, by - 11 * z);
+        ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+      }
     }
 
     // ---- day/night ambient overlay ----
