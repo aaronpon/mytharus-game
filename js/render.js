@@ -615,12 +615,15 @@ export class Renderer {
     this.ctx.fillStyle = "#c7bca2";
     this._quad(S, E, up(E, wallH), up(S, wallH));   // south-east wall
 
-    // door on the SW wall, at the door tile
-    const d0 = sp(door.x - 0.45, h1y + 0.5), d1 = sp(door.x + 0.45, h1y + 0.5);
+    // door on the SW wall, at the door tile — tall enough for the player to walk through
+    const doorH = 30;
+    const d0 = sp(door.x - 0.5, h1y + 0.5), d1 = sp(door.x + 0.5, h1y + 0.5);
     this.ctx.fillStyle = "#5a3a22";
-    this._quad(d0, d1, up(d1, 15), up(d0, 15));
+    this._quad(d0, d1, up(d1, doorH), up(d0, doorH));
+    this.ctx.fillStyle = "#3f2817"; // frame top lintel
+    this._quad(up(d0, doorH), up(d1, doorH), up(d1, doorH + 2.5), up(d0, doorH + 2.5));
     this.ctx.fillStyle = "#c8a24a"; // knob
-    const dk = up(d1, 8); this.ctx.fillRect(dk.x - 2 * z, dk.y - 1 * z, 2 * z, 2 * z);
+    const dk = up(d1, 15); this.ctx.fillRect(dk.x - 2.5 * z, dk.y - 1.5 * z, 2.5 * z, 2.5 * z);
 
     // a window on the SW wall (left of door)
     const wx = ho.x + 0.5;
