@@ -190,6 +190,7 @@ function saveGame() {
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
+      flint: inv.flint, cookedFish: inv.cookedFish, cookedMeat: inv.cookedMeat,
       selectedSeed: inv.selectedSeed,
       ground: Array.from(world.ground), props, crops,
     }));
@@ -215,6 +216,7 @@ function loadGame() {
     for (const c in inv.produce) if (d.produce && c in d.produce) inv.produce[c] = d.produce[c];
     for (const f in inv.fish) if (d.fish && f in d.fish) inv.fish[f] = d.fish[f];
     inv.wood = d.wood || 0; inv.stone = d.stone || 0; inv.berry = d.berry || 0; inv.meat = d.meat || 0;
+    inv.flint = d.flint || 0; inv.cookedFish = d.cookedFish || 0; inv.cookedMeat = d.cookedMeat || 0;
     if (d.selectedSeed && CROPS[d.selectedSeed]) inv.selectedSeed = d.selectedSeed;
     updateHud(); updateHotbar(); updateHealth(); updateEnergy();
     return true;
@@ -229,10 +231,11 @@ const inv = {
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
-  wood: 0, stone: 0, berry: 0, meat: 0,
+  wood: 0, stone: 0, berry: 0, meat: 0, flint: 0,
+  cookedFish: 0, cookedMeat: 0,
   selectedSeed: "turnip",
 };
-const SELL = { wood: 8, stone: 5, berry: 15, meat: 20 };
+const SELL = { wood: 8, stone: 5, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
 
 // tools
 const TOOLS = [
@@ -284,6 +287,7 @@ addEventListener("keydown", (e) => {
   }
   if (k === "e") interact();
   if (k === "b") buySeed();
+  if (k === "c") makeFire();
   if (k === " " || k === "z") trySleep();
   if (k === "-" || k === "_") cam.zoom = Math.max(0.5, +(cam.zoom - 0.1).toFixed(2));
   if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
@@ -425,7 +429,11 @@ function useToolAt(t) {
       swing("pick"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
-      if (r === "stone") { inv.stone += 2; flash("Mined! +2 stone"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30); }
+      if (r === "stone") {
+        inv.stone += 2; spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
+        if (Math.random() < 0.4) { inv.flint++; flash("Mined! +2 stone, +1 flint"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
+        else flash("Mined! +2 stone");
+      }
     }
   } else if (tool === "hand") {
     const crop = activeWorld.harvest(t.x, t.y);
@@ -445,6 +453,31 @@ function nearBin() {
 function nearBed() {
   const bed = activeWorld.bed;
   return !!bed && Math.hypot(bed.x - player.gx, bed.y - player.gy) <= 1.8;
+}
+
+// ---- campfire & cooking ----
+const FIRE_COST = { flint: 1, wood: 3 };
+function makeFire() {
+  if (inside) { flash("Can't light a fire indoors"); return; }
+  if (inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood) { flash(`Need ${FIRE_COST.flint} flint + ${FIRE_COST.wood} wood (mine rocks for flint)`); return; }
+  const f = frontTile();
+  if (!world.inBounds(f.x, f.y)) return;
+  const i = world.idx(f.x, f.y);
+  if (world.props[i] || world.isSolid(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("No room for a fire there"); return; }
+  world.props[i] = { type: "campfire" };
+  inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood;
+  flash("Made a campfire — cook raw food here"); spawnParticles(f.x, f.y, "#e8902a", 12, 22);
+  saveGame();
+}
+function nearFire() {
+  if (inside) return false;
+  const px = Math.round(player.gx), py = Math.round(player.gy);
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++) {
+      const x = px + dx, y = py + dy;
+      if (world.inBounds(x, y) && world.props[world.idx(x, y)]?.type === "campfire" && Math.hypot(dx, dy) <= 2.2) return true;
+    }
+  return false;
 }
 
 // ---- house enter / exit ----
@@ -504,7 +537,8 @@ function sellAll() {
   }
   for (const f in inv.fish) { total += inv.fish[f] * FISH[f].value; inv.fish[f] = 0; }
   total += inv.wood * SELL.wood + inv.stone * SELL.stone + inv.berry * SELL.berry + inv.meat * SELL.meat;
-  inv.wood = inv.stone = inv.berry = inv.meat = 0;
+  total += inv.flint * SELL.flint + inv.cookedFish * SELL.cookedFish + inv.cookedMeat * SELL.cookedMeat;
+  inv.wood = inv.stone = inv.berry = inv.meat = inv.flint = inv.cookedFish = inv.cookedMeat = 0;
   if (total > 0) { inv.money += total; flash(`Sold produce for $${total}`); }
   else flash("Nothing to sell");
   updateHud();
@@ -859,7 +893,7 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 const CROP_ICO = { turnip: "🥬", potato: "🥔", carrot: "🥕", tomato: "🍅", strawberry: "🍓", corn: "🌽", wheat: "🌾", pumpkin: "🎃" };
-const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32", meat: "#b5503e" };
+const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
   return `<div class="inv-item${kind ? " clickable" : ""}"${tag}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
@@ -871,18 +905,24 @@ function renderInventory() {
     .map((c) => invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c)).join("");
   const fish = Object.keys(FISH).filter((f) => inv.fish[f] > 0)
     .map((f) => invItem("🐟", FISH[f].name, inv.fish[f], "fish", f)).join("");
+  const cooked = [];
+  if (inv.cookedFish) cooked.push(invItem("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
+  if (inv.cookedMeat) cooked.push(invItem("🍖", "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
   const mats = [];
   if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
   if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
+  if (inv.flint) mats.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
   if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
-  if (inv.meat) mats.push(invItem("🍖", "Meat", inv.meat, "material", "meat"));
+  if (inv.meat) mats.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
+  const cookTip = nearFire() ? "tap to cook" : "needs a campfire";
   invBody.innerHTML =
     `<div class="inv-section-title">Wallet</div><div class="inv-grid">${invItem("💰", "Cash", "$" + inv.money)}</div>` +
     `<div class="inv-section-title">Seeds</div><div class="inv-grid">${seeds || '<div class="inv-empty">— none —</div>'}</div>` +
     `<div class="inv-section-title">Produce${dim("tap to eat")}</div><div class="inv-grid">${produce || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Fish${dim("tap to eat")}</div><div class="inv-grid">${fish || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Materials${dim("berry eats · wood/stone hold")}</div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
+    `<div class="inv-section-title">Raw Fish${dim(cookTip)}</div><div class="inv-grid">${fish || '<div class="inv-empty">— none —</div>'}</div>` +
+    `<div class="inv-section-title">Cooked${dim("tap to eat")}</div><div class="inv-grid">${cooked.join("") || '<div class="inv-empty">— none —</div>'}</div>` +
+    `<div class="inv-section-title">Materials${dim("raw meat cooks · berry eats · rest hold")}</div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
 }
 // eat food for energy, or equip seeds/materials
 function eat(amount, label) {
@@ -897,13 +937,21 @@ function equipInventory(kind, id) {
     flash(`Equipped ${CROPS[id].name} seeds`);
     toggleInventory(false); return;
   }
-  if (kind === "material" && id !== "berry") {
+  if (kind === "material" && (id === "wood" || id === "stone" || id === "flint")) {
     player.equip = { kind: "item", color: MAT_COLOR[id], label: id };
     flash(`Holding ${id}`); toggleInventory(false); return;
   }
-  // food → eat for energy; keep the panel open and refresh counts
-  if (kind === "produce" && inv.produce[id] > 0) { if (eat(28, CROPS[id].name)) inv.produce[id]--; }
-  else if (kind === "fish" && inv.fish[id] > 0) { if (eat(34, FISH[id].name)) inv.fish[id]--; }
+  // ---- food: raw fish/meat must be cooked at a campfire; veg/berries eat raw ----
+  if (kind === "fish" && inv.fish[id] > 0) {
+    if (!nearFire()) flash("Raw — cook it at a campfire (press C near flint+wood)");
+    else { inv.fish[id]--; inv.cookedFish++; flash(`Cooked the ${FISH[id].name}`); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
+  } else if (kind === "material" && id === "meat" && inv.meat > 0) {
+    if (!nearFire()) flash("Raw meat — cook it at a campfire first");
+    else { inv.meat--; inv.cookedMeat++; flash("Cooked the meat"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
+  } else if (kind === "cooked") {
+    if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) inv.cookedFish--; }
+    else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) inv.cookedMeat--; }
+  } else if (kind === "produce" && inv.produce[id] > 0) { if (eat(22, CROPS[id].name)) inv.produce[id]--; }
   else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) inv.berry--; }
   renderInventory();
 }
@@ -927,6 +975,7 @@ invBody.addEventListener("click", (e) => {
 // on-screen mobile buttons
 document.getElementById("t-action").addEventListener("click", interact);
 document.getElementById("t-buy").addEventListener("click", buySeed);
+document.getElementById("t-fire").addEventListener("click", makeFire);
 document.getElementById("tz-out").addEventListener("click", () => { cam.zoom = Math.max(0.5, +(cam.zoom - 0.15).toFixed(2)); });
 document.getElementById("tz-in").addEventListener("click", () => { cam.zoom = Math.min(2.5, +(cam.zoom + 0.15).toFixed(2)); });
 

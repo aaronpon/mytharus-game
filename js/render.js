@@ -171,6 +171,7 @@ export class Renderer {
 
     const z = cam.zoom;
     const wave = env.now || (env.timeMin || 0) * 0.05; // real-time seconds for water animation
+    this._now = env.now || 0;
 
     const corners = [
       cam.screenToWorld(0, 0), cam.screenToWorld(cam.vw, 0),
@@ -266,7 +267,7 @@ export class Renderer {
         if (e.data.shakeT > 0) cx += Math.sin(e.data.shakeT * 60) * 2 * z; // hit shake
         this._prop(cx, cy, z, e.data, e.gx, e.gy);
       }
-      else if (e.kind === "crop") this._crop(cx, cy, z, e.data);
+      else if (e.kind === "crop") this._crop(cx, cy, z, e.data, e.gx, e.gy);
       else if (e.kind === "bed") this._bed(cx, cy, z);
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "player") this._player(cx, cy, z, player);
@@ -356,6 +357,21 @@ export class Renderer {
   }
 
   _prop(cx, cy, z, p, gx, gy) {
+    if (p.type === "campfire") {
+      const ctx = this.ctx;
+      this._shadow(cx, cy, z, 9);
+      // crossed logs
+      this.box(cx - 3 * z, cy + 1 * z, z, 3, "#6b4a2a", 0.46, true);
+      this.box(cx + 3 * z, cy + 1 * z, z, 3, "#5a3e22", 0.46, true);
+      this.box(cx, cy, z, 2, "#2a2422", 0.42, true); // embers
+      // flickering flame
+      const fl = 1 + Math.sin((this._now || 0) * 9 + gx) * 0.14;
+      const flame = (h, w, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(cx, cy - h * z * fl); ctx.lineTo(cx - w * z, cy - 2 * z); ctx.lineTo(cx + w * z, cy - 2 * z); ctx.closePath(); ctx.fill(); };
+      flame(16, 5.5, "#e0531f");
+      flame(11, 3.4, "#f0a02a");
+      flame(6.5, 1.8, "#f6d84a");
+      return;
+    }
     if (p.type === "wall") {
       this.box(cx, cy, z, 26, p.inner ? "#caa07a" : "#d8cdb4", 1, true);
       return;
@@ -435,14 +451,18 @@ export class Renderer {
     }
   }
 
-  _crop(cx, cy, z, c) {
+  _crop(cx, cy, z, c, gx = 0, gy = 0) {
     const def = CROPS[c.crop];
     const frac = c.stage / (def.stages - 1);
     const ripe = c.stage >= def.stages - 1;
-    const h = 2 + frac * 8;
-    this.box(cx, cy, z, h, "#4ea53a", 0.26, true);
-    this.box(cx, cy - h * z, z, 2.5, "#6fce58", 0.24); // leafy top
-    if (ripe) this.box(cx, cy - (h + 1.5) * z, z, 4, def.color, 0.22, true);
+    // small, with a per-tile random offset + size jitter so a field looks scattered
+    const r1 = hash2(gx, gy, 31), r2 = hash2(gx, gy, 57), r3 = hash2(gx, gy, 91);
+    const ox = (r1 - 0.5) * 9 * z, oy = (r2 - 0.5) * 5 * z;
+    const h = 1.2 + frac * 6.5 * (0.8 + r3 * 0.45);
+    const fp = 0.1 + frac * 0.08 + r1 * 0.03;
+    this.box(cx + ox, cy + oy, z, h, "#4ea53a", fp, true);
+    this.box(cx + ox, cy + oy - h * z, z, 1.8, "#6fce58", fp * 0.85);
+    if (ripe) this.box(cx + ox, cy + oy - (h + 1) * z, z, 3, def.color, fp * 0.9, true);
   }
 
   _bed(cx, cy, z) {
@@ -664,37 +684,34 @@ export class Renderer {
 
   _face(cx, by, z, facing) {
     const ctx = this.ctx;
-    // only the two screen-forward iso directions face the camera; the others
-    // show the back of the head, so the face always matches the walk direction.
+    // only the two camera-facing iso directions show a face; the features sit on
+    // the FRONT face of the head (the side the character faces), not centred.
     if (facing === 1 || facing === 3) return;
-    const fy = by - 14.5 * z;
-    const ox = facing === 2 ? 1.6 * z : -1.0 * z;          // S looks down-left, D looks down-right
-    const pp = facing === 2 ? 0.7 * z : -0.5 * z;          // pupil gaze direction
-    const eye = (ex) => {
-      ctx.fillStyle = "#fbf6ee";
-      ctx.fillRect(cx + ex - 1.5 * z, fy - 1.5 * z, 3 * z, 3 * z);
-      ctx.fillStyle = "#26303a";
-      ctx.fillRect(cx + ex + pp - 0.8 * z, fy - 0.3 * z, 1.7 * z, 1.8 * z);
+    const dir = facing === 2 ? 1 : -1;          // +1 = right face (D), -1 = left face (S)
+    const fx = cx + dir * 4.5 * z;              // centre of the front face, to that side
+    const fy = by - 18 * z;
+    // two eyes laid along the face's iso slope (outer eye lower, toward the front corner)
+    const eye = (sx) => {
+      const ex = fx + dir * sx * z, ey = fy + Math.abs(sx) * 0.55 * z;
+      ctx.fillStyle = "#fbf6ee"; ctx.fillRect(ex - 1.4 * z, ey - 1.4 * z, 2.8 * z, 2.8 * z);
+      ctx.fillStyle = "#26303a"; ctx.fillRect(ex - 0.8 * z + dir * 0.5 * z, ey - 0.3 * z, 1.6 * z, 1.7 * z);
     };
-    eye(ox - 2.6 * z); eye(ox + 2.6 * z);
-    // eyebrows
+    eye(-2.2); eye(2.6);
+    // eyebrows above the eyes
     ctx.strokeStyle = "#7a5a32"; ctx.lineWidth = Math.max(1, 1.1 * z); ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(cx + ox - 4 * z, fy - 2.6 * z); ctx.lineTo(cx + ox - 1.4 * z, fy - 3.0 * z);
-    ctx.moveTo(cx + ox + 1.4 * z, fy - 3.0 * z); ctx.lineTo(cx + ox + 4 * z, fy - 2.6 * z);
+    ctx.moveTo(fx + dir * -3.6 * z, fy - 2.4 * z); ctx.lineTo(fx + dir * -1 * z, fy - 2.9 * z);
+    ctx.moveTo(fx + dir * 1.4 * z, fy - 1.6 * z); ctx.lineTo(fx + dir * 4 * z, fy - 1.1 * z);
     ctx.stroke();
-    // smile
+    // smile along the front face, below the eyes
     ctx.strokeStyle = "#8a4a3a"; ctx.lineWidth = Math.max(1, 1.2 * z);
     ctx.beginPath();
-    ctx.moveTo(cx + ox - 1.8 * z, fy + 3.4 * z);
-    ctx.quadraticCurveTo(cx + ox, fy + 4.8 * z, cx + ox + 1.8 * z, fy + 3.4 * z);
+    ctx.moveTo(fx + dir * -1 * z, fy + 4 * z);
+    ctx.quadraticCurveTo(fx + dir * 1.4 * z, fy + 5.4 * z, fx + dir * 3.6 * z, fy + 5 * z);
     ctx.stroke();
-    // cheeks
-    ctx.fillStyle = "rgba(228,120,120,0.32)";
-    ctx.beginPath();
-    ctx.arc(cx + ox - 4 * z, fy + 2.2 * z, 1.3 * z, 0, Math.PI * 2);
-    ctx.arc(cx + ox + 4 * z, fy + 2.2 * z, 1.3 * z, 0, Math.PI * 2);
-    ctx.fill();
+    // a cheek toward the front corner
+    ctx.fillStyle = "rgba(228,120,120,0.3)";
+    ctx.beginPath(); ctx.arc(fx + dir * 4.4 * z, fy + 3 * z, 1.4 * z, 0, Math.PI * 2); ctx.fill();
   }
 
   _heldTool(ox, oy, z, tool, angle) {
