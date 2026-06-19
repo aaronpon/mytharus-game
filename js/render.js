@@ -2,6 +2,15 @@ import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
 import { T, CROPS, inPvpZone } from "./world.js";
 import { hash2 } from "./noise.js";
 
+// offscreen canvas that works in a browser, a worker, or returns null where unsupported
+function makeCanvas(w, h) {
+  if (typeof document !== "undefined" && document.createElement) {
+    const c = document.createElement("canvas"); c.width = w; c.height = h; return c;
+  }
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
+  return null;
+}
+
 // ---- bright voxel palette ----
 const PAL = {
   bg: "#2b8a4a",
@@ -29,9 +38,10 @@ const PAL = {
 function face(hex, which) {
   const n = parseInt(hex.slice(1), 16);
   let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-  if (which === "top") { r += 8; g += 10; }                 // warm, bright
-  else if (which === "left") { r *= 0.8; g *= 0.82; b *= 0.9; }   // cool mid
-  else { r *= 0.6; g *= 0.62; b *= 0.72; }                  // cool dark
+  // hue-shifted ramp: highlights toward the warm light, shadows toward cool sky-blue
+  if (which === "top") { r += 13; g += 9; b *= 0.95; }                 // warm highlight
+  else if (which === "left") { r *= 0.82; g *= 0.85; b = b * 0.92 + 7; }  // cool mid
+  else { r *= 0.55; g *= 0.6; b = b * 0.74 + 13; }                     // cool sky-shadow
   const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
   return `rgb(${c(r)},${c(g)},${c(b)})`;
 }
@@ -53,6 +63,7 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this._tileCache = new Map(); // pre-rendered ground-tile sprites (avoids per-frame gradients)
   }
 
   resize(cam) {
@@ -162,6 +173,32 @@ export class Renderer {
     if (grid) { ctx.strokeStyle = grid; ctx.lineWidth = 1; ctx.stroke(); }
   }
 
+  // ground tiles are numerous and identical per type — render each once to an
+  // offscreen sprite and blit, instead of re-stroking a gradient diamond every frame.
+  _cachedFlat(cx, cy, z, fill, grid, s = 1, grad = false) {
+    const zs = z * s;
+    const key = `${fill}|${grid}|${grad ? 1 : 0}|${zs.toFixed(3)}`;
+    let spr = this._tileCache.get(key);
+    if (spr === undefined) {
+      const w = Math.ceil(TILE_W * zs) + 2, h = Math.ceil(TILE_H * zs) + 2;
+      const off = makeCanvas(w, h);
+      if (off) {
+        const g = off.getContext("2d");
+        const ox = w / 2, oy = h / 2, hw = (TILE_W / 2) * zs, hh = (TILE_H / 2) * zs;
+        g.beginPath(); g.moveTo(ox, oy - hh); g.lineTo(ox + hw, oy); g.lineTo(ox, oy + hh); g.lineTo(ox - hw, oy); g.closePath();
+        if (grad) { const lg = g.createLinearGradient(0, oy - hh, 0, oy + hh); lg.addColorStop(0, hexScale(fill, 1.06)); lg.addColorStop(1, hexScale(fill, 0.9)); g.fillStyle = lg; }
+        else g.fillStyle = fill;
+        g.fill();
+        if (grid) { g.strokeStyle = grid; g.lineWidth = 1; g.stroke(); }
+        spr = { c: off, w, h };
+      } else spr = null; // no offscreen support (some test envs) -> fall back to direct draw
+      if (this._tileCache.size > 200) this._tileCache.clear(); // bound growth across zoom levels
+      this._tileCache.set(key, spr);
+    }
+    if (spr) this.ctx.drawImage(spr.c, Math.round(cx - spr.w / 2), Math.round(cy - spr.h / 2));
+    else this.flat(cx, cy, z, fill, grid, s, grad);
+  }
+
   // ---------- main frame ----------
   draw(world, cam, player, env) {
     const ctx = this.ctx;
@@ -209,19 +246,19 @@ export class Renderer {
           // sandy bank with a little voxel thickness
           this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
         } else if (t === T.DIRT) {
-          this.flat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid, 1, true);
+          this._cachedFlat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid, 1, true);
         } else if (t === T.STONE) {
-          this.flat(cx, cy, z, PAL.stoneTop, PAL.stoneGrid, 1, true);
+          this._cachedFlat(cx, cy, z, PAL.stoneTop, PAL.stoneGrid, 1, true);
         } else if (t === T.WOOD) {
-          this.flat(cx, cy, z, PAL.woodTop, PAL.woodGrid, 1, true);
+          this._cachedFlat(cx, cy, z, PAL.woodTop, PAL.woodGrid, 1, true);
         } else if (t === T.DOCK) {
-          this.flat(cx, cy, z, "#9c763f", "rgba(60,40,22,0.7)", 1, true);
+          this._cachedFlat(cx, cy, z, "#9c763f", "rgba(60,40,22,0.7)", 1, true);
         } else if (t === T.TILLED) {
           const c = world.crops.get(i);
-          this.flat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid, 1, true);
+          this._cachedFlat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid, 1, true);
         } else {
           const v = (hash2(gx, gy, 1) * PAL.grassTop.length) | 0;
-          this.flat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid, 1, true);
+          this._cachedFlat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid, 1, true);
           this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
         }
         if (inPvpZone(gx, gy)) this.flat(cx, cy, z, "rgba(196,52,40,0.18)", "rgba(196,52,40,0.55)"); // PvP arena tint
