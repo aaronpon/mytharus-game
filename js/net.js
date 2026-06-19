@@ -55,20 +55,11 @@ export class Net {
         if (globalThis.Colyseus && globalThis.Colyseus.Client) ClientCtor = globalThis.Colyseus.Client;
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
-      const client = new ClientCtor(ENDPOINT);
-      this.room = await client.joinOrCreate("mytharus", { name, token: token || "", x: spawn.x, y: spawn.y });
-      this.self = this.room.sessionId;
-      this.connected = true;
-      this.room.send("identify", { name });
-      this.room.onMessage("chat", (m) => { if (this.onChat) this.onChat(m.name, m.text); });
-      this.room.onMessage("died", (m) => { if (this.onDied) this.onDied(m.by); });
-      this.room.onMessage("pvphit", (m) => { if (this.onPvpHit) this.onPvpHit(m.by); });
-      this.room.onMessage("econ", (s) => { if (this.onEcon) this.onEcon(s); }); // authoritative inventory snapshot
-      this.room.onMessage("market", (m) => { if (this.onMarket) this.onMarket(m.listings || []); });
-      this.room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
-      this.room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
-      this.room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
-      this.room.onLeave(() => { this.connected = false; if (this.onSystem) this.onSystem("Disconnected from server"); });
+      this.client = new ClientCtor(ENDPOINT);
+      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y };
+      this._left = false;
+      const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
+      this._bind(room);
       if (this.onSystem) this.onSystem(`Connected — playing online as ${name}`);
       return true;
     } catch (e) {
@@ -77,6 +68,55 @@ export class Net {
       if (this.onSystem) this.onSystem("Offline (single-player)");
       return false;
     }
+  }
+
+  // wire up a (re)connected room: register handlers + capture the reconnection token
+  _bind(room) {
+    this.room = room;
+    this.self = room.sessionId;
+    this.reconnectionToken = room.reconnectionToken;
+    this.connected = true;
+    room.send("identify", { name: this._joinOpts.name });
+    room.onMessage("chat", (m) => { if (this.onChat) this.onChat(m.name, m.text); });
+    room.onMessage("died", (m) => { if (this.onDied) this.onDied(m.by); });
+    room.onMessage("pvphit", (m) => { if (this.onPvpHit) this.onPvpHit(m.by); });
+    room.onMessage("econ", (s) => { if (this.onEcon) this.onEcon(s); }); // authoritative inventory snapshot
+    room.onMessage("market", (m) => { if (this.onMarket) this.onMarket(m.listings || []); });
+    room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
+    room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
+    room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
+    room.onLeave((code) => {
+      this.reconnectionToken = room.reconnectionToken; // latest token for resume
+      this.connected = false;
+      if (this._left) return;                  // intentional logout -> don't reconnect
+      if (this.onSystem) this.onSystem("Connection lost — reconnecting…");
+      this._recover(0);
+    });
+  }
+
+  // resume after a drop: try the held seat first (network blip), then fall back to a
+  // fresh join (e.g. the server restarted), with exponential backoff.
+  async _recover(attempt) {
+    if (this._left || this.connected) return;
+    if (attempt > 10) { if (this.onSystem) this.onSystem("Offline (single-player)"); return; }
+    try {
+      const room = (this.reconnectionToken && attempt < 3)
+        ? await this.client.reconnect(this.reconnectionToken)
+        : await this.client.joinOrCreate("mytharus", this._joinOpts);
+      this._bind(room);
+      if (this.onSystem) this.onSystem("Reconnected");
+      if (this.onReconnect) this.onReconnect();
+    } catch (e) {
+      const delay = Math.min(8000, 600 * Math.pow(2, attempt));
+      setTimeout(() => this._recover(attempt + 1), delay);
+    }
+  }
+
+  // intentional disconnect (logout) — don't auto-reconnect
+  leave() {
+    this._left = true;
+    if (this.room) { try { this.room.leave(true); } catch (e) { /* ignore */ } }
+    this.connected = false;
   }
 
   sendMove(s) {

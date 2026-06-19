@@ -46,6 +46,7 @@ defineTypes(Player, {
   weaponTier: "uint8", // equipped gear (cosmetic sync so others see it)
   armorTier: "uint8",
   look: "string",      // JSON of the sanitized character appearance (cosmetic sync)
+  connected: "boolean", // false during a reconnection grace window
 });
 
 // authoritative shared mob (position/HP owned by the server, synced to all clients)
@@ -413,6 +414,7 @@ class MytharusRoom extends Room {
     p.inside = false;
     p.equip = "hoe";
     p.health = 100;
+    p.connected = true;
     p.look = JSON.stringify(DEFAULT_LOOK);
     // identity comes from a SIGNED token (issued by login/register), never the raw
     // name the client claims — so accounts/economy can't be impersonated.
@@ -439,16 +441,28 @@ class MytharusRoom extends Room {
     client.send("market", { listings: viewListings(this.market) }); // current marketplace
   }
 
-  onLeave(client) {
-    // persist this account's balance + inventory
+  async onLeave(client, consented) {
+    const p = this.state.players.get(client.sessionId);
     const acct = this.accts.get(client.sessionId);
+    // persist immediately so a crash during the grace window can't lose progress
+    if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
+    if (p) p.connected = false;
+    if (!consented) {
+      try {
+        await this.allowReconnection(client, 40); // hold their seat + state for ~40s
+        if (p) p.connected = true;
+        console.log(`~ ${p ? p.name : client.sessionId} reconnected`);
+        return; // seat resumed — keep account + world position
+      } catch (e) { /* grace expired -> fall through and clean up */ }
+    }
     if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
     this.accts.delete(client.sessionId);
     this.acctKeys.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
+    if (this.srcAt) this.srcAt.delete(client.sessionId);
     if (this.chatTimes) this.chatTimes.delete(client.sessionId);
     if (this.msgWin) this.msgWin.delete(client.sessionId);
-    console.log(`- ${client.sessionId} left (${this.state.players.size} online)`);
+    console.log(`- ${p ? p.name : client.sessionId} left (${this.state.players.size} online)`);
   }
 }
 

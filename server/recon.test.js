@@ -1,0 +1,42 @@
+// Reconnection test — an unexpected drop holds the player's seat + state for a grace
+// window, and client.reconnect(token) resumes the same session.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "colyseus.js";
+
+process.env.MYTHARUS_DB = "/tmp/mytharus-recon-test.db";
+process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
+process.env.MYTHARUS_NO_MOBS = "1";
+const { createServer } = await import("./index.js");
+const { sign } = await import("./token.js");
+const store = await import("./store.js");
+store._reset(); // fresh DB so accounts don't accumulate across runs
+
+const PORT = 2602, URL = `ws://localhost:${PORT}`;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let gs;
+before(async () => { gs = createServer(); await gs.listen(PORT); });
+after(async () => { await gs.gracefullyShutdown(false); });
+
+test("unexpected disconnect holds the seat; reconnect restores session + inventory", async () => {
+  const client = new Client(URL);
+  const room = await client.joinOrCreate("mytharus", { name: "Recon", token: sign("Recon") });
+  const sid = room.sessionId;
+  let econ = null; room.onMessage("econ", (s) => econ = s);
+  await wait(300);
+  room.send("econ_gather", { kind: "wood" }); // +2 wood
+  await wait(350);
+  assert.equal(econ.items.wood, 2, "gathered wood before the drop");
+  const token = room.reconnectionToken;
+
+  await room.leave(false); // simulate an UNEXPECTED drop (not consented)
+  await wait(500);
+
+  const room2 = await client.reconnect(token); // resume within the grace window
+  assert.equal(room2.sessionId, sid, "same session resumed");
+  let econ2 = null; room2.onMessage("econ", (s) => econ2 = s);
+  room2.send("econ_query");
+  await wait(350);
+  assert.equal(econ2 && econ2.items.wood, 2, "inventory preserved across reconnect");
+  await room2.leave();
+});

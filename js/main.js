@@ -690,6 +690,9 @@ function nearBed() {
   const bed = activeWorld.bed;
   return !!bed && Math.hypot(bed.x - player.gx, bed.y - player.gy) <= 1.8;
 }
+function nearBank() {
+  return !inside && !!world.bank && Math.hypot(world.bank.x - player.gx, world.bank.y - player.gy) <= 1.8;
+}
 
 // ---- campfire & cooking ----
 const FIRE_COST = { flint: 1, wood: 3 };
@@ -751,6 +754,7 @@ function frontTile() {
 function interact() {
   if (nearBin()) { openShop(); return; }
   if (nearTrader()) { openTrader(); return; }
+  if (nearBank()) { openBank(); return; }
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
@@ -1125,7 +1129,7 @@ function updateContextHint() {
   // Fire button only when you can actually build one; Use button only when something's usable
   elFire.classList.toggle("hidden", inside || inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood);
   const f = frontTile();
-  const useAvail = atBin || nearTrader() || nearBed() || ripeCropNear() || !!fishing ||
+  const useAvail = atBin || nearTrader() || nearBank() || nearBed() || ripeCropNear() || !!fishing ||
     (activeWorld.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f));
   elUse.classList.toggle("hidden", !useAvail);
   if (performance.now() < hintTimer) return; // a flash() message is showing
@@ -1134,6 +1138,9 @@ function updateContextHint() {
     elHint.classList.add("show");
   } else if (nearTrader()) {
     elHint.textContent = "Blacksmith — Use/E to buy weapons & armor";
+    elHint.classList.add("show");
+  } else if (nearBank()) {
+    elHint.textContent = "Bank Vault — Use/E to deposit & withdraw items";
     elHint.classList.add("show");
   } else if (nearBed()) {
     elHint.textContent = "Bed — Use/Space: sleep until morning";
@@ -1254,6 +1261,12 @@ function beginGame(name, token) {
   updateTracker();
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);
+  net.onReconnect = () => { // after a drop is recovered, re-sync our state to the server
+    net.sendAppearance(player.appearance);
+    net.econQuery();
+    if (marketEl && !marketEl.classList.contains("hidden")) net.sendMarketQuery();
+    flash("✓ Reconnected");
+  };
   net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
   net.onDied = (by) => { placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
   net.connect(username, { x: player.gx, y: player.gy }, token).then((ok) => {
@@ -1390,7 +1403,7 @@ function toggleInventory(force) {
   else invEl.classList.add("hidden");
 }
 document.getElementById("inv-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(); });
-document.getElementById("logout-btn").addEventListener("click", () => { saveGame(); clearAuth(); location.reload(); });
+document.getElementById("logout-btn").addEventListener("click", () => { net.leave(); saveGame(); clearAuth(); location.reload(); });
 
 // ---------------- player marketplace (online, server-authoritative) ----------------
 // Item ids: produce = "p_<crop>", fish = "f_<fish>", else a material id. These map
@@ -1405,18 +1418,21 @@ function itemMeta(id) {
   id = String(id);
   if (id.startsWith("p_")) { const c = id.slice(2); return { ico: CROP_ICO[c] || "🌱", name: (CROPS[c] || {}).name || c }; }
   if (id.startsWith("f_")) { const f = id.slice(2); return { ico: "🐟", name: (FISH[f] || {}).name || f }; }
+  if (id.startsWith("s_")) { const c = id.slice(2); return { ico: "🌱", name: ((CROPS[c] || {}).name || c) + " seed" }; }
   return MAT_META[id] || { ico: "📦", name: id };
 }
 function itemCount(id) {
   id = String(id);
   if (id.startsWith("p_")) return inv.produce[id.slice(2)] || 0;
   if (id.startsWith("f_")) return inv.fish[id.slice(2)] || 0;
+  if (id.startsWith("s_")) return inv.seeds[id.slice(2)] || 0;
   return inv[id] || 0;
 }
 function addItem(id, qty) {
   id = String(id); qty = Math.max(0, Math.floor(qty || 0));
   if (id.startsWith("p_")) inv.produce[id.slice(2)] = (inv.produce[id.slice(2)] || 0) + qty;
   else if (id.startsWith("f_")) inv.fish[id.slice(2)] = (inv.fish[id.slice(2)] || 0) + qty;
+  else if (id.startsWith("s_")) inv.seeds[id.slice(2)] = (inv.seeds[id.slice(2)] || 0) + qty;
   else inv[id] = (inv[id] || 0) + qty;
 }
 function removeItem(id, qty) { // returns true if the player had enough
@@ -1749,6 +1765,56 @@ traderBody.addEventListener("click", (e) => {
   if (sell) { e.stopPropagation(); sellGear(sell.dataset.kind, +sell.dataset.idx); return; }
   const cell = e.target.closest(".inv-item");
   if (cell && cell.dataset.kind) gearAction(cell.dataset.kind, +cell.dataset.idx);
+});
+
+// ---------------- bank vault (deposit / withdraw items) ----------------
+const bankEl = document.getElementById("bank");
+const bankBody = document.getElementById("bank-body");
+let bankOpenedAt = 0;
+const BANKABLE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+function bankBackpackIds() { // depositable items currently in the backpack
+  const out = [];
+  for (const c of SEED_ORDER) if (inv.seeds[c] > 0) out.push("s_" + c);
+  for (const c of SEED_ORDER) if (inv.produce[c] > 0) out.push("p_" + c);
+  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) out.push("f_" + f);
+  for (const mt of BANKABLE_MATS) if (inv[mt] > 0) out.push(mt);
+  return out;
+}
+function deposit(id, qty) {
+  if (itemCount(id) < qty) return;
+  econAct("econ_deposit", { id, qty }, () => { addItem(id, -qty); inv.bank[id] = (inv.bank[id] || 0) + qty; });
+  updateHud(); renderBank();
+}
+function withdraw(id, qty) {
+  if ((inv.bank[id] || 0) < qty) return;
+  econAct("econ_withdraw", { id, qty }, () => { inv.bank[id] -= qty; addItem(id, qty); });
+  updateHud(); renderBank();
+}
+function bankRow(id, qty, act) {
+  const mt = itemMeta(id);
+  return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> <span class="mk-sub">×${qty}</span></div>` +
+    `<button class="mk-act" data-act="${act}" data-id="${id}">${act === "dep" ? "Deposit" : "Withdraw"} 1</button>` +
+    `<button class="mk-act" data-act="${act}all" data-id="${id}">All</button></div>`;
+}
+function renderBank() {
+  const bp = bankBackpackIds().map((id) => bankRow(id, itemCount(id), "dep")).join("");
+  const vault = Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0).map((id) => bankRow(id, inv.bank[id], "wd")).join("");
+  bankBody.innerHTML =
+    `<div class="mk-note">Store items safely in your vault. ${net.connected ? "Saved server-side." : ""}</div>` +
+    `<div class="inv-section-title">Backpack → deposit</div>${bp || '<div class="inv-empty">— nothing to deposit —</div>'}` +
+    `<div class="inv-section-title">Vault → withdraw</div>${vault || '<div class="inv-empty">— vault is empty —</div>'}`;
+}
+function openBank() { renderBank(); bankEl.classList.remove("hidden"); bankOpenedAt = performance.now(); }
+function closeBank() { bankEl.classList.add("hidden"); }
+document.getElementById("bank-close").addEventListener("click", closeBank);
+bankEl.addEventListener("click", (e) => { if (e.target === bankEl && performance.now() - bankOpenedAt > 300) closeBank(); });
+bankBody.addEventListener("click", (e) => {
+  const btn = e.target.closest(".mk-act"); if (!btn) return;
+  const id = btn.dataset.id, act = btn.dataset.act;
+  if (act === "dep") deposit(id, 1);
+  else if (act === "depall") deposit(id, itemCount(id));
+  else if (act === "wd") withdraw(id, 1);
+  else if (act === "wdall") withdraw(id, inv.bank[id] || 0);
 });
 
 // on-screen mobile buttons
