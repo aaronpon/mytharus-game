@@ -600,49 +600,60 @@ export class Renderer {
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
-  // Minecraft-style voxel wolf: real iso cuboids (body, head, snout, 4 legs, ears, tail)
+  // Voxel wolf built from many small cuboids (hindquarters/chest/neck/head/snout/
+  // legs/ears/tail) with a darker "saddle", fur-clump bumps and contact AO so the
+  // faces read as 3D instead of flat slabs.
   _wolf(cx, cy, z, m) {
     const ctx = this.ctx;
     const hurt = m.hurtT > 0;
-    const fur = hurt ? "#cf6a52" : "#9a9c96";
-    const furD = hurt ? "#b35742" : "#6f726c";
-    const head = hurt ? "#d07058" : "#a7a9a3";
-    const muz = hurt ? "#3b2420" : "#3a3b38";
+    const back = hurt ? "#b15440" : "#6f716b";   // dark top/back
+    const fur  = hurt ? "#cf6a52" : "#8d8f89";   // mid fur
+    const head = hurt ? "#d77a60" : "#9a9c96";
+    const dark = hurt ? "#923f30" : "#52545a";   // legs / ears / detail
+    const muz  = hurt ? "#3b2420" : "#373835";
     const gait = m.moving ? Math.sin(m.animT * 12) : 0;
     const HW = (TILE_W / 2) * z, HH = (TILE_H / 2) * z;
     const fwd = m.facing === 0 ? [0, 1] : m.facing === 1 ? [-1, 0] : m.facing === 2 ? [1, 0] : [0, -1];
     const side = [-fwd[1], fwd[0]];
     const horiz = fwd[0] !== 0;
-    // screen position of a grid offset (ox,oy) from the mob centre, raised by `lift` px
     const at = (ox, oy, lift) => ({ x: cx + (ox - oy) * HW, y: cy + (ox + oy) * HH - lift * z });
-    const leg = (f, s, lift) => { const p = at(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift); this.boxR(p.x, p.y, z, 0.16, 0.16, 6, furD, true); };
+    const cube = (ox, oy, lift, w, d, h, c) => { const p = at(ox, oy, lift); this.boxR(p.x, p.y, z, w, d, h, c, true); };
+    const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.15, 0.15, 5, dark);
+    const bw = horiz ? 0.42 : 0.4, bd = horiz ? 0.4 : 0.42;
 
     this._shadow(cx, cy, z, 12);
+    this._shadow(cx, cy, z, 8); // tighter contact AO under the body
 
-    // back-to-front draw order for correct overlap
     // tail
-    { const p = at(fwd[0] * -0.42, fwd[1] * -0.42, 8); this.boxR(p.x, p.y, z, 0.15, 0.15, 6, furD, true); }
-    // back legs (lift when stepping)
-    leg(-0.3, -0.18, Math.max(0, -gait) * 2);
-    leg(-0.3, 0.18, Math.max(0, gait) * 2);
-    // body
-    { const p = at(0, 0, 6); this.boxR(p.x, p.y, z, horiz ? 0.76 : 0.44, horiz ? 0.44 : 0.76, 6, fur, true); }
+    cube(fwd[0] * -0.52, fwd[1] * -0.52, 7, 0.13, 0.13, 7, dark);
+    // back legs (alternating step)
+    leg(-0.32, -0.17, Math.max(0, -gait) * 2);
+    leg(-0.32, 0.17, Math.max(0, gait) * 2);
+    // hindquarters (taller) + dark saddle on top
+    cube(fwd[0] * -0.17, fwd[1] * -0.17, 5, bw, bd, 7, fur);
+    cube(fwd[0] * -0.17, fwd[1] * -0.17, 11.2, bw - 0.04, bd - 0.04, 1.4, back);
+    // chest (front, a touch lower)
+    cube(fwd[0] * 0.16, fwd[1] * 0.16, 5, bw, bd, 6, fur);
+    cube(fwd[0] * 0.16, fwd[1] * 0.16, 10.2, bw - 0.06, bd - 0.06, 1.2, back);
+    // fur-clump bumps to break up the flat back
+    cube(fwd[0] * -0.05 + side[0] * 0.08, fwd[1] * -0.05 + side[1] * 0.08, 11.5, 0.12, 0.12, 2, back);
+    cube(fwd[0] * -0.28 - side[0] * 0.06, fwd[1] * -0.28 - side[1] * 0.06, 11.5, 0.11, 0.11, 2, fur);
     // front legs
-    leg(0.3, -0.18, Math.max(0, gait) * 2);
-    leg(0.3, 0.18, Math.max(0, -gait) * 2);
-    // head
-    { const p = at(fwd[0] * 0.44, fwd[1] * 0.44, 9); this.boxR(p.x, p.y, z, 0.44, 0.44, 7, head, true); }
-    // snout
-    { const p = at(fwd[0] * 0.68, fwd[1] * 0.68, 9.5); this.boxR(p.x, p.y, z, 0.24, 0.24, 4, muz, true); }
+    leg(0.3, -0.17, Math.max(0, gait) * 2);
+    leg(0.3, 0.17, Math.max(0, -gait) * 2);
+    // neck + head
+    cube(fwd[0] * 0.34, fwd[1] * 0.34, 8, 0.3, 0.3, 5, fur);
+    cube(fwd[0] * 0.46, fwd[1] * 0.46, 9, 0.42, 0.42, 6, head);
+    // snout + nose
+    cube(fwd[0] * 0.7, fwd[1] * 0.7, 9, 0.22, 0.22, 4, muz);
     // ears
-    for (const s of [-0.13, 0.13]) { const p = at(fwd[0] * 0.36 + side[0] * s, fwd[1] * 0.36 + side[1] * s, 15.5); this.boxR(p.x, p.y, z, 0.1, 0.1, 4, furD, true); }
-    // eyes (only when the head faces the camera)
+    for (const s of [-0.13, 0.13]) cube(fwd[0] * 0.38 + side[0] * s, fwd[1] * 0.38 + side[1] * s, 14.5, 0.1, 0.1, 4, dark);
+    // eyes (when the head faces the camera)
     if (m.facing === 0 || m.facing === 2) {
       ctx.fillStyle = "#f0d24a";
-      for (const s of [-0.13, 0.13]) { const e = at(fwd[0] * 0.52 + side[0] * s, fwd[1] * 0.52 + side[1] * s, 12.5); ctx.fillRect(e.x - 1 * z, e.y - 1 * z, 2 * z, 2 * z); }
+      for (const s of [-0.12, 0.12]) { const e = at(fwd[0] * 0.54 + side[0] * s, fwd[1] * 0.54 + side[1] * s, 12); ctx.fillRect(e.x - 1 * z, e.y - 1 * z, 2 * z, 2 * z); }
     }
 
-    // health bar when damaged
     if (m.hp < m.maxHp) {
       const w = 18 * z;
       ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, cy - 27 * z, w, 3 * z);
