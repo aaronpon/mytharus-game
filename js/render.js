@@ -170,7 +170,7 @@ export class Renderer {
     ctx.fillRect(0, 0, cam.vw, cam.vh);
 
     const z = cam.zoom;
-    const shimmer = (env.timeMin || 0) * 0.6;
+    const wave = env.now || (env.timeMin || 0) * 0.05; // real-time seconds for water animation
 
     const corners = [
       cam.screenToWorld(0, 0), cam.screenToWorld(cam.vw, 0),
@@ -196,14 +196,16 @@ export class Renderer {
         const cx = Math.round(s.x), cy = Math.round(s.y);
 
         if (t === T.WATER) {
-          // recessed water, no outline: dark deep base fills the tile, a lighter
-          // surface bobs gently up and down on top (waves).
+          // recessed water with real-time waves: sunken base + a surface that bobs,
+          // plus scrolling foam crests.
           const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
                         !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
           this.flat(cx, cy + 3 * z, z, PAL.waterDeep, null);     // sunken base (no grid line)
-          const bob = Math.sin(shimmer + gx * 0.7 + gy * 0.9) * 2 * z;
-          const surf = shore ? PAL.waterShore : PAL.waterTop;
-          this.flat(cx, cy + 1 * z + bob, z, surf, null, 0.9);   // moving surface
+          const bob = Math.sin(wave * 1.5 + (gx + gy) * 0.6) * 2 * z;
+          this.flat(cx, cy + 1 * z + bob, z, shore ? PAL.waterShore : PAL.waterTop, null, 0.9);
+          // travelling wave crest (lighter band that scrolls across the water)
+          const crest = Math.sin(wave * 2.2 + gx * 0.9 - gy * 0.7);
+          if (crest > 0.72) this.flat(cx, cy + 1 * z + bob, z, "#bfe3f4", null, 0.55);
         } else if (t === T.SAND) {
           // sandy bank with a little voxel thickness
           this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
@@ -381,10 +383,24 @@ export class Renderer {
         this.box(cx - 2 * z, ty - 20 * z, z, 6, "#6fce58", 0.3, true);
       }
     } else if (p.type === "rock") {
+      const v = (p.variant || 0) % 4;
       this._shadow(cx, cy, z, 10);
-      this.box(cx, cy, z, 9, "#9aa0a2", 0.58, true);
-      this.box(cx - 5 * z, cy + 2 * z, z, 5, "#868c8e", 0.3, true);
-      this.box(cx + 4 * z, cy + 1 * z, z, 4, "#aeb4b5", 0.26, true);
+      if (v === 0) { // single boulder
+        this.box(cx, cy, z, 11, "#9aa0a2", 0.62, true);
+        this.box(cx + 3 * z, cy + 2 * z, z, 5, "#868c8e", 0.28, true);
+      } else if (v === 1) { // scattered cluster
+        this.box(cx - 5 * z, cy + 1 * z, z, 6, "#9aa0a2", 0.3, true);
+        this.box(cx + 5 * z, cy + 2 * z, z, 5, "#868c8e", 0.26, true);
+        this.box(cx, cy - 2 * z, z, 7, "#aeb4b5", 0.34, true);
+      } else if (v === 2) { // tall jagged spire
+        this.box(cx, cy, z, 9, "#8d9395", 0.42, true);
+        this.box(cx + 1 * z, cy - 9 * z, z, 8, "#9aa0a2", 0.3, true);
+        this.box(cx + 3 * z, cy - 16 * z, z, 5, "#b0b6b7", 0.2, true);
+      } else { // mossy rock
+        this.box(cx, cy, z, 9, "#8a8f8c", 0.56, true);
+        this.box(cx, cy - 9 * z, z, 2, "#5d7d40", 0.5, true);   // moss cap
+        this.box(cx - 4 * z, cy + 1 * z, z, 4, "#7d8285", 0.24, true);
+      }
     } else if (p.type === "bush") {
       this._shadow(cx, cy, z, 8);
       this.box(cx, cy, z, 8, "#3f9a34", 0.62, true);

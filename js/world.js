@@ -60,13 +60,23 @@ export class World {
           if (e > 0.54 && m > 0.5 && r > 0.62) {
             this.props[i] = { type: "tree", variant: (r * 100 | 0) % 3, hp: 3 };
           } else if (r > 0.955) {
-            this.props[i] = { type: "rock", variant: (r * 50 | 0) % 2, hp: 2 };
+            this.props[i] = { type: "rock", variant: (r * 137 | 0) % 4, hp: 2 };
           } else if (m > 0.52 && r > 0.9) {
             this.props[i] = { type: "bush", variant: 0, berries: r > 0.95 };
           }
         }
       }
     }
+
+    // Sandy beaches: grass tiles bordering water become sand (farm/house override later).
+    const beach = [];
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        if (this.ground[this.idx(x, y)] !== T.GRASS) continue;
+        if (this.isWater(x + 1, y) || this.isWater(x - 1, y) || this.isWater(x, y + 1) || this.isWater(x, y - 1))
+          beach.push(this.idx(x, y));
+      }
+    for (const i of beach) { this.ground[i] = T.SAND; this.props[i] = null; }
 
     // Carve a clear farmstead area in the center so the player always spawns usable land.
     this.farmCenter = { x: (w / 2) | 0, y: (h / 2) | 0 };
