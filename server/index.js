@@ -96,9 +96,11 @@ export function createServer() {
 // auto-start only when run directly (so tests can import without listening)
 const runDirectly = process.argv[1] && process.argv[1].replace(/\\/g, "/").endsWith("/index.js");
 if (runDirectly) {
+  // bind to localhost only — reachable solely via the Apache reverse proxy, never directly
+  const HOST = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT) || 2567;
-  createServer().listen(port);
-  console.log(`Mytharus multiplayer server listening on :${port}`);
+  createServer().listen(port, HOST);
+  console.log(`Mytharus multiplayer server listening on ${HOST}:${port}`);
   const authPort = Number(process.env.AUTH_PORT) || 2568;
-  createAuthServer().listen(authPort, () => console.log(`Mytharus auth (AuthMe) listening on :${authPort}`));
+  createAuthServer().listen(authPort, HOST, () => console.log(`Mytharus auth (AuthMe) listening on ${HOST}:${authPort}`));
 }
