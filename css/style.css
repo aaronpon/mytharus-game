@@ -142,6 +142,59 @@ canvas#game {
 .inv-item.clickable:hover { border-color: var(--accent); transform: translateY(-2px); }
 .inv-item.clickable:active { transform: translateY(0); }
 
+/* ---------- Username (title) ---------- */
+#username {
+  background: #15170f;
+  border: 2px solid #5a6150;
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 16px;
+  letter-spacing: 1px;
+  text-align: center;
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin-bottom: 14px;
+  width: 240px;
+  outline: none;
+}
+#username:focus { border-color: var(--accent); }
+#start-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- Chat ---------- */
+#chat {
+  position: absolute;
+  left: 12px; bottom: 84px;
+  width: min(320px, 56vw);
+  display: flex; flex-direction: column;
+  gap: 4px;
+  z-index: 6;
+}
+#chat.hidden { display: none; }
+#chat-log {
+  display: flex; flex-direction: column;
+  gap: 2px;
+  max-height: 150px;
+  overflow: hidden;
+  font-size: 12px;
+  text-shadow: 0 1px 2px #000;
+}
+#chat-log .cm { background: rgba(20,22,20,0.5); border-radius: 4px; padding: 2px 7px; align-self: flex-start; }
+#chat-log .cm b { color: var(--accent); }
+#chat-log .cm.sys { color: var(--ui-dim); font-style: italic; }
+#chat-input {
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-edge);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  outline: none;
+  opacity: 0.55;
+  transition: opacity .15s, border-color .15s;
+}
+#chat-input:focus { opacity: 1; border-color: var(--accent); }
+
 /* ---------- Touch controls (mobile only) ---------- */
 #touch-zoom, #touch-actions { position: absolute; display: none; gap: 10px; z-index: 5; }
 body.touch #touch-zoom, body.touch #touch-actions { display: flex; }

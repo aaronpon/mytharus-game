@@ -47,11 +47,18 @@
     <!-- Toast / interaction hint -->
     <div id="hint"></div>
 
+    <!-- Chat (multiplayer) -->
+    <div id="chat" class="hidden">
+      <div id="chat-log"></div>
+      <input id="chat-input" maxlength="140" placeholder="Press Enter to chat…" autocomplete="off" />
+    </div>
+
     <!-- Title / loading screen -->
     <div id="title">
       <h1>MYTHARUS</h1>
       <p class="tag">a quiet little valley</p>
-      <button id="start-btn">New Game</button>
+      <input id="username" maxlength="16" placeholder="Enter a username" autocomplete="off" />
+      <button id="start-btn" disabled>Enter World</button>
       <div class="controls">
         <span><b>Desktop:</b> WASD move · 1–6/scroll tools · click use · E interact · Space sleep · −/= zoom</span>
         <span><b>Mobile:</b> tap to walk · tap a tile near you to use the tool · pinch to zoom · Use button to interact</span>

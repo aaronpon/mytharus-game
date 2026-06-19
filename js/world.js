@@ -13,10 +13,14 @@ export const T = {
 
 // Crop definitions: stages of growth, days per stage, sell value, seed cost
 export const CROPS = {
-  turnip:    { name: "Turnip",    stages: 4, daysPerStage: 1, sell: 60,  seed: 20, color: "#c9b6e4" },
-  potato:    { name: "Potato",    stages: 5, daysPerStage: 1, sell: 90,  seed: 30, color: "#d8c98a" },
-  carrot:    { name: "Carrot",    stages: 4, daysPerStage: 1, sell: 75,  seed: 25, color: "#d68a4c" },
-  pumpkin:   { name: "Pumpkin",   stages: 6, daysPerStage: 2, sell: 320, seed: 60, color: "#cf7b34" },
+  turnip:     { name: "Turnip",     stages: 4, daysPerStage: 1, sell: 60,  seed: 20, color: "#c9b6e4" },
+  potato:     { name: "Potato",     stages: 5, daysPerStage: 1, sell: 90,  seed: 30, color: "#d8c98a" },
+  carrot:     { name: "Carrot",     stages: 4, daysPerStage: 1, sell: 75,  seed: 25, color: "#d68a4c" },
+  tomato:     { name: "Tomato",     stages: 5, daysPerStage: 1, sell: 110, seed: 35, color: "#d23b32" },
+  strawberry: { name: "Strawberry", stages: 4, daysPerStage: 1, sell: 95,  seed: 30, color: "#e0506a" },
+  corn:       { name: "Corn",       stages: 6, daysPerStage: 1, sell: 140, seed: 45, color: "#e8c33a" },
+  wheat:      { name: "Wheat",      stages: 4, daysPerStage: 1, sell: 55,  seed: 18, color: "#d8c46a" },
+  pumpkin:    { name: "Pumpkin",    stages: 6, daysPerStage: 2, sell: 320, seed: 60, color: "#cf7b34" },
 };
 
 export class World {
@@ -120,6 +124,8 @@ export class World {
     if (this.isWater(x, y)) return true;
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock")) return true;
+    // the shop stall is solid (sell from an adjacent tile, don't stand on it)
+    if (this.bin && x === this.bin.x && y === this.bin.y) return true;
     // the house body is solid except its doorway
     if (this.house) {
       const ho = this.house;

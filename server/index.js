@@ -47,6 +47,14 @@ class MytharusRoom extends Room {
       const p = this.state.players.get(client.sessionId);
       if (p && m && typeof m.name === "string") p.name = m.name.slice(0, 16) || "farmer";
     });
+
+    // simple broadcast chat
+    this.onMessage("chat", (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      const name = p ? p.name : "farmer";
+      const text = (m && typeof m.text === "string") ? m.text.trim().slice(0, 140) : "";
+      if (text) this.broadcast("chat", { name, text });
+    });
   }
 
   onJoin(client, options = {}) {

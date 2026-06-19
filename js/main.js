@@ -1,6 +1,7 @@
 import { World, CROPS, T, makeInterior } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
+import { Net } from "./net.js";
 
 // ---------------- setup ----------------
 const canvas = document.getElementById("game");
@@ -54,15 +55,16 @@ function shakeProp(tx, ty) {
   if (p) { p.shakeT = 0.22; if (!shakingProps.includes(p)) shakingProps.push(p); }
 }
 
-// inventory & economy
+// inventory & economy — seeds/produce maps cover every crop type
+const SEED_ORDER = Object.keys(CROPS);
+const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
 const inv = {
   money: 500,
-  seeds: { turnip: 15, potato: 0, carrot: 0, pumpkin: 0 },
-  produce: { turnip: 0, potato: 0, carrot: 0, pumpkin: 0 },
+  seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
+  produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   wood: 0, stone: 0, berry: 0,
   selectedSeed: "turnip",
 };
-const SEED_ORDER = ["turnip", "potato", "carrot", "pumpkin"];
 const SELL = { wood: 8, stone: 5, berry: 15 };
 
 // tools
@@ -87,7 +89,13 @@ const env = {
   showTarget: true,
   ambient: { r: 0, g: 0, b: 0, a: 0 },
   particles, // transient FX list (chips, splashes, harvest)
+  remotePlayers: [], // other connected players (multiplayer)
 };
+
+// ---------------- multiplayer ----------------
+const net = new Net();
+let username = "";
+let netSendAccum = 0;
 
 // ---------------- input ----------------
 const keys = new Set();
@@ -97,6 +105,7 @@ let pointerTouch = false; // last input was touch -> hide the floor cursor
 
 addEventListener("keydown", (e) => {
   if (!started) return;
+  if (e.target && e.target.tagName === "INPUT") return; // typing in chat/username
   const k = e.key.toLowerCase();
   keys.add(k);
   if (k >= "1" && k <= "6") {
@@ -438,7 +447,19 @@ function update(dt) {
   }
   computeAmbient();
   env.inside = inside;
+  env.now = performance.now() / 1000;
   if (inside) env.ambient = { r: 0, g: 0, b: 0, a: 0 }; // no day/night tint indoors
+
+  // multiplayer: broadcast our state ~10x/sec, gather co-located players to draw
+  netSendAccum += dt;
+  if (netSendAccum >= 0.1) {
+    netSendAccum = 0;
+    net.sendMove({
+      x: player.gx, y: player.gy, facing: player.facing, moving: player.moving,
+      inside, equip: player.equip.kind === "tool" ? player.equip.tool : "item",
+    });
+  }
+  env.remotePlayers = net.others().filter((o) => !!o.inside === inside);
 
   // targeting — only show the floor cursor for mouse input, not touch
   const tt = targetTile();
@@ -553,9 +574,45 @@ function updateContextHint() {
 function onResize() { renderer.resize(cam); }
 addEventListener("resize", onResize);
 
-document.getElementById("start-btn").addEventListener("click", () => {
+// ---- title: username required, then connect ----
+const usernameEl = document.getElementById("username");
+const startBtn = document.getElementById("start-btn");
+usernameEl.addEventListener("input", () => { startBtn.disabled = usernameEl.value.trim().length === 0; });
+usernameEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !startBtn.disabled) startBtn.click(); });
+
+startBtn.addEventListener("click", () => {
+  if (startBtn.disabled) return;
+  username = usernameEl.value.trim().slice(0, 16) || "farmer";
   document.getElementById("title").classList.add("hidden");
+  document.getElementById("chat").classList.remove("hidden");
   started = true;
+  // connect to multiplayer (fails soft to single-player)
+  net.onChat = (name, text) => addChat(name, text);
+  net.onSystem = (text) => addChat(null, text);
+  net.connect(username, { x: world.spawn.x, y: world.spawn.y });
+});
+
+// ---- chat ----
+const chatLogEl = document.getElementById("chat-log");
+const chatInputEl = document.getElementById("chat-input");
+function addChat(name, text) {
+  const d = document.createElement("div");
+  d.className = name ? "cm" : "cm sys";
+  d.innerHTML = name ? `<b>${escapeHtml(name)}:</b> ${escapeHtml(text)}` : escapeHtml(text);
+  chatLogEl.appendChild(d);
+  while (chatLogEl.children.length > 8) chatLogEl.removeChild(chatLogEl.firstChild);
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+chatInputEl.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") {
+    const text = chatInputEl.value.trim();
+    if (text) { net.sendChat(text); if (!net.connected) addChat(username, text); }
+    chatInputEl.value = "";
+    chatInputEl.blur();
+  } else if (e.key === "Escape") {
+    chatInputEl.value = ""; chatInputEl.blur();
+  }
 });
 
 // flag touch devices early so the on-screen controls appear
@@ -564,7 +621,7 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 // inventory panel
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
-const CROP_ICO = { turnip: "🥬", potato: "🥔", carrot: "🥕", pumpkin: "🎃" };
+const CROP_ICO = { turnip: "🥬", potato: "🥔", carrot: "🥕", tomato: "🍅", strawberry: "🍓", corn: "🌽", wheat: "🌾", pumpkin: "🎃" };
 const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";

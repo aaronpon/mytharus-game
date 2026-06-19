@@ -127,13 +127,16 @@ export class Renderer {
         const cx = Math.round(s.x), cy = Math.round(s.y);
 
         if (t === T.WATER) {
-          // lighter near shore, deeper inland; gentle shimmer
+          // recessed voxel water: a dark basin wall + a lowered, shimmering surface
           const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
                         !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
           const lift = Math.sin(shimmer + gx * 0.8 + gy * 0.6) > 0.6;
-          this.flat(cx, cy, z, shore ? PAL.waterShore : (lift ? PAL.waterTop : PAL.waterDeep), PAL.waterGrid);
+          this.flat(cx, cy, z, "#244055", null);                 // basin depth wall
+          const surf = shore ? PAL.waterShore : (lift ? PAL.waterTop : PAL.waterDeep);
+          this.flat(cx, cy + 4 * z, z, surf, PAL.waterGrid, 0.94); // lowered surface
         } else if (t === T.SAND) {
-          this.flat(cx, cy, z, PAL.sandTop, PAL.grassGrid);
+          // sandy bank with a little voxel thickness
+          this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
         } else if (t === T.DIRT) {
           this.flat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid);
         } else if (t === T.STONE) {
@@ -174,6 +177,9 @@ export class Renderer {
       ents.push({ d: dd.x + dd.y, gx: ho.x, gy: ho.y, kind: "house" });
     }
     ents.push({ d: player.gx + player.gy + 0.05, gx: player.gx, gy: player.gy, kind: "player" });
+    if (env.remotePlayers) {
+      for (const o of env.remotePlayers) ents.push({ d: o.x + o.y + 0.04, gx: o.x, gy: o.y, kind: "remote", data: o });
+    }
 
     ents.sort((a, b) => a.d - b.d);
     for (const e of ents) {
@@ -189,6 +195,7 @@ export class Renderer {
       else if (e.kind === "bed") this._bed(cx, cy, z);
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "player") this._player(cx, cy, z, player);
+      else if (e.kind === "remote") this._remote(cx, cy, z, e.data, env);
     }
 
     // ---- particles (wood chips / stone / harvest) ----
@@ -262,15 +269,31 @@ export class Renderer {
       return;
     }
     if (p.type === "tree") {
-      this._shadow(cx, cy, z, 12);
-      this.box(cx, cy, z, 13, "#6e4a28", 0.2, true); // trunk
-      // fuller rounded canopy from offset cubes + a highlight clump
-      const a = ["#54b441", "#4aa53a"][gy & 1], b = ["#62c850", "#57bd45"][gx & 1];
-      this.box(cx, cy - 11 * z, z, 14, a, 0.86, true);
-      this.box(cx - 6 * z, cy - 16 * z, z, 11, b, 0.5, true);
-      this.box(cx + 6 * z, cy - 15 * z, z, 11, a, 0.5, true);
-      this.box(cx, cy - 24 * z, z, 12, b, 0.62, true);
-      this.box(cx - 2 * z, cy - 33 * z, z, 7, "#6fce58", 0.36, true); // sun highlight
+      const v = (p.variant || 0) % 3;
+      this._shadow(cx, cy, z, 11);
+      // bigger, clearly-visible trunk; canopy sits on TOP so the log shows
+      const trunkH = [17, 21, 14][v];
+      this.box(cx, cy, z, trunkH, "#6e4a28", 0.26, true);
+      const ty = cy - trunkH * z;
+      const g1 = ["#54b441", "#46963a", "#5cba48"][v];
+      const g2 = ["#63c850", "#54ad44", "#69cf58"][v];
+      if (v === 1) { // tall, layered conifer-ish
+        this.box(cx, ty + 2 * z, z, 12, g1, 0.66, true);
+        this.box(cx, ty - 8 * z, z, 11, g2, 0.52, true);
+        this.box(cx, ty - 17 * z, z, 9, g1, 0.38, true);
+        this.box(cx - 1 * z, ty - 24 * z, z, 6, "#6fce58", 0.24, true);
+      } else if (v === 2) { // wide, spreading canopy
+        this.box(cx, ty + 2 * z, z, 11, g1, 1.0, true);
+        this.box(cx - 8 * z, ty - 3 * z, z, 9, g2, 0.5, true);
+        this.box(cx + 8 * z, ty - 3 * z, z, 9, g1, 0.5, true);
+        this.box(cx, ty - 9 * z, z, 9, g2, 0.7, true);
+      } else { // round broadleaf
+        this.box(cx, ty + 2 * z, z, 13, g1, 0.82, true);
+        this.box(cx - 6 * z, ty - 4 * z, z, 10, g2, 0.5, true);
+        this.box(cx + 6 * z, ty - 4 * z, z, 10, g1, 0.5, true);
+        this.box(cx, ty - 11 * z, z, 10, g2, 0.56, true);
+        this.box(cx - 2 * z, ty - 19 * z, z, 6, "#6fce58", 0.32, true);
+      }
     } else if (p.type === "rock") {
       this._shadow(cx, cy, z, 10);
       this.box(cx, cy, z, 9, "#9aa0a2", 0.58, true);
@@ -408,12 +431,15 @@ export class Renderer {
     const by = cy - bob;
     this.box(cx, by, z, 9, "#2e3550", 0.34, true);       // trousers
     this.box(cx, by - 9 * z, z, 7, "#3d6cc0", 0.34, true); // jacket
-    // arms swing while walking (opposite phase)
-    const sw = pl.moving ? Math.sin(pl.animT * 9) * 2.4 * z : 0;
-    this.box(cx - 7 * z, by - 8 * z + sw, z, 6, "#34609f", 0.15, true);
-    this.box(cx + 7 * z, by - 8 * z - sw, z, 6, "#34609f", 0.15, true);
-    this.box(cx - 7 * z, by - 2 * z + sw, z, 2.5, "#e0b48a", 0.13); // hand
-    this.box(cx + 7 * z, by - 2 * z - sw, z, 2.5, "#e0b48a", 0.13); // hand
+    // rectangular arms that sway opposite phase while walking; nudge toward the
+    // facing side so they sit on the body when turned left/right.
+    const sw = pl.moving ? Math.sin(pl.animT * 9) * 3 * z : 0;
+    const fx = pl.facing === 2 ? 2 * z : pl.facing === 1 ? -2 * z : 0;
+    const ax = 8.5 * z;
+    this.box(cx - ax + fx, by - 2 * z + sw, z, 11, "#345f9e", 0.12, true); // left sleeve
+    this.box(cx - ax + fx, by - 2 * z + sw, z, 2.6, "#e0b48a", 0.12, true); // left hand
+    this.box(cx + ax + fx, by - 2 * z - sw, z, 11, "#345f9e", 0.12, true); // right sleeve
+    this.box(cx + ax + fx, by - 2 * z - sw, z, 2.6, "#e0b48a", 0.12, true); // right hand
     this.box(cx, by - 16 * z, z, 7, "#e0b48a", 0.34, true); // head
     this.box(cx, by - 23 * z, z, 3, "#e8c33a", 0.34, true); // hair
 
@@ -431,6 +457,28 @@ export class Renderer {
       if (pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
       else if (pl.equip.tool && pl.equip.tool !== "hand") this._heldTool(hx, hy, z, pl.equip.tool, side * 0.5);
     }
+  }
+
+  _remote(cx, cy, z, o, env) {
+    const pl = {
+      gx: o.x, gy: o.y, facing: o.facing, moving: o.moving, animT: (env.now || 0) + (o.x + o.y),
+      swingT: 0, swingTool: null,
+      equip: o.equip === "item" ? { kind: "item", color: "#cdbd8a" } : { kind: "tool", tool: o.equip || "hand" },
+    };
+    this._player(cx, cy, z, pl);
+    // name tag
+    const ctx = this.ctx;
+    const name = (o.name || "farmer").slice(0, 16);
+    ctx.font = `bold ${Math.max(9, 9 * z)}px monospace`;
+    ctx.textAlign = "center";
+    const tw = ctx.measureText(name).width;
+    const ty = cy - 30 * z;
+    ctx.fillStyle = "rgba(18,20,16,0.62)";
+    ctx.fillRect(cx - tw / 2 - 4, ty - 10 * z, tw + 8, 12 * z);
+    ctx.fillStyle = "#e3e7d6";
+    ctx.textBaseline = "middle";
+    ctx.fillText(name, cx, ty - 4 * z);
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
   _face(cx, by, z, facing) {
