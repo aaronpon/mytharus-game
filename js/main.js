@@ -18,9 +18,10 @@ const player = {
   // grid-locked movement state
   tx: world.farmCenter.x, ty: world.farmCenter.y,
   fromx: world.farmCenter.x, fromy: world.farmCenter.y,
-  moveT: 0,
+  moveT: 0, stepDist: 1,
   nav: null, // {x,y} tap-to-walk goal
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
+  equip: { kind: "tool", tool: "hoe" }, // what's shown in the hand
 };
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 
@@ -98,8 +99,7 @@ addEventListener("keydown", (e) => {
   if (k >= "1" && k <= "6") {
     const idx = +k - 1;
     if (idx === selectedTool && TOOLS[idx].id === "seed") cycleSeed();
-    selectedTool = idx;
-    updateHotbar();
+    selectTool(idx);
   }
   if (k === "e") interact();
   if (k === "b") buySeed();
@@ -116,9 +116,15 @@ canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed();
 canvas.addEventListener("wheel", (e) => {
   if (!started) return;
   e.preventDefault();
-  selectedTool = (selectedTool + (e.deltaY > 0 ? 1 : -1) + TOOLS.length) % TOOLS.length;
-  updateHotbar();
+  selectTool((selectedTool + (e.deltaY > 0 ? 1 : -1) + TOOLS.length) % TOOLS.length);
 }, { passive: false });
+
+// select a hotbar tool and equip it in hand
+function selectTool(i) {
+  selectedTool = i;
+  player.equip = { kind: "tool", tool: TOOLS[i].id };
+  updateHotbar();
+}
 
 // ---- touch / mobile ----
 let touchPt = null, pinchD0 = 0, pinchZ0 = 1;
@@ -176,8 +182,7 @@ function handleTap(sx, sy) {
 function cycleSeed() {
   const i = SEED_ORDER.indexOf(inv.selectedSeed);
   inv.selectedSeed = SEED_ORDER[(i + 1) % SEED_ORDER.length];
-  selectedTool = 2;
-  updateHotbar();
+  selectTool(2); // seeds tool
   flash(`Seeds: ${CROPS[inv.selectedSeed].name}`);
 }
 
@@ -328,6 +333,7 @@ function stepTile(dx, dy) {
   player.fromx = player.gx; player.fromy = player.gy;
   player.tx = ntx; player.ty = nty;
   player.moveT = 0; player.moving = true;
+  player.stepDist = Math.hypot(dx, dy) || 1; // diagonal takes longer (constant speed)
   return true;
 }
 
@@ -336,14 +342,15 @@ function update(dt) {
   // goal that the player greedily walks toward, one grid cell at a time.
   if (!player.moving) {
     let dx = 0, dy = 0;
-    if (keys.has("d")) dx = 1;
-    else if (keys.has("a")) dx = -1;
-    else if (keys.has("s")) dy = 1;
-    else if (keys.has("w")) dy = -1;
+    if (keys.has("d")) dx = 1; else if (keys.has("a")) dx = -1;
+    if (keys.has("s")) dy = 1; else if (keys.has("w")) dy = -1;
 
     if (dx !== 0 || dy !== 0) {
       player.nav = null;          // manual input cancels tap-navigation
-      stepTile(dx, dy);
+      // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
+      if (!stepTile(dx, dy) && dx && dy) {
+        if (!stepTile(dx, 0)) stepTile(0, dy);
+      }
     } else if (player.nav) {
       const px = Math.round(player.gx), py = Math.round(player.gy);
       const gdx = player.nav.x - px, gdy = player.nav.y - py;
@@ -351,9 +358,11 @@ function update(dt) {
         player.nav = null;        // arrived
       } else {
         const sdx = Math.sign(gdx), sdy = Math.sign(gdy);
-        // prefer the axis with the greater remaining distance; fall back to the other
-        const order = Math.abs(gdx) >= Math.abs(gdy)
-          ? [[sdx, 0], [0, sdy]] : [[0, sdy], [sdx, 0]];
+        // diagonal first (if both axes remain), then the longer axis, then the other
+        const order = [];
+        if (sdx && sdy) order.push([sdx, sdy]);
+        if (Math.abs(gdx) >= Math.abs(gdy)) order.push([sdx, 0], [0, sdy]);
+        else order.push([0, sdy], [sdx, 0]);
         let moved = false;
         for (const [mx, my] of order) {
           if ((mx || my) && stepTile(mx, my)) { moved = true; break; }
@@ -363,7 +372,7 @@ function update(dt) {
     }
   }
   if (player.moving) {
-    player.moveT += dt / MOVE_TIME;
+    player.moveT += dt / (MOVE_TIME * (player.stepDist || 1));
     player.animT += dt;
     if (player.moveT >= 1) {
       player.gx = player.tx; player.gy = player.ty;
@@ -465,7 +474,7 @@ function buildHotbar() {
     d.innerHTML = `<span class="key">${tool.key}</span><span class="ico">${tool.ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (i === selectedTool && tool.id === "seed") cycleSeed();
-      selectedTool = i; updateHotbar();
+      else selectTool(i);
     });
     hotbarEl.appendChild(d);
   });
@@ -526,23 +535,40 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 const CROP_ICO = { turnip: "🥬", potato: "🥔", carrot: "🥕", pumpkin: "🎃" };
-function invItem(ico, name, qty) {
-  return `<div class="inv-item"><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
+const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32" };
+function invItem(ico, name, qty, kind, id) {
+  const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
+  return `<div class="inv-item${kind ? " clickable" : ""}"${tag}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
 }
 function renderInventory() {
   const seeds = SEED_ORDER.filter((c) => inv.seeds[c] > 0)
-    .map((c) => invItem("🌱", CROPS[c].name + " seed", inv.seeds[c])).join("");
+    .map((c) => invItem("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c)).join("");
   const produce = SEED_ORDER.filter((c) => inv.produce[c] > 0)
-    .map((c) => invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c])).join("");
+    .map((c) => invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c)).join("");
   const mats = [];
-  if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood));
-  if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone));
-  if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry));
+  if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
+  if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
+  if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
   invBody.innerHTML =
     `<div class="inv-section-title">Wallet</div><div class="inv-grid">${invItem("💰", "Cash", "$" + inv.money)}</div>` +
     `<div class="inv-section-title">Seeds</div><div class="inv-grid">${seeds || '<div class="inv-empty">— none —</div>'}</div>` +
     `<div class="inv-section-title">Produce</div><div class="inv-grid">${produce || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Materials</div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
+    `<div class="inv-section-title">Materials &nbsp;<span style="color:var(--ui-dim);font-size:10px">tap to hold</span></div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
+}
+// equip an inventory item into the player's hand
+function equipInventory(kind, id) {
+  if (kind === "seed") {
+    inv.selectedSeed = id;
+    selectTool(2);                 // seeds tool, shows the seed pouch in hand
+    flash(`Equipped ${CROPS[id].name} seeds`);
+  } else if (kind === "produce") {
+    player.equip = { kind: "item", color: CROPS[id].color, label: CROPS[id].name };
+    flash(`Holding ${CROPS[id].name}`);
+  } else if (kind === "material") {
+    player.equip = { kind: "item", color: MAT_COLOR[id], label: id };
+    flash(`Holding ${id}`);
+  }
+  toggleInventory(false);
 }
 function toggleInventory(force) {
   const show = force !== undefined ? force : invEl.classList.contains("hidden");
@@ -552,6 +578,10 @@ function toggleInventory(force) {
 document.getElementById("inv-btn").addEventListener("click", () => toggleInventory());
 document.getElementById("inv-close").addEventListener("click", () => toggleInventory(false));
 invEl.addEventListener("click", (e) => { if (e.target === invEl) toggleInventory(false); });
+invBody.addEventListener("click", (e) => {
+  const cell = e.target.closest(".inv-item");
+  if (cell && cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
+});
 
 // on-screen mobile buttons
 document.getElementById("t-action").addEventListener("click", interact);

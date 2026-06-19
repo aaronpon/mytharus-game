@@ -143,17 +143,7 @@ export class Renderer {
       }
     }
 
-    // ---- highlight targeted tile (mouse only) ----
-    if (env.showTarget && env.target && world.inBounds(env.target.x, env.target.y)) {
-      const wpt = gridToWorld(env.target.x, env.target.y);
-      const s = cam.worldToScreen(wpt.x, wpt.y);
-      const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
-      ctx.strokeStyle = env.targetValid ? "rgba(255,255,255,0.95)" : "rgba(220,70,60,0.9)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(s.x, s.y - hh); ctx.lineTo(s.x + hw, s.y); ctx.lineTo(s.x, s.y + hh); ctx.lineTo(s.x - hw, s.y);
-      ctx.closePath(); ctx.stroke();
-    }
+    // (floor tile highlight removed — actions read clearly from the swing + FX)
 
     // ---- entity pass (depth-sorted) ----
     const ents = [];
@@ -310,33 +300,60 @@ export class Renderer {
     else if (pl.facing === 1) ctx.fillRect(cx - 4 * z, ey, 1.6 * z, 1.6 * z);
     else if (pl.facing === 2) ctx.fillRect(cx + 2.5 * z, ey, 1.6 * z, 1.6 * z);
 
-    // ---- tool swing animation ----
+    // ---- held tool / item in hand (animated while swinging, static when idle) ----
+    const side = pl.facing === 1 ? -1 : 1;
+    const hx = cx + side * 5 * z, hy = by - 9 * z;
     if (pl.swingT > 0 && pl.swingTool) {
-      const prog = 1 - pl.swingT / pl.swingMax;          // 0..1
-      const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0;  // wind-up -> strike
-      const side = pl.facing === 1 ? -1 : 1;
-      ctx.save();
-      ctx.translate(cx + side * 5 * z, by - 9 * z);
-      ctx.rotate(side * ang);
-      const len = 11 * z;
-      // handle
-      ctx.strokeStyle = "#6e4a28";
-      ctx.lineWidth = 2.2 * z;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.stroke();
-      // head
-      if (pl.swingTool === "axe") {
-        ctx.fillStyle = "#cfd3d6";
-        ctx.beginPath();
-        ctx.moveTo(0, -len); ctx.lineTo(5 * z, -len + 1 * z); ctx.lineTo(5 * z, -len + 6 * z); ctx.lineTo(0, -len + 5 * z);
-        ctx.closePath(); ctx.fill();
-      } else if (pl.swingTool === "pick") {
-        ctx.strokeStyle = "#cfd3d6"; ctx.lineWidth = 2.2 * z;
-        ctx.beginPath(); ctx.moveTo(-5 * z, -len + 3 * z); ctx.quadraticCurveTo(0, -len - 1 * z, 5 * z, -len + 3 * z); ctx.stroke();
-      } else { // hoe / generic
-        ctx.fillStyle = "#cfd3d6";
-        ctx.fillRect(-1 * z, -len, 5 * z, 2.4 * z);
-      }
-      ctx.restore();
+      const prog = 1 - pl.swingT / pl.swingMax;
+      const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0; // wind-up -> strike
+      this._heldTool(hx, hy, z, pl.swingTool, side * ang);
+    } else if (pl.equip) {
+      if (pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
+      else if (pl.equip.tool && pl.equip.tool !== "hand") this._heldTool(hx, hy, z, pl.equip.tool, side * 0.5);
     }
+  }
+
+  _heldTool(ox, oy, z, tool, angle) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(angle);
+    const len = 11 * z;
+    if (tool === "can") {
+      ctx.fillStyle = "#8aa0b2"; ctx.fillRect(-3 * z, -7 * z, 7 * z, 7 * z);
+      ctx.fillStyle = "#9fb3c4"; ctx.fillRect(3 * z, -6 * z, 5 * z, 1.8 * z);
+      ctx.restore(); return;
+    }
+    if (tool === "seed") {
+      ctx.fillStyle = "#6e4a28"; ctx.beginPath(); ctx.arc(0, -3 * z, 3.6 * z, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#6fce58"; ctx.fillRect(-1 * z, -7 * z, 2 * z, 2.4 * z);
+      ctx.restore(); return;
+    }
+    ctx.strokeStyle = "#6e4a28"; ctx.lineWidth = 2.2 * z;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.stroke();
+    if (tool === "axe") {
+      ctx.fillStyle = "#cfd3d6";
+      ctx.beginPath();
+      ctx.moveTo(0, -len); ctx.lineTo(5 * z, -len + 1 * z); ctx.lineTo(5 * z, -len + 6 * z); ctx.lineTo(0, -len + 5 * z);
+      ctx.closePath(); ctx.fill();
+    } else if (tool === "pick") {
+      ctx.strokeStyle = "#cfd3d6"; ctx.lineWidth = 2.2 * z;
+      ctx.beginPath(); ctx.moveTo(-5 * z, -len + 3 * z); ctx.quadraticCurveTo(0, -len - 1 * z, 5 * z, -len + 3 * z); ctx.stroke();
+    } else { // hoe / generic blade
+      ctx.fillStyle = "#cfd3d6";
+      ctx.fillRect(-1 * z, -len, 5 * z, 2.4 * z);
+    }
+    ctx.restore();
+  }
+
+  _heldItem(ox, oy, z, color) {
+    const ctx = this.ctx;
+    const s = 5 * z;
+    ctx.fillStyle = face(color, "top");
+    ctx.fillRect(ox - s / 2, oy - s, s, s);
+    ctx.fillStyle = face(color, "right");
+    ctx.fillRect(ox, oy - s, s / 2, s);
+    ctx.strokeStyle = "rgba(20,40,20,0.35)"; ctx.lineWidth = 1;
+    ctx.strokeRect(ox - s / 2, oy - s, s, s);
   }
 }
