@@ -127,13 +127,14 @@ export class Renderer {
         const cx = Math.round(s.x), cy = Math.round(s.y);
 
         if (t === T.WATER) {
-          // recessed voxel water: a dark basin wall + a lowered, shimmering surface
+          // recessed water, no outline: dark deep base fills the tile, a lighter
+          // surface bobs gently up and down on top (waves).
           const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
                         !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
-          const lift = Math.sin(shimmer + gx * 0.8 + gy * 0.6) > 0.6;
-          this.flat(cx, cy, z, "#244055", null);                 // basin depth wall
-          const surf = shore ? PAL.waterShore : (lift ? PAL.waterTop : PAL.waterDeep);
-          this.flat(cx, cy + 4 * z, z, surf, PAL.waterGrid, 0.94); // lowered surface
+          this.flat(cx, cy + 3 * z, z, PAL.waterDeep, null);     // sunken base (no grid line)
+          const bob = Math.sin(shimmer + gx * 0.7 + gy * 0.9) * 2 * z;
+          const surf = shore ? PAL.waterShore : PAL.waterTop;
+          this.flat(cx, cy + 1 * z + bob, z, surf, null, 0.9);   // moving surface
         } else if (t === T.SAND) {
           // sandy bank with a little voxel thickness
           this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
@@ -180,6 +181,9 @@ export class Renderer {
     if (env.remotePlayers) {
       for (const o of env.remotePlayers) ents.push({ d: o.x + o.y + 0.04, gx: o.x, gy: o.y, kind: "remote", data: o });
     }
+    if (env.mobs) {
+      for (const m of env.mobs) ents.push({ d: m.x + m.y + 0.03, gx: m.x, gy: m.y, kind: "mob", data: m });
+    }
 
     ents.sort((a, b) => a.d - b.d);
     for (const e of ents) {
@@ -196,6 +200,7 @@ export class Renderer {
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "player") this._player(cx, cy, z, player);
       else if (e.kind === "remote") this._remote(cx, cy, z, e.data, env);
+      else if (e.kind === "mob") this._wolf(cx, cy, z, e.data);
     }
 
     // ---- particles (wood chips / stone / harvest) ----
@@ -214,6 +219,12 @@ export class Renderer {
     const amb = env.ambient;
     if (amb.a > 0.001) {
       ctx.fillStyle = `rgba(${amb.r},${amb.g},${amb.b},${amb.a})`;
+      ctx.fillRect(0, 0, cam.vw, cam.vh);
+    }
+
+    // ---- damage flash ----
+    if (env.hurt > 0) {
+      ctx.fillStyle = `rgba(170,30,20,${Math.min(0.4, env.hurt * 0.9)})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
   }
@@ -479,6 +490,53 @@ export class Renderer {
     ctx.textBaseline = "middle";
     ctx.fillText(name, cx, ty - 4 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  }
+
+  _wolf(cx, cy, z, m) {
+    const ctx = this.ctx;
+    const hurt = m.hurtT > 0;
+    const fur = hurt ? "#d8694f" : "#7c7e84";
+    const dark = hurt ? "#b3503c" : "#53565b";
+    const gait = m.moving ? Math.sin(m.animT * 12) * 1.4 * z : 0;
+    const dirx = m.facing === 2 ? 1 : m.facing === 1 ? -1 : 0;
+    const diry = m.facing === 0 ? 1 : m.facing === 3 ? -1 : 0;
+    const hx = dirx * 7 * z, hy = diry * 4 * z;
+    this._shadow(cx, cy, z, 10);
+    // legs
+    this.box(cx - 5 * z, cy - 1 * z + gait, z, 4, dark, 0.1, true);
+    this.box(cx + 5 * z, cy - 1 * z - gait, z, 4, dark, 0.1, true);
+    this.box(cx - 3 * z, cy + 1 * z - gait, z, 4, dark, 0.1, true);
+    this.box(cx + 3 * z, cy + 1 * z + gait, z, 4, dark, 0.1, true);
+    // elongated body (two segments)
+    this.box(cx - hx * 0.3, cy - 4 * z - hy * 0.3, z, 7, fur, 0.46, true);
+    this.box(cx + hx * 0.5, cy - 4 * z + hy * 0.5, z, 6, fur, 0.4, true);
+    // tail (behind)
+    this.box(cx - hx * 0.95, cy - 3 * z - hy * 0.95, z, 5, dark, 0.12, true);
+    // head + snout
+    this.box(cx + hx, cy - 6 * z + hy, z, 6, fur, 0.32, true);
+    this.box(cx + hx * 1.4, cy - 4 * z + hy * 1.4, z, 3, dark, 0.16, true);
+    // pointed ears
+    ctx.fillStyle = dark;
+    const ey = cy - 11 * z + hy;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + hx + sgn * 3 * z, ey);
+      ctx.lineTo(cx + hx + sgn * 1.4 * z, ey - 4.5 * z);
+      ctx.lineTo(cx + hx + sgn * 0.4 * z, ey);
+      ctx.closePath(); ctx.fill();
+    }
+    // eyes (when facing camera)
+    if (m.facing === 0 || m.facing === 2) {
+      ctx.fillStyle = "#f0d24a";
+      ctx.fillRect(cx + hx - 2.2 * z, cy - 7 * z + hy, 1.4 * z, 1.4 * z);
+      ctx.fillRect(cx + hx + 1 * z, cy - 7 * z + hy, 1.4 * z, 1.4 * z);
+    }
+    // health bar when damaged
+    if (m.hp < m.maxHp) {
+      const w = 16 * z;
+      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, cy - 21 * z, w, 3 * z);
+      ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, cy - 21 * z, w * (m.hp / m.maxHp), 3 * z);
+    }
   }
 
   _face(cx, by, z, facing) {

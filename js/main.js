@@ -26,6 +26,7 @@ const player = {
   nav: null, // {x,y} tap-to-walk goal
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
   equip: { kind: "tool", tool: "hoe" }, // what's shown in the hand
+  health: 100, maxHealth: 100,
 };
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 
@@ -55,6 +56,86 @@ function shakeProp(tx, ty) {
   if (p) { p.shakeT = 0.22; if (!shakingProps.includes(p)) shakingProps.push(p); }
 }
 
+// ---------------- mobs (wolves) ----------------
+const mobs = [];
+const WOLF = { speed: 2.3, aggro: 6.5, hp: 30, dmg: 7, attackCd: 1.1 };
+function spawnWolves(n) {
+  let placed = 0, tries = 0;
+  while (placed < n && tries < 800) {
+    tries++;
+    const x = 8 + (Math.random() * (world.w - 16)) | 0;
+    const y = 8 + (Math.random() * (world.h - 16)) | 0;
+    if (world.isSolid(x, y)) continue;
+    if (Math.hypot(x - world.spawn.x, y - world.spawn.y) < 12) continue; // keep clear of home
+    mobs.push({ x, y, hp: WOLF.hp, maxHp: WOLF.hp, facing: 0, moving: false, animT: Math.random() * 5, state: "wander", wanderT: 0, wdir: 0, attackT: 0, hurtT: 0 });
+    placed++;
+  }
+}
+function updateMobs(dt) {
+  for (const m of mobs) {
+    if (m.hurtT > 0) m.hurtT -= dt;
+    if (m.attackT > 0) m.attackT -= dt;
+    if (inside) { m.moving = false; continue; }      // wolves pause while you're indoors
+    const dx = player.gx - m.x, dy = player.gy - m.y, dist = Math.hypot(dx, dy);
+    let mvx = 0, mvy = 0;
+    if (dist < WOLF.aggro) {
+      m.state = "chase";
+      if (dist > 1.0) { mvx = dx / dist; mvy = dy / dist; }
+      if (dist < 1.35 && m.attackT <= 0) {           // bite
+        m.attackT = WOLF.attackCd;
+        player.health = Math.max(0, player.health - WOLF.dmg);
+        env.hurt = 0.35; spawnParticles(player.gx, player.gy, "#c0392b", 5, 16);
+        if (player.health <= 0) respawnPlayer();
+      }
+    } else {
+      m.state = "wander";
+      m.wanderT -= dt;
+      if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; }
+      mvx = Math.cos(m.wdir) * 0.5; mvy = Math.sin(m.wdir) * 0.5;
+    }
+    const sp = WOLF.speed * (m.state === "chase" ? 1 : 0.5) * dt;
+    const nx = m.x + mvx * sp, ny = m.y + mvy * sp;
+    if (!world.isSolid(Math.round(nx), Math.round(m.y))) m.x = nx;
+    if (!world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
+    m.moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
+    if (m.moving) {
+      m.animT += dt;
+      const sx = mvx - mvy, sy = mvx + mvy;
+      if (Math.abs(sy) >= Math.abs(sx)) m.facing = sy > 0 ? 0 : 3; else m.facing = sx > 0 ? 2 : 1;
+    }
+  }
+}
+// returns true if the tool hit a wolf (so it doesn't also till/etc.)
+function attackMobs(t) {
+  if (inside) return false;
+  let best = null, bd = 1.4;
+  for (const m of mobs) { const d = Math.hypot(m.x - t.x, m.y - t.y); if (d < bd) { bd = d; best = m; } }
+  if (!best || !inRange(best.x, best.y)) return false;
+  const tool = TOOLS[selectedTool].id;
+  const dmg = tool === "axe" ? 14 : tool === "pick" ? 10 : 6;
+  swing(tool === "axe" || tool === "pick" ? tool : "hand");
+  best.hp -= dmg; best.hurtT = 0.25;
+  const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
+  if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
+    best.x += kx / kl * 0.5; best.y += ky / kl * 0.5;
+  }
+  spawnParticles(best.x, best.y, "#b3503c", 6, 22);
+  if (best.hp <= 0) {
+    mobs.splice(mobs.indexOf(best), 1);
+    inv.meat = (inv.meat || 0) + 1;
+    flash("Wolf defeated! +1 meat");
+    spawnParticles(best.x, best.y, "#8a8f8c", 12, 30);
+  } else flash("Hit the wolf");
+  return true;
+}
+function respawnPlayer() {
+  player.health = player.maxHealth;
+  if (inside) { inside = false; activeWorld = world; }
+  placePlayer(world.spawn.x, world.spawn.y);
+  player.facing = 0;
+  flash("You were knocked out — woke up at home");
+}
+
 // inventory & economy — seeds/produce maps cover every crop type
 const SEED_ORDER = Object.keys(CROPS);
 const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
@@ -62,10 +143,10 @@ const inv = {
   money: 500,
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
-  wood: 0, stone: 0, berry: 0,
+  wood: 0, stone: 0, berry: 0, meat: 0,
   selectedSeed: "turnip",
 };
-const SELL = { wood: 8, stone: 5, berry: 15 };
+const SELL = { wood: 8, stone: 5, berry: 15, meat: 20 };
 
 // tools
 const TOOLS = [
@@ -183,7 +264,8 @@ function handleTap(sx, sy) {
   if (!activeWorld.inBounds(t.x, t.y)) return;
   mouse.x = sx; mouse.y = sy;
   const tool = TOOLS[selectedTool].id;
-  if (inRange(t.x, t.y) && validForTool(tool, t)) {
+  const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
+  if (inRange(t.x, t.y) && (validForTool(tool, t) || hasMob)) {
     player.nav = null;
     useToolAt(t);
   } else {
@@ -223,6 +305,8 @@ function useToolAt(t) {
   const dx = Math.round(t.x) - Math.round(player.gx), dy = Math.round(t.y) - Math.round(player.gy);
   if (Math.abs(dx) >= Math.abs(dy)) player.facing = dx > 0 ? 2 : (dx < 0 ? 1 : player.facing);
   else player.facing = dy > 0 ? 0 : 3;
+
+  if (attackMobs(t)) return; // a wolf on/near the tile takes the hit
 
   if (tool === "hoe") {
     swing("hoe");
@@ -321,8 +405,8 @@ function sellAll() {
     total += inv.produce[c] * CROPS[c].sell;
     inv.produce[c] = 0;
   }
-  total += inv.wood * SELL.wood + inv.stone * SELL.stone + inv.berry * SELL.berry;
-  inv.wood = inv.stone = inv.berry = 0;
+  total += inv.wood * SELL.wood + inv.stone * SELL.stone + inv.berry * SELL.berry + inv.meat * SELL.meat;
+  inv.wood = inv.stone = inv.berry = inv.meat = 0;
   if (total > 0) { inv.money += total; flash(`Sold produce for $${total}`); }
   else flash("Nothing to sell");
   updateHud();
@@ -461,6 +545,13 @@ function update(dt) {
   }
   env.remotePlayers = net.others().filter((o) => !!o.inside === inside);
 
+  // mobs + combat feedback
+  updateMobs(dt);
+  env.mobs = inside ? [] : mobs;
+  if (env.hurt > 0) env.hurt -= dt;
+  if (player.health < player.maxHealth) player.health = Math.min(player.maxHealth, player.health + dt * 1.5); // slow regen
+  updateHealth();
+
   // targeting — only show the floor cursor for mouse input, not touch
   const tt = targetTile();
   env.target = tt;
@@ -507,6 +598,13 @@ const elSeason = document.getElementById("season");
 const elCash = document.getElementById("cash");
 const elHint = document.getElementById("hint");
 const hotbarEl = document.getElementById("hotbar");
+const elHealthFill = document.getElementById("health-fill");
+const elHealthTxt = document.getElementById("health-txt");
+function updateHealth() {
+  const pct = Math.max(0, Math.min(100, (player.health / player.maxHealth) * 100));
+  elHealthFill.style.width = pct + "%";
+  elHealthTxt.textContent = Math.ceil(player.health);
+}
 
 function updateHud() {
   elDay.textContent = `Day ${env.day}`;
@@ -622,7 +720,7 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 const CROP_ICO = { turnip: "🥬", potato: "🥔", carrot: "🥕", tomato: "🍅", strawberry: "🍓", corn: "🌽", wheat: "🌾", pumpkin: "🎃" };
-const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32" };
+const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32", meat: "#b5503e" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
   return `<div class="inv-item${kind ? " clickable" : ""}"${tag}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
@@ -636,6 +734,7 @@ function renderInventory() {
   if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
   if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
   if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
+  if (inv.meat) mats.push(invItem("🍖", "Meat", inv.meat, "material", "meat"));
   invBody.innerHTML =
     `<div class="inv-section-title">Wallet</div><div class="inv-grid">${invItem("💰", "Cash", "$" + inv.money)}</div>` +
     `<div class="inv-section-title">Seeds</div><div class="inv-grid">${seeds || '<div class="inv-empty">— none —</div>'}</div>` +
@@ -682,6 +781,8 @@ document.getElementById("tz-in").addEventListener("click", () => { cam.zoom = Ma
 
 buildHotbar();
 updateHud();
+updateHealth();
+spawnWolves(8);
 onResize();
 requestAnimationFrame(loop);
 
