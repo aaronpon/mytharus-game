@@ -660,6 +660,7 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (started) { update(dt); }
+  env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username;
   renderer.draw(activeWorld, cam, player, env);
   requestAnimationFrame(loop);
 }
@@ -1022,19 +1023,22 @@ startBtn.addEventListener("click", async () => {
 // ---- chat ----
 const chatLogEl = document.getElementById("chat-log");
 const chatInputEl = document.getElementById("chat-input");
+const chatBubbles = new Map(); // player name -> { text, until } (floats above their head)
+function setBubble(name, text) { if (name) chatBubbles.set(name, { text, until: performance.now() + 5000 }); }
 function addChat(name, text) {
   const d = document.createElement("div");
   d.className = name ? "cm" : "cm sys";
   d.innerHTML = name ? `<b>${escapeHtml(name)}:</b> ${escapeHtml(text)}` : escapeHtml(text);
   chatLogEl.appendChild(d);
   while (chatLogEl.children.length > 8) chatLogEl.removeChild(chatLogEl.firstChild);
+  if (name) setBubble(name, text); // also float it above that player's head
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 chatInputEl.addEventListener("keydown", (e) => {
   e.stopPropagation();
   if (e.key === "Enter") {
     const text = chatInputEl.value.trim();
-    if (text) { net.sendChat(text); if (!net.connected) addChat(username, text); }
+    if (text) { net.sendChat(text); setBubble(username, text); if (!net.connected) addChat(username, text); }
     chatInputEl.value = "";
     chatInputEl.blur();
   } else if (e.key === "Escape") {

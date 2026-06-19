@@ -310,8 +310,8 @@ export class Renderer {
       else if (e.kind === "bed") this._bed(cx, cy, z);
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "trader") this._trader(cx, cy, z);
-      else if (e.kind === "player") this._player(cx, cy, z, player);
-      else if (e.kind === "remote") this._remote(cx, cy, z, e.data, env);
+      else if (e.kind === "player") { this._player(cx, cy, z, player); this._chatBubble(cx, cy, z, env, env.selfName); }
+      else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
     }
 
@@ -702,6 +702,34 @@ export class Renderer {
     ctx.closePath(); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.fillRect(-0.5 * z, -5 * z - len, 1 * z, len * 0.7); // shine
     ctx.restore();
+  }
+
+  _roundRect(x, y, w, h, r) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // floating speech bubble above a player's head (recent chat message)
+  _chatBubble(cx, cy, z, env, name) {
+    if (!env.chatBubbles || !name) return;
+    const b = env.chatBubbles.get(name);
+    if (!b || b.until <= env.tNow) return;
+    const ctx = this.ctx;
+    const text = b.text.length > 48 ? b.text.slice(0, 46) + "…" : b.text;
+    ctx.font = `${Math.max(10, 11 * z)}px monospace`;
+    const tw = ctx.measureText(text).width;
+    const pad = 6 * z, bw = tw + pad * 2, bh = 16 * z;
+    const bx = cx - bw / 2, by = cy - 50 * z;
+    ctx.fillStyle = "rgba(248,250,244,0.96)";
+    this._roundRect(bx, by, bw, bh, 5 * z); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 4 * z, by + bh - 1); ctx.lineTo(cx + 4 * z, by + bh - 1); ctx.lineTo(cx, by + bh + 5 * z); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#1b2017"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(text, cx, by + bh / 2);
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
   _remote(cx, cy, z, o, env) {
