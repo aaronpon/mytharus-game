@@ -708,8 +708,9 @@ function update(dt) {
   // goal that the player greedily walks toward, one grid cell at a time.
   if (!player.moving) {
     let dx = 0, dy = 0;
-    if (keys.has("d")) dx = 1; else if (keys.has("a")) dx = -1;
-    if (keys.has("s")) dy = 1; else if (keys.has("w")) dy = -1;
+    // keyboard mapping rotated 90° counter-clockwise: W=up-left, A=down-left, S=down-right, D=up-right
+    if (keys.has("w")) dx -= 1; if (keys.has("s")) dx += 1;
+    if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
       player.nav = null;          // manual input cancels tap-navigation

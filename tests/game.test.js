@@ -31,21 +31,21 @@ test("boots and starts after login (offline fallback when auth is unreachable)",
   await new Promise((r) => setTimeout(r, 0)); // let the rejected fetch settle -> offline start
   flush(2);
   const before = tile();
-  stepKeys(["d"]); // proves started === true
+  stepKeys(["s"]); // proves started === true (S -> +gx, open ground)
   assert.notDeepEqual(tile(), before, "player should move after starting");
 });
 
-test("WASD steps exactly one tile along a grid axis", () => {
+test("a single key steps exactly one tile along a grid axis (90° CCW mapping)", () => {
   const b = tile();
-  stepKeys(["s"]);
+  stepKeys(["s"]); // S now drives +gx (down-right)
   const a = tile();
-  assert.equal(a.x, b.x, "S should not change gx");
-  assert.equal(a.y, b.y + 1, "S should advance gy by exactly one tile");
+  assert.equal(a.y, b.y, "S should not change gy");
+  assert.equal(a.x, b.x + 1, "S should advance gx by exactly one tile");
 });
 
-test("diagonal movement (D+S) changes both axes by one", () => {
+test("diagonal movement (S+A) changes both axes by one", () => {
   const b = tile();
-  stepKeys(["d", "s"]);
+  stepKeys(["s", "a"]); // S -> +gx, A -> +gy
   const a = tile();
   assert.equal(a.x, b.x + 1, "diagonal should advance gx by one");
   assert.equal(a.y, b.y + 1, "diagonal should advance gy by one");
