@@ -35,6 +35,18 @@ function face(hex, which) {
   const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
   return `rgb(${c(r)},${c(g)},${c(b)})`;
 }
+// scale an "rgb(r,g,b)" string by a factor (for gradient stops / AO)
+function rgbScale(c, f) {
+  const m = c.match(/\d+/g);
+  const cl = (v) => Math.max(0, Math.min(255, Math.round(v * f)));
+  return `rgb(${cl(+m[0])},${cl(+m[1])},${cl(+m[2])})`;
+}
+// scale a "#rrggbb" hex by a factor
+function hexScale(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const cl = (v) => Math.max(0, Math.min(255, Math.round(v * f)));
+  return `rgb(${cl((n >> 16) & 255)},${cl((n >> 8) & 255)},${cl(n & 255)})`;
+}
 
 export class Renderer {
   constructor(canvas) {
@@ -58,23 +70,41 @@ export class Renderer {
     const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
     const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
 
-    ctx.fillStyle = face(baseHex, "left");
+    // LEFT face — vertical gradient = baked ambient occlusion (light top, dark base)
+    const lc = face(baseHex, "left");
+    const lg = ctx.createLinearGradient(0, Lt[1], 0, B_[1]);
+    lg.addColorStop(0, rgbScale(lc, 1.14)); lg.addColorStop(1, rgbScale(lc, 0.64));
+    ctx.fillStyle = lg;
     ctx.beginPath();
     ctx.moveTo(L_[0], L_[1]); ctx.lineTo(B_[0], B_[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Lt[0], Lt[1]);
     ctx.closePath(); ctx.fill();
 
-    ctx.fillStyle = face(baseHex, "right");
+    // RIGHT face
+    const rc = face(baseHex, "right");
+    const rg = ctx.createLinearGradient(0, Rt[1], 0, B_[1]);
+    rg.addColorStop(0, rgbScale(rc, 1.14)); rg.addColorStop(1, rgbScale(rc, 0.64));
+    ctx.fillStyle = rg;
     ctx.beginPath();
     ctx.moveTo(B_[0], B_[1]); ctx.lineTo(R_[0], R_[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]);
     ctx.closePath(); ctx.fill();
 
-    ctx.fillStyle = face(baseHex, "top");
+    // TOP face — soft gradient (far edge brighter), reads as soft light
+    const tc = face(baseHex, "top");
+    const tg = ctx.createLinearGradient(0, Tt[1], 0, Bt[1]);
+    tg.addColorStop(0, rgbScale(tc, 1.07)); tg.addColorStop(1, rgbScale(tc, 0.92));
+    ctx.fillStyle = tg;
     ctx.beginPath();
     ctx.moveTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Lt[0], Lt[1]);
     ctx.closePath(); ctx.fill();
 
+    // rim light on the two upper edges of the top face
+    ctx.strokeStyle = rgbScale(tc, 1.22); ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]);
+    ctx.stroke();
+
     if (edge) { // crisp voxel silhouette
-      ctx.strokeStyle = "rgba(20,40,20,0.22)";
+      ctx.strokeStyle = "rgba(22,28,20,0.3)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(L_[0], L_[1]); ctx.lineTo(B_[0], B_[1]); ctx.lineTo(R_[0], R_[1]);
@@ -83,13 +113,18 @@ export class Renderer {
     }
   }
 
-  flat(cx, cy, z, fill, grid, s = 1) {
+  flat(cx, cy, z, fill, grid, s = 1, grad = false) {
     const ctx = this.ctx;
     const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s;
     ctx.beginPath();
     ctx.moveTo(cx, cy - hh); ctx.lineTo(cx + hw, cy); ctx.lineTo(cx, cy + hh); ctx.lineTo(cx - hw, cy);
     ctx.closePath();
-    ctx.fillStyle = fill; ctx.fill();
+    if (grad) { // gentle top-to-bottom light on ground tiles, so they aren't dead-flat
+      const g = ctx.createLinearGradient(0, cy - hh, 0, cy + hh);
+      g.addColorStop(0, hexScale(fill, 1.06)); g.addColorStop(1, hexScale(fill, 0.9));
+      ctx.fillStyle = g;
+    } else ctx.fillStyle = fill;
+    ctx.fill();
     if (grid) { ctx.strokeStyle = grid; ctx.lineWidth = 1; ctx.stroke(); }
   }
 
@@ -139,17 +174,17 @@ export class Renderer {
           // sandy bank with a little voxel thickness
           this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
         } else if (t === T.DIRT) {
-          this.flat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid);
+          this.flat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid, 1, true);
         } else if (t === T.STONE) {
-          this.flat(cx, cy, z, PAL.stoneTop, PAL.stoneGrid);
+          this.flat(cx, cy, z, PAL.stoneTop, PAL.stoneGrid, 1, true);
         } else if (t === T.WOOD) {
-          this.flat(cx, cy, z, PAL.woodTop, PAL.woodGrid);
+          this.flat(cx, cy, z, PAL.woodTop, PAL.woodGrid, 1, true);
         } else if (t === T.TILLED) {
           const c = world.crops.get(i);
-          this.flat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid);
+          this.flat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid, 1, true);
         } else {
           const v = (hash2(gx, gy, 1) * PAL.grassTop.length) | 0;
-          this.flat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid);
+          this.flat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid, 1, true);
           this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
         }
       }
@@ -255,10 +290,16 @@ export class Renderer {
 
   _shadow(cx, cy, z, rx) {
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(0,0,0,0.16)";
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx * z, rx * 0.5 * z, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const r = rx * z;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, "rgba(0,0,0,0.30)");
+    g.addColorStop(0.7, "rgba(0,0,0,0.16)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.save();
+    ctx.translate(cx, cy); ctx.scale(1, 0.5);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
 
   _prop(cx, cy, z, p, gx, gy) {
