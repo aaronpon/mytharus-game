@@ -183,8 +183,9 @@ function updateMobs(dt) {
     m.moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
     if (m.moving) {
       m.animT += dt;
-      const sx = mvx - mvy, sy = mvx + mvy;
-      if (Math.abs(sy) >= Math.abs(sx)) m.facing = sy > 0 ? 0 : 3; else m.facing = sx > 0 ? 2 : 1;
+      // facing is grid-space (same convention as the player: 0=+y, 1=-x, 2=+x, 3=-y)
+      if (Math.abs(mvx) >= Math.abs(mvy)) m.facing = mvx > 0 ? 2 : 1;
+      else m.facing = mvy > 0 ? 0 : 3;
     }
   }
 }
@@ -469,7 +470,14 @@ canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed();
 canvas.addEventListener("wheel", (e) => {
   if (!started) return;
   e.preventDefault();
-  selectTool((selectedTool + (e.deltaY > 0 ? 1 : -1) + TOOLS.length) % TOOLS.length);
+  if (e.shiftKey) {
+    // shift+wheel cycles the hotbar tool (also: number keys 1–9, or click the hotbar)
+    selectTool((selectedTool + (e.deltaY > 0 ? 1 : -1) + TOOLS.length) % TOOLS.length);
+  } else {
+    // plain wheel zooms the camera
+    const factor = e.deltaY > 0 ? 0.9 : 1.1;
+    cam.zoom = Math.max(0.5, Math.min(2.5, +(cam.zoom * factor).toFixed(3)));
+  }
 }, { passive: false });
 
 // select a hotbar tool and equip it in hand
