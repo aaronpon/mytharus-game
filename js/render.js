@@ -2,6 +2,7 @@ import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
 import { T, CROPS, inPvpZone } from "./world.js";
 import { voxelSprite } from "./voxel.js";
 import { MOB_MODELS } from "./voxelmodels.js";
+import { BUILDING_MODELS } from "./buildingmodels.js";
 import { hash2 } from "./noise.js";
 import { DEFAULT_LOOK } from "./looks.js";
 
@@ -308,11 +309,18 @@ export class Renderer {
     if (world.trader) ents.push({ d: world.trader.x + world.trader.y, gx: world.trader.x, gy: world.trader.y, kind: "trader" });
     if (world.bank) ents.push({ d: world.bank.x + world.bank.y, gx: world.bank.x, gy: world.bank.y, kind: "bank" });
     if (world.house) {
-      // anchor depth at the front-centre (door) so players south of the house —
-      // the porch/path/farm side, where the player spends ~all their time — draw
-      // in front of it, while players behind (north) still draw under the roof.
-      const ho = world.house, dd = world.houseDoor;
-      ents.push({ d: dd.x + dd.y, gx: ho.x, gy: ho.y, kind: "house" });
+      // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
+      // the porch / front-left (lower x+y than the door) still draws in front of the
+      // house instead of being covered by the near wall; players behind (north) still
+      // draw under the roof.
+      const ho = world.house;
+      ents.push({ d: ho.x + (ho.y + ho.h - 1), gx: ho.x, gy: ho.y, kind: "house" });
+    }
+    if (world.houses) { // decorative voxel village
+      for (const b of world.houses) {
+        const c = (b.foot - 1) / 2;
+        ents.push({ d: b.x + (b.y + b.foot - 1), gx: b.x + c, gy: b.y + c, kind: "building", data: b });
+      }
     }
     ents.push({ d: player.gx + player.gy + 0.05, gx: player.gx, gy: player.gy, kind: "player" });
     if (env.remotePlayers) {
@@ -340,6 +348,7 @@ export class Renderer {
       else if (e.kind === "player") { this._player(cx, cy, z, player); this._chatBubble(cx, cy, z, env, env.selfName); }
       else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
+      else if (e.kind === "building") this._building(cx, cy, z, e.data);
     }
 
     // ---- particles (wood chips / stone / harvest) ----
@@ -944,6 +953,19 @@ export class Renderer {
       const ctx = this.ctx, w = 18 * z, hy = cy - (t === "bear" ? 36 : t === "chicken" ? 18 : 30) * z;
       ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, hy, w, 3 * z);
       ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, hy, w * (m.hp / m.maxHp), 3 * z);
+    }
+  }
+
+  // decorative voxel building (cottage/cabin/townhouse). Rendered at face 2 so the
+  // authored front (door + windows) faces the camera (down-left).
+  _building(cx, cy, z, b) {
+    const model = BUILDING_MODELS[b.model] || BUILDING_MODELS.cottage;
+    // sized so a 3-tile footprint covers ~3 tiles on screen (tile = TILE_W*z wide)
+    const E = Math.max(4, Math.round(z * 7 * (model.scale || 1)));
+    const spr = voxelSprite("bld_" + b.model, model, 2, E);
+    if (spr) {
+      const dx = Math.round(cx - spr.ax), dy = Math.round(cy - spr.ay);
+      this.ctx.drawImage(spr.canvas, dx, dy);
     }
   }
 

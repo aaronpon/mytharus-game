@@ -452,6 +452,7 @@ const env = {
 
 // ---------------- multiplayer ----------------
 const net = new Net();
+const remoteSmooth = new Map(); // id -> {x,y} eased render position for other players
 let username = "";
 let netSendAccum = 0;
 
@@ -930,7 +931,21 @@ function update(dt) {
       weaponTier: player.weaponTier, armorTier: player.armorTier,
     });
   }
-  env.remotePlayers = net.others().filter((o) => !!o.inside === inside);
+  // remote players: ease the rendered position toward the latest server position so
+  // 20 Hz network updates look smooth at 60 fps (snap on big jumps = teleport/respawn).
+  const others = net.others().filter((o) => !!o.inside === inside);
+  const seen = new Set();
+  const k = 1 - Math.exp(-dt * 14);
+  for (const o of others) {
+    seen.add(o.id);
+    let s = remoteSmooth.get(o.id);
+    if (!s) { s = { x: o.x, y: o.y }; remoteSmooth.set(o.id, s); }
+    if (Math.hypot(o.x - s.x, o.y - s.y) > 3) { s.x = o.x; s.y = o.y; }
+    else { s.x += (o.x - s.x) * k; s.y += (o.y - s.y) * k; }
+    o.x = s.x; o.y = s.y; // render + PvP read the smoothed position
+  }
+  for (const id of remoteSmooth.keys()) if (!seen.has(id)) remoteSmooth.delete(id);
+  env.remotePlayers = others;
   if (net.connected) { const h = net.selfHealth(); if (typeof h === "number") player.health = h; } // server owns health online
   env.inPvp = !inside && inPvpZone(Math.round(player.gx), Math.round(player.gy));
   if (elOnline) {

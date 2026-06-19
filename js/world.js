@@ -187,6 +187,31 @@ export class World {
     }
     this.dock = { x: dockX0, y: dockY, len: 7 };
 
+    // ---- decorative voxel village, west of the farm ----
+    this.houses = [
+      { x: fc.x - 17, y: fc.y - 7, foot: 3, model: "cottage" },
+      { x: fc.x - 17, y: fc.y - 1, foot: 3, model: "cabin" },
+      { x: fc.x - 17, y: fc.y + 5, foot: 3, model: "townhouse" },
+      { x: fc.x - 11, y: fc.y - 7, foot: 3, model: "cabin" },
+      { x: fc.x - 11, y: fc.y + 5, foot: 3, model: "cottage" },
+    ];
+    for (const b of this.houses) {
+      // clear an apron, then lay a stone foundation under the footprint
+      for (let y = b.y - 1; y <= b.y + b.foot; y++)
+        for (let x = b.x - 1; x <= b.x + b.foot; x++) {
+          if (!this.inBounds(x, y)) continue;
+          const i = this.idx(x, y);
+          this.props[i] = null;
+          if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
+        }
+      for (let y = b.y; y < b.y + b.foot; y++)
+        for (let x = b.x; x < b.x + b.foot; x++)
+          if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE;
+      // a little dirt path tile at the front (the door faces +y / down-left on screen)
+      const fx = b.x + (b.foot >> 1), fy = b.y + b.foot;
+      if (this.inBounds(fx, fy)) this.ground[this.idx(fx, fy)] = T.DIRT;
+    }
+
     this.bed = null; // the bed lives inside the house now
   }
 
@@ -207,6 +232,11 @@ export class World {
       const ho = this.house;
       if (x >= ho.x && x <= ho.x + ho.w - 1 && y >= ho.y && y <= ho.y + ho.h - 1 &&
           !(x === this.houseDoor.x && y === this.houseDoor.y)) return true;
+    }
+    // decorative village houses are fully solid
+    if (this.houses) {
+      for (const b of this.houses)
+        if (x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot) return true;
     }
     return false;
   }
