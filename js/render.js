@@ -166,7 +166,13 @@ export class Renderer {
     }
     if (world.bed) ents.push({ d: world.bed.x + world.bed.y, gx: world.bed.x, gy: world.bed.y, kind: "bed" });
     if (world.bin) ents.push({ d: world.bin.x + world.bin.y, gx: world.bin.x, gy: world.bin.y, kind: "bin" });
-    if (world.house) { const ho = world.house; ents.push({ d: ho.x + ho.y + ho.w + ho.h - 2, gx: ho.x, gy: ho.y, kind: "house" }); }
+    if (world.house) {
+      // anchor depth at the front-centre (door) so players south of the house —
+      // the porch/path/farm side, where the player spends ~all their time — draw
+      // in front of it, while players behind (north) still draw under the roof.
+      const ho = world.house, dd = world.houseDoor;
+      ents.push({ d: dd.x + dd.y, gx: ho.x, gy: ho.y, kind: "house" });
+    }
     ents.push({ d: player.gx + player.gy + 0.05, gx: player.gx, gy: player.gy, kind: "player" });
 
     ents.sort((a, b) => a.d - b.d);
@@ -305,9 +311,30 @@ export class Renderer {
   }
 
   _bin(cx, cy, z) {
-    this._shadow(cx, cy, z, 12);
-    this.box(cx, cy, z, 16, "#8a5e34", 0.72, true);
-    this.box(cx, cy - 16 * z, z, 3, "#a8763f", 0.72, true);
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 15);
+    // stall counter
+    this.box(cx, cy, z, 13, "#9c6b3a", 0.86, true);
+    this.box(cx, cy - 13 * z, z, 2, "#7d5530", 0.92, true); // counter top
+    // produce on the counter
+    this.box(cx - 5 * z, cy - 13 * z, z, 4, "#cf7b34", 0.16, true); // pumpkin
+    this.box(cx + 5 * z, cy - 13 * z, z, 4, "#7ea24a", 0.16, true); // greens
+    // corner posts holding the awning
+    this.box(cx - 9 * z, cy - 13 * z, z, 19, "#6e4a28", 0.1, true);
+    this.box(cx + 9 * z, cy - 13 * z, z, 19, "#6e4a28", 0.1, true);
+    // striped awning
+    this.box(cx, cy - 32 * z, z, 4, "#c0392b", 1.06, true);
+    this.box(cx - 11 * z, cy - 34 * z, z, 4, "#f2efe6", 0.16); // white stripes
+    this.box(cx,          cy - 34 * z, z, 4, "#f2efe6", 0.16);
+    this.box(cx + 11 * z, cy - 34 * z, z, 4, "#f2efe6", 0.16);
+    // hanging "$" coin sign
+    ctx.fillStyle = "#e8c33a";
+    ctx.beginPath(); ctx.arc(cx, cy - 22 * z, 3.4 * z, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#9a7b1e"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#7a5e12"; ctx.font = `bold ${Math.max(5, 5 * z)}px monospace`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("$", cx, cy - 21.6 * z);
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
   _quad(a, b, c, d) {

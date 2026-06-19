@@ -1,0 +1,76 @@
+// Mytharus multiplayer server — Colyseus authoritative room.
+// Players send their position; the server holds the shared state and broadcasts
+// deltas to everyone. World-state sync (tiles/crops) will layer on top of this.
+import { Server, Room } from "@colyseus/core";
+import { WebSocketTransport } from "@colyseus/ws-transport";
+import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
+
+// ---- schema (non-decorator API, since this is plain JS) ----
+class Player extends Schema {}
+defineTypes(Player, {
+  x: "number",
+  y: "number",
+  facing: "uint8",
+  moving: "boolean",
+  name: "string",
+  equip: "string",   // tool/item shown in hand
+  inside: "boolean", // indoors vs outdoors (so we only draw co-located players)
+});
+
+class State extends Schema {
+  constructor() {
+    super();
+    this.players = new MapSchema();
+  }
+}
+defineTypes(State, { players: { map: Player } });
+
+// ---- room ----
+class MytharusRoom extends Room {
+  onCreate() {
+    this.maxClients = 32;
+    this.setState(new State());
+    this.setPatchRate(50); // 20 Hz state patches
+
+    this.onMessage("move", (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || !m) return;
+      if (typeof m.x === "number") p.x = m.x;
+      if (typeof m.y === "number") p.y = m.y;
+      if (typeof m.facing === "number") p.facing = m.facing & 3;
+      if (typeof m.moving === "boolean") p.moving = m.moving;
+      if (typeof m.inside === "boolean") p.inside = m.inside;
+      if (typeof m.equip === "string") p.equip = m.equip.slice(0, 12);
+    });
+
+    this.onMessage("identify", (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (p && m && typeof m.name === "string") p.name = m.name.slice(0, 16) || "farmer";
+    });
+  }
+
+  onJoin(client, options = {}) {
+    const p = new Player();
+    p.x = typeof options.x === "number" ? options.x : 40;
+    p.y = typeof options.y === "number" ? options.y : 36;
+    p.facing = 0;
+    p.moving = false;
+    p.inside = false;
+    p.name = (options.name || "farmer").slice(0, 16);
+    p.equip = "hoe";
+    this.state.players.set(client.sessionId, p);
+    console.log(`+ ${client.sessionId} joined (${this.state.players.size} online)`);
+  }
+
+  onLeave(client) {
+    this.state.players.delete(client.sessionId);
+    console.log(`- ${client.sessionId} left (${this.state.players.size} online)`);
+  }
+}
+
+// ---- boot ----
+const port = Number(process.env.PORT) || 2567;
+const gameServer = new Server({ transport: new WebSocketTransport({}) });
+gameServer.define("mytharus", MytharusRoom);
+gameServer.listen(port);
+console.log(`Mytharus multiplayer server listening on :${port}`);
