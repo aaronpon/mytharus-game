@@ -124,6 +124,10 @@ export class World {
     this.trader = { x: fc.x - 4, y: fc.y };
     this.props[this.idx(this.trader.x, this.trader.y)] = null;
 
+    // Bank vault (separate storage) just SE of center
+    this.bank = { x: fc.x + 3, y: fc.y + 3 };
+    this.props[this.idx(this.bank.x, this.bank.y)] = null;
+
     // ---- spawn house (just north of the farm) ----
     this.house = { x: fc.x - 2, y: fc.y - 8, w: 5, h: 4 };
     const ho = this.house;
@@ -187,6 +191,7 @@ export class World {
     // the shop stall + trader are solid (interact from an adjacent tile)
     if (this.bin && x === this.bin.x && y === this.bin.y) return true;
     if (this.trader && x === this.trader.x && y === this.trader.y) return true;
+    if (this.bank && x === this.bank.x && y === this.bank.y) return true;
     // the house body is solid except its doorway
     if (this.house) {
       const ho = this.house;

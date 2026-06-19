@@ -298,6 +298,7 @@ function saveGame() {
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
       flint: inv.flint, cookedFish: inv.cookedFish, cookedMeat: inv.cookedMeat,
+      bank: inv.bank,
       selectedSeed: inv.selectedSeed,
       ground: Array.from(world.ground), props, crops,
     }));
@@ -325,6 +326,7 @@ function loadGame() {
     inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
     if (d.skills) for (const s of SKILLS) if (d.skills[s.id]) player.skills[s.id].xp = d.skills[s.id].xp || 0;
     if (d.quests) { quests.tutorialStep = d.quests.tutorialStep || 0; quests.daily = Array.isArray(d.quests.daily) ? d.quests.daily : []; quests.dailyDay = d.quests.dailyDay ?? -1; }
+    if (d.bank && typeof d.bank === "object") inv.bank = d.bank;
     env.day = d.day || env.day; env.timeMin = d.time ?? env.timeMin;
     inv.money = d.money ?? inv.money;
     for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
@@ -349,6 +351,7 @@ const inv = {
   wood: 0, stone: 0, berry: 0, meat: 0, flint: 0,
   cookedFish: 0, cookedMeat: 0,
   weaponsOwned: [], armorsOwned: [], // tiers owned (1..3); equipped tier is on player
+  bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
 const SELL = { wood: 8, stone: 5, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };

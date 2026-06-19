@@ -281,6 +281,7 @@ export class Renderer {
     if (world.bed) ents.push({ d: world.bed.x + world.bed.y, gx: world.bed.x, gy: world.bed.y, kind: "bed" });
     if (world.bin) ents.push({ d: world.bin.x + world.bin.y, gx: world.bin.x, gy: world.bin.y, kind: "bin" });
     if (world.trader) ents.push({ d: world.trader.x + world.trader.y, gx: world.trader.x, gy: world.trader.y, kind: "trader" });
+    if (world.bank) ents.push({ d: world.bank.x + world.bank.y, gx: world.bank.x, gy: world.bank.y, kind: "bank" });
     if (world.house) {
       // anchor depth at the front-centre (door) so players south of the house —
       // the porch/path/farm side, where the player spends ~all their time — draw
@@ -310,6 +311,7 @@ export class Renderer {
       else if (e.kind === "bed") this._bed(cx, cy, z);
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "trader") this._trader(cx, cy, z);
+      else if (e.kind === "bank") this._bank(cx, cy, z);
       else if (e.kind === "player") { this._player(cx, cy, z, player); this._chatBubble(cx, cy, z, env, env.selfName); }
       else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
@@ -546,6 +548,24 @@ export class Renderer {
     ctx.fillStyle = "#7a5e12"; ctx.font = `bold ${Math.max(5, 5 * z)}px monospace`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("$", cx, cy - 21.6 * z);
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  }
+
+  _bank(cx, cy, z) {
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 16);
+    this.box(cx, cy, z, 22, "#8d9499", 0.95, true);          // stone vault body
+    this.box(cx, cy - 22 * z, z, 3, "#6f767b", 1.0, true);   // roof slab
+    this.box(cx, cy - 9 * z, z, 2.5, "#e8c33a", 1.0, true);  // gold trim band
+    // round vault door
+    ctx.fillStyle = "#5b6469"; ctx.beginPath(); ctx.arc(cx, cy - 9 * z, 7 * z, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#3f474b"; ctx.lineWidth = Math.max(1, 1.5 * z); ctx.stroke();
+    ctx.strokeStyle = "#cfd4d7"; ctx.lineWidth = Math.max(1, 1.2 * z);
+    for (let a = 0; a < 6; a++) { const an = (a / 6) * Math.PI * 2; ctx.beginPath(); ctx.moveTo(cx, cy - 9 * z); ctx.lineTo(cx + Math.cos(an) * 6 * z, cy - 9 * z + Math.sin(an) * 6 * z); ctx.stroke(); }
+    ctx.fillStyle = "#cfd4d7"; ctx.beginPath(); ctx.arc(cx, cy - 9 * z, 1.8 * z, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#e8c33a"; ctx.font = `bold ${Math.max(6, 6 * z)}px monospace`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("BANK", cx, cy - 26 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
