@@ -327,6 +327,17 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
+    // ---- prop FX (falling trees / breaking rocks) ----
+    if (env.propFx) {
+      for (const fx of env.propFx) {
+        const wpt = gridToWorld(fx.x, fx.y);
+        const s = cam.worldToScreen(wpt.x, wpt.y);
+        const prog = Math.max(0, Math.min(1, fx.t / fx.max));
+        if (fx.kind === "fall") this._fallingTree(s.x, s.y, z, fx.variant, prog, fx.dir);
+        else this._breakingRock(s.x, s.y, z, fx.variant, prog);
+      }
+    }
+
     // ---- fishing bobber ----
     if (env.fishing) {
       const wp = gridToWorld(env.fishing.tile.x, env.fishing.tile.y);
@@ -589,7 +600,7 @@ export class Renderer {
   _house(cam, z, world) {
     const ho = world.house, door = world.houseDoor;
     const h1x = ho.x + ho.w - 1, h1y = ho.y + ho.h - 1;
-    const wallH = 24;
+    const wallH = 36;
     const sp = (gx, gy) => { const w = gridToWorld(gx, gy); return cam.worldToScreen(w.x, w.y); };
     const up = (p, h) => ({ x: p.x, y: p.y - h * z });
     // outer ground corners of the footprint
@@ -623,7 +634,7 @@ export class Renderer {
 
     // hip roof: four slopes meeting at an apex above the centre
     const ctr = sp((ho.x - 0.5 + h1x + 0.5) / 2, (ho.y - 0.5 + h1y + 0.5) / 2);
-    const apex = up(ctr, wallH + 16);
+    const apex = up(ctr, wallH + 18);
     const Nt = up(N, wallH), Et = up(E, wallH), St = up(S, wallH), Wt = up(W, wallH);
     this.ctx.fillStyle = "#7e3d30"; this._tri(Wt, St, apex);  // front-left slope
     this.ctx.fillStyle = "#964a3a"; this._tri(St, Et, apex);  // front-right slope
@@ -730,6 +741,38 @@ export class Renderer {
     ctx.fillStyle = "#1b2017"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(text, cx, by + bh / 2);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  }
+
+  // a chopped tree toppling over before it becomes a stump
+  _fallingTree(cx, cy, z, variant, prog, dir) {
+    const ctx = this.ctx, v = variant % 3;
+    const trunkH = [18, 22, 16][v] * z;
+    const leaf1 = ["#54b441", "#46963a", "#5cba48"][v], leaf2 = ["#63c850", "#54ad44", "#69cf58"][v];
+    const ang = (dir || 1) * prog * prog * 1.45;               // accelerating topple
+    ctx.save();
+    ctx.globalAlpha = prog > 0.75 ? 1 - (prog - 0.75) / 0.25 : 1;
+    ctx.translate(cx, cy); ctx.rotate(ang);                    // pivot at the stump base
+    ctx.fillStyle = "#6b4a2a"; ctx.fillRect(-3.5 * z, -trunkH, 7 * z, trunkH);
+    ctx.fillStyle = "#553a20"; ctx.fillRect(-3.5 * z, -trunkH, 2.4 * z, trunkH);
+    const top = -trunkH, blob = (ox, oy, s, c) => { ctx.fillStyle = c; ctx.fillRect(ox * z - s * z / 2, top + oy * z - s * z / 2, s * z, s * z); };
+    blob(0, -4, 22, leaf1); blob(-8, 3, 14, leaf2); blob(8, 2, 14, leaf1); blob(0, -14, 13, leaf2);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+
+  // a mined rock shattering into fragments that pop and fall
+  _breakingRock(cx, cy, z, variant, prog) {
+    const ctx = this.ctx, cols = ["#9aa0a2", "#868c8e", "#aeb4b5", "#8a8f8c"];
+    ctx.save(); ctx.globalAlpha = Math.max(0, 1 - prog * prog);
+    const frags = [[-1, -0.5, 5], [1, -0.4, 5], [-0.6, 0.6, 4], [0.7, 0.5, 4], [0, 1, 3], [0.25, -1, 3.5]];
+    for (let k = 0; k < frags.length; k++) {
+      const [dx, dy, base] = frags[k], d = prog * 24 * z;
+      const fall = -Math.sin(prog * Math.PI) * 12 * z + prog * prog * 22 * z;
+      const fx = cx + dx * d, fy = cy - 5 * z + dy * d * 0.5 + fall;
+      const sz = Math.max(1, base - prog * 2.5) * z;
+      ctx.fillStyle = cols[(k + variant) % cols.length];
+      ctx.fillRect(fx - sz / 2, fy - sz / 2, sz, sz);
+    }
+    ctx.restore(); ctx.globalAlpha = 1;
   }
 
   _remote(cx, cy, z, o, env) {

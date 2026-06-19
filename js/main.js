@@ -51,6 +51,22 @@ let regrowAccum = 0;
 // transient visual effects
 const particles = [];      // {wx,wy,z,vx,vy,vz,life,max,color,size}
 const shakingProps = [];   // props currently shaking from a hit
+const propFx = [];         // transient prop animations: {kind:"fall"|"break", x,y,variant,t,max,dir}
+function spawnPropFx(kind, x, y, variant, dir = 1) {
+  propFx.push({ kind, x, y, variant: variant || 0, t: 0, max: kind === "fall" ? 0.7 : 0.4, dir });
+}
+// watering-can pour: droplets falling onto the tile from above
+function spawnPour(tx, ty) {
+  const w = gridToWorld(tx, ty);
+  for (let i = 0; i < 12; i++) {
+    particles.push({
+      wx: w.x + (Math.random() - 0.5) * 10, wy: w.y - 7 + (Math.random() - 0.5) * 4,
+      z: 22 + Math.random() * 10, vx: 0, vy: 6, vz: -6 - Math.random() * 10,
+      life: 0.45 + Math.random() * 0.2, max: 0.65,
+      color: i % 3 ? "#7fc2f0" : "#bfe4fb", size: 1.6 + Math.random() * 1.6,
+    });
+  }
+}
 
 function swing(tool) { player.swingT = player.swingMax; player.swingTool = tool; }
 
@@ -298,7 +314,7 @@ const SELL = { wood: 8, stone: 5, berry: 15, meat: 20, flint: 6, cookedFish: 55,
 // tools
 const TOOLS = [
   { id: "hoe",  ico: "⛏", lbl: "Hoe",   key: "1" },
-  { id: "can",  ico: "🜄", lbl: "Water", key: "2" },
+  { id: "can",  ico: "🪣", lbl: "Water", key: "2" },
   { id: "seed", ico: "🌱", lbl: "Seeds", key: "3" },
   { id: "axe",  ico: "🪓", lbl: "Axe",   key: "4" },
   { id: "pick", ico: "⚒", lbl: "Pick",  key: "5" },
@@ -319,6 +335,7 @@ const env = {
   showTarget: true,
   ambient: { r: 0, g: 0, b: 0, a: 0 },
   particles, // transient FX list (chips, splashes, harvest)
+  propFx,    // falling trees / breaking rocks
   remotePlayers: [], // other connected players (multiplayer)
 };
 
@@ -489,7 +506,7 @@ function useToolAt(t) {
     if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
   } else if (tool === "can") {
     swing("hoe");
-    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnParticles(t.x, t.y, "#6fb6e8", 6, 14); acted = true; }
+    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnPour(t.x, t.y); acted = true; }
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
@@ -503,6 +520,7 @@ function useToolAt(t) {
         inv.wood += 2; flash("Chopped! +2 wood"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
         const st = activeWorld.props[activeWorld.idx(t.x, t.y)]; // a stump now — regrows later
         if (st && st.type === "stump") st.regrowAt = performance.now() / 1000 + TREE_REGROW;
+        spawnPropFx("fall", t.x, t.y, st ? st.variant : 0, player.gx <= t.x ? 1 : -1); // topple away from you
       }
     }
   } else if (tool === "pick") {
@@ -512,6 +530,7 @@ function useToolAt(t) {
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
       if (r === "stone") {
         inv.stone += 2; spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
+        spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
         if (Math.random() < 0.4) { inv.flint++; flash("Mined! +2 stone, +1 flint"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
         else flash("Mined! +2 stone");
       }
@@ -743,6 +762,7 @@ function update(dt) {
     p.shakeT -= dt;
     if (p.shakeT <= 0) { p.shakeT = 0; shakingProps.splice(i, 1); }
   }
+  for (let i = propFx.length - 1; i >= 0; i--) { propFx[i].t += dt; if (propFx[i].t >= propFx[i].max) propFx.splice(i, 1); }
   // regrow chopped trees from their stumps after TREE_REGROW seconds (scan ~every 2s)
   regrowAccum += dt;
   if (regrowAccum >= 2) {
