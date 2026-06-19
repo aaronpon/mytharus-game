@@ -943,7 +943,7 @@ for (const elx of [usernameEl, passwordEl]) {
   elx.addEventListener("keydown", (e) => { if (e.key === "Enter" && !startBtn.disabled) startBtn.click(); });
 }
 
-function beginGame(name) {
+function beginGame(name, token) {
   username = (name || usernameEl.value.trim() || "farmer").slice(0, 16);
   document.getElementById("title").classList.add("hidden");
   document.getElementById("chat").classList.remove("hidden");
@@ -953,7 +953,7 @@ function beginGame(name) {
   net.onSystem = (t) => addChat(null, t);
   net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
   net.onDied = (by) => { placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
-  net.connect(username, { x: player.gx, y: player.gy });
+  net.connect(username, { x: player.gx, y: player.gy }, token);
 }
 
 startBtn.addEventListener("click", async () => {
@@ -968,7 +968,7 @@ startBtn.addEventListener("click", async () => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: u, password: p }),
     });
-    if (resp.ok) { const d = await resp.json(); beginGame(d.name || u); return; }
+    if (resp.ok) { const d = await resp.json(); beginGame(d.name || u, d.token); return; }
     let msg = "Something went wrong — try again";
     try { msg = (await resp.json()).error || msg; } catch { /* keep default */ }
     loginErr.textContent = msg;

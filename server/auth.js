@@ -4,6 +4,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { sign } from "./token.js";
 
 const DB_PATH = process.env.AUTHME_DB || "/home/ec2-user/authlobby/plugins/AuthMe/authme.db";
 let db = null;
@@ -52,7 +53,11 @@ function rateLimited(ip) {
   return rec.count > RL_MAX;
 }
 function clientIp(req) {
-  return (req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "?";
+  // Apache appends the real client IP as the LAST X-Forwarded-For entry, so use the
+  // last value — a client-supplied (spoofed) XFF only adds earlier, ignored entries.
+  const xff = String(req.headers["x-forwarded-for"] || "");
+  const last = xff.split(",").pop().trim();
+  return last || req.socket.remoteAddress || "?";
 }
 function send(res, code, obj) {
   cors(res);
@@ -79,7 +84,7 @@ export function createAuthServer() {
             return send(res, 401, { ok: false, error: "Wrong username or password" });
           }
           attempts.delete(clientIp(req)); // successful login clears the counter
-          return send(res, 200, { ok: true, name: row.realname || username });
+          return send(res, 200, { ok: true, name: row.realname || username, token: sign(u) });
         } catch {
           return send(res, 400, { ok: false, error: "Bad request" });
         }
@@ -109,7 +114,7 @@ export function createAuthServer() {
             "INSERT INTO authme (username, realname, password, regip, regdate, world, x, y, z, isLogged, hasSession) " +
             "VALUES (?, ?, ?, ?, ?, 'world', 0, 0, 0, 0, 0)"
           ).run(lower, name, hashAuthme(String(password)), ip, Date.now());
-          return send(res, 200, { ok: true, name });
+          return send(res, 200, { ok: true, name, token: sign(lower) });
         } catch (e) {
           return send(res, 400, { ok: false, error: "Registration failed — try again" });
         }

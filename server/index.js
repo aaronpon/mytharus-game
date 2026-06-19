@@ -7,6 +7,7 @@ import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
 import { CROPS, inPvpZone, World } from "../js/world.js";
 import * as store from "./store.js";
+import { verify } from "./token.js";
 
 const WORLD_SEED = 1337;
 const SPAWN = new World(80, 80, WORLD_SEED).spawn; // same gen as the client -> matching porch spawn
@@ -57,6 +58,13 @@ class MytharusRoom extends Room {
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
     this.invs = new Map(); // sessionId -> authoritative server inventory
+    this.msgWin = new Map(); // per-client message-rate window (anti-flood)
+    this._flood = (client) => {
+      const now = Date.now();
+      const r = this.msgWin.get(client.sessionId);
+      if (!r || now - r.t > 1000) { this.msgWin.set(client.sessionId, { t: now, n: 1 }); return false; }
+      return ++r.n > 60; // >60 msgs/sec from one client -> drop the excess
+    };
 
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
@@ -65,6 +73,7 @@ class MytharusRoom extends Room {
     };
     // PvE: client reports mob damage (low-stakes — only hurts the sender)
     this.onMessage("mobhit", (client, m) => {
+      if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
       const dmg = Math.max(0, Math.min(40, Number(m.dmg) || 0));
@@ -73,6 +82,7 @@ class MytharusRoom extends Room {
     });
     // PvP: server validates the hit (both in a zone, in range, off cooldown)
     this.onMessage("attackPlayer", (client, m) => {
+      if (this._flood(client)) return;
       const a = this.state.players.get(client.sessionId);
       const t = m && this.state.players.get(String(m.target || ""));
       if (!a || !t || t === a) return;
@@ -89,6 +99,7 @@ class MytharusRoom extends Room {
 
     // server-authoritative purchase: the browser asks, the server decides + persists
     this.onMessage("buyseed", (client, m) => {
+      if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       const inv = this.invs.get(client.sessionId);
       if (!p || !inv || !m) return;
@@ -104,6 +115,7 @@ class MytharusRoom extends Room {
 
     const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : null;
     this.onMessage("move", (client, m) => {
+      if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
       const x = num(m.x, -64, 320), y = num(m.y, -64, 320);
@@ -115,14 +127,13 @@ class MytharusRoom extends Room {
       if (typeof m.equip === "string") p.equip = m.equip.slice(0, 12);
     });
 
-    this.onMessage("identify", (client, m) => {
-      const p = this.state.players.get(client.sessionId);
-      if (p && m && typeof m.name === "string") p.name = m.name.slice(0, 16) || "farmer";
-    });
+    // name is set authoritatively from the signed token at join — ignore client-set names
+    this.onMessage("identify", () => {});
 
     // broadcast chat, throttled per client to curb spam
     this.chatTimes = new Map();
     this.onMessage("chat", (client, m) => {
+      if (this._flood(client)) return;
       const now = Date.now();
       const times = (this.chatTimes.get(client.sessionId) || []).filter((t) => now - t < 3000);
       if (times.length >= 4) return; // max 4 messages / 3s
@@ -141,15 +152,25 @@ class MytharusRoom extends Room {
     p.facing = 0;
     p.moving = false;
     p.inside = false;
-    p.name = (options.name || "farmer").slice(0, 16);
     p.equip = "hoe";
-    // load the account's authoritative coins + inventory from the persistent store
-    const acct = loadAccount(p.name);
-    p.coins = acct.coins;
     p.health = 100;
-    this.invs.set(client.sessionId, acct.inv);
+    // identity comes from a SIGNED token (issued by login/register), never the raw
+    // name the client claims — so accounts/economy can't be impersonated.
+    const authed = verify(options.token || ""); // lowercased account key, or null
+    if (authed) {
+      // display the client's name only if it matches the token account (case aside)
+      const display = (typeof options.name === "string" && options.name.toLowerCase() === authed) ? options.name : authed;
+      p.name = display.slice(0, 16);
+      const acct = loadAccount(authed); // account is keyed by the TOKEN, not the display name
+      p.coins = acct.coins;
+      this.invs.set(client.sessionId, acct.inv); // only authed players get a server inventory + persistence
+      console.log(`+ ${p.name} joined (authed, ${this.state.players.size + 1} online, ${p.coins} coins)`);
+    } else {
+      p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
+      p.coins = 0; // guests have no economy (can't buy/sell/persist)
+      console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
+    }
     this.state.players.set(client.sessionId, p);
-    console.log(`+ ${p.name} joined (${this.state.players.size} online, ${p.coins} coins)`);
   }
 
   onLeave(client) {
@@ -160,6 +181,7 @@ class MytharusRoom extends Room {
     this.invs.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     if (this.chatTimes) this.chatTimes.delete(client.sessionId);
+    if (this.msgWin) this.msgWin.delete(client.sessionId);
     console.log(`- ${client.sessionId} left (${this.state.players.size} online)`);
   }
 }

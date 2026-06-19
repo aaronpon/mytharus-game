@@ -4,11 +4,16 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "colyseus.js";
 
-// use a throwaway DB for the server-authoritative economy (set before importing)
+// use a throwaway DB + a fixed token secret (set before importing)
 process.env.MYTHARUS_DB = "/tmp/mytharus-room-test.db";
+process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 const { createServer } = await import("./index.js");
 const store = await import("./store.js");
+const { sign } = await import("./token.js");
 store._reset();
+
+// authed join helper — mirrors the real flow (login issues a token, client passes it)
+const join = (name, opts = {}) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts });
 
 const PORT = 2599;
 const URL = `ws://localhost:${PORT}`;
@@ -19,8 +24,8 @@ before(async () => { gameServer = createServer(); await gameServer.listen(PORT);
 after(async () => { await gameServer.gracefullyShutdown(false); });
 
 test("two clients join, see each other, and movement syncs", async () => {
-  const r1 = await new Client(URL).joinOrCreate("mytharus", { name: "Alice", x: 40, y: 36 });
-  const r2 = await new Client(URL).joinOrCreate("mytharus", { name: "Bob", x: 41, y: 36 });
+  const r1 = await join("Alice", { x: 40, y: 36 });
+  const r2 = await join("Bob", { x: 41, y: 36 });
   await wait(350);
 
   const names = (room, self) => { const o = []; room.state.players.forEach((p, id) => { if (id !== self) o.push(p.name); }); return o; };
@@ -37,8 +42,8 @@ test("two clients join, see each other, and movement syncs", async () => {
 });
 
 test("chat is broadcast to other clients with the sender's name", async () => {
-  const r1 = await new Client(URL).joinOrCreate("mytharus", { name: "Sender" });
-  const r2 = await new Client(URL).joinOrCreate("mytharus", { name: "Receiver" });
+  const r1 = await join("Sender");
+  const r2 = await join("Receiver");
   await wait(250);
 
   const got = new Promise((resolve) => r2.onMessage("chat", resolve));
@@ -52,7 +57,7 @@ test("chat is broadcast to other clients with the sender's name", async () => {
 });
 
 test("economy is server-authoritative: coins load, buying deducts, persists across sessions", async () => {
-  const r1 = await new Client(URL).joinOrCreate("mytharus", { name: "Farmer1" });
+  const r1 = await join("Farmer1");
   await wait(250);
   const me = () => { let p; r1.state.players.forEach((pl, id) => { if (id === r1.sessionId) p = pl; }); return p; };
   assert.equal(me().coins, 500, "new account starts with 500 coins");
@@ -67,7 +72,7 @@ test("economy is server-authoritative: coins load, buying deducts, persists acro
 
   await r1.leave(); // persist on leave
   await wait(300);
-  const r2 = await new Client(URL).joinOrCreate("mytharus", { name: "Farmer1" });
+  const r2 = await join("Farmer1");
   await wait(250);
   let p2; r2.state.players.forEach((pl, id) => { if (id === r2.sessionId) p2 = pl; });
   assert.equal(p2.coins, 360, "balance persisted across reconnect");
@@ -75,7 +80,7 @@ test("economy is server-authoritative: coins load, buying deducts, persists acro
 });
 
 test("server refuses a purchase you can't afford", async () => {
-  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Broke" });
+  const r = await join("Broke");
   await wait(250);
   const me = () => { let p; r.state.players.forEach((pl, id) => { if (id === r.sessionId) p = pl; }); return p; };
   // drain coins by buying 25 pumpkin seeds (60 each = 1500 > 500) — most refused
@@ -86,8 +91,8 @@ test("server refuses a purchase you can't afford", async () => {
 });
 
 test("PvP only lands inside the arena (server-validated)", async () => {
-  const a = await new Client(URL).joinOrCreate("mytharus", { name: "Atk" });
-  const b = await new Client(URL).joinOrCreate("mytharus", { name: "Def" });
+  const a = await join("Atk");
+  const b = await join("Def");
   await wait(250);
   const defHp = () => { let h; b.state.players.forEach((p, id) => { if (id === b.sessionId) h = p.health; }); return h; };
   // both inside the arena (zone x54..66, y30..42), adjacent
@@ -108,9 +113,22 @@ test("PvP only lands inside the arena (server-validated)", async () => {
   await a.leave(); await b.leave();
 });
 
+test("no valid token -> guest: can't impersonate or touch a real account", async () => {
+  store.saveAccount("victim", 999, { __init: true, seeds: {} });
+  const g = await new Client(URL).joinOrCreate("mytharus", { name: "victim" }); // NO token
+  await wait(250);
+  let p; g.state.players.forEach((pl, id) => { if (id === g.sessionId) p = pl; });
+  assert.notEqual(p.name, "victim", "a guest can't claim the account's name");
+  assert.equal(p.coins, 0, "guest didn't load the victim's coins");
+  g.send("buyseed", { crop: "turnip" });
+  await wait(200);
+  assert.equal(store.getAccount("victim").coins, 999, "guest can't spend/alter the real account");
+  await g.leave();
+});
+
 test("a leaving player is removed from room state", async () => {
-  const r1 = await new Client(URL).joinOrCreate("mytharus", { name: "A" });
-  const r2 = await new Client(URL).joinOrCreate("mytharus", { name: "B" });
+  const r1 = await join("A");
+  const r2 = await join("B");
   await wait(250);
   const before = r2.state.players.size;
   await r1.leave();

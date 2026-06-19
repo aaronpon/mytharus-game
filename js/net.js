@@ -33,7 +33,7 @@ export class Net {
     return me ? me.health : null;
   }
 
-  async connect(name, spawn) {
+  async connect(name, spawn, token) {
     try {
       // prefer the self-hosted library; fall back to the CDN only if it's missing
       if (!ClientCtor) {
@@ -41,7 +41,7 @@ export class Net {
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
       const client = new ClientCtor(ENDPOINT);
-      this.room = await client.joinOrCreate("mytharus", { name, x: spawn.x, y: spawn.y });
+      this.room = await client.joinOrCreate("mytharus", { name, token: token || "", x: spawn.x, y: spawn.y });
       this.self = this.room.sessionId;
       this.connected = true;
       this.room.send("identify", { name });
