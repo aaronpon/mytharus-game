@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
-import { T, CROPS } from "./world.js";
+import { T, CROPS, inPvpZone } from "./world.js";
 import { hash2 } from "./noise.js";
 
 // ---- bright voxel palette ----
@@ -224,6 +224,7 @@ export class Renderer {
           this.flat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid, 1, true);
           this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
         }
+        if (inPvpZone(gx, gy)) this.flat(cx, cy, z, "rgba(196,52,40,0.18)", "rgba(196,52,40,0.55)"); // PvP arena tint
       }
     }
 
@@ -651,6 +652,12 @@ export class Renderer {
     ctx.textBaseline = "middle";
     ctx.fillText(name, cx, ty - 4 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+    // health bar when hurt
+    if (typeof o.health === "number" && o.health < 100) {
+      const w = 18 * z, by = cy - 36 * z;
+      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, by, w, 3 * z);
+      ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, by, w * Math.max(0, o.health) / 100, 3 * z);
+    }
   }
 
   // Voxel wolf built from many small cuboids (hindquarters/chest/neck/head/snout/

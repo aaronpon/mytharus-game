@@ -16,15 +16,21 @@ export class Net {
     this.onSystem = null;    // (text) => void
   }
 
-  // others: array of {id,x,y,facing,moving,name,equip,inside}, excluding self
+  // others: array of {id,x,y,facing,moving,name,equip,inside,health}, excluding self
   others() {
     if (!this.room || !this.room.state) return [];
     const out = [];
     this.room.state.players.forEach((p, id) => {
       if (id === this.self) return;
-      out.push({ id, x: p.x, y: p.y, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside });
+      out.push({ id, x: p.x, y: p.y, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health });
     });
     return out;
+  }
+  // the local player's server-authoritative health (null if offline)
+  selfHealth() {
+    if (!this.connected || !this.room || !this.room.state) return null;
+    const me = this.room.state.players.get(this.self);
+    return me ? me.health : null;
   }
 
   async connect(name, spawn) {
@@ -39,6 +45,8 @@ export class Net {
       this.connected = true;
       this.room.send("identify", { name });
       this.room.onMessage("chat", (m) => { if (this.onChat) this.onChat(m.name, m.text); });
+      this.room.onMessage("died", (m) => { if (this.onDied) this.onDied(m.by); });
+      this.room.onMessage("pvphit", (m) => { if (this.onPvpHit) this.onPvpHit(m.by); });
       this.room.onLeave(() => { this.connected = false; if (this.onSystem) this.onSystem("Disconnected from server"); });
       if (this.onSystem) this.onSystem(`Connected — playing online as ${name}`);
       return true;
@@ -55,5 +63,11 @@ export class Net {
   }
   sendChat(text) {
     if (this.connected && this.room) this.room.send("chat", { text });
+  }
+  sendMobhit(dmg) {
+    if (this.connected && this.room) this.room.send("mobhit", { dmg });
+  }
+  sendAttack(targetId) {
+    if (this.connected && this.room) this.room.send("attackPlayer", { target: targetId });
   }
 }

@@ -85,6 +85,29 @@ test("server refuses a purchase you can't afford", async () => {
   await r.leave();
 });
 
+test("PvP only lands inside the arena (server-validated)", async () => {
+  const a = await new Client(URL).joinOrCreate("mytharus", { name: "Atk" });
+  const b = await new Client(URL).joinOrCreate("mytharus", { name: "Def" });
+  await wait(250);
+  const defHp = () => { let h; b.state.players.forEach((p, id) => { if (id === b.sessionId) h = p.health; }); return h; };
+  // both inside the arena (zone x54..66, y30..42), adjacent
+  a.send("move", { x: 58, y: 34 }); b.send("move", { x: 59, y: 34 });
+  await wait(250);
+  assert.equal(defHp(), 100);
+  a.send("attackPlayer", { target: b.sessionId });
+  await wait(250);
+  assert.ok(defHp() < 100, "PvP hit landed in the arena");
+
+  // defender leaves the zone -> further hits do nothing
+  b.send("move", { x: 40, y: 40 });
+  await wait(300);
+  const h1 = defHp();
+  a.send("attackPlayer", { target: b.sessionId });
+  await wait(250);
+  assert.equal(defHp(), h1, "no PvP damage outside the arena");
+  await a.leave(); await b.leave();
+});
+
 test("a leaving player is removed from room state", async () => {
   const r1 = await new Client(URL).joinOrCreate("mytharus", { name: "A" });
   const r2 = await new Client(URL).joinOrCreate("mytharus", { name: "B" });

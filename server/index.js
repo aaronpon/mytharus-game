@@ -5,8 +5,13 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS } from "../js/world.js";
+import { CROPS, inPvpZone, World } from "../js/world.js";
 import * as store from "./store.js";
+
+const WORLD_SEED = 1337;
+const SPAWN = new World(80, 80, WORLD_SEED).spawn; // same gen as the client -> matching porch spawn
+const PVP_DMG = 16;        // damage per landed PvP hit
+const PVP_COOLDOWN = 0.45; // seconds between hits
 
 const STARTING_COINS = 500;
 const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
@@ -32,6 +37,7 @@ defineTypes(Player, {
   equip: "string",   // tool/item shown in hand
   inside: "boolean", // indoors vs outdoors (so we only draw co-located players)
   coins: "number",   // server-authoritative Mytharus Coins balance
+  health: "number",  // server-authoritative health (for PvP)
 });
 
 class State extends Schema {
@@ -51,6 +57,35 @@ class MytharusRoom extends Room {
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
     this.invs = new Map(); // sessionId -> authoritative server inventory
+
+    // ---- server-authoritative health / PvP ----
+    this.respawn = (p, client, by) => {
+      p.health = 100; p.x = SPAWN.x; p.y = SPAWN.y; p.inside = false;
+      if (client) client.send("died", { by: by || "" });
+    };
+    // PvE: client reports mob damage (low-stakes — only hurts the sender)
+    this.onMessage("mobhit", (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || !m) return;
+      const dmg = Math.max(0, Math.min(40, Number(m.dmg) || 0));
+      p.health = Math.max(0, p.health - dmg);
+      if (p.health <= 0) this.respawn(p, client, "");
+    });
+    // PvP: server validates the hit (both in a zone, in range, off cooldown)
+    this.onMessage("attackPlayer", (client, m) => {
+      const a = this.state.players.get(client.sessionId);
+      const t = m && this.state.players.get(String(m.target || ""));
+      if (!a || !t || t === a) return;
+      const now = Date.now();
+      if (a._pvpAt && now - a._pvpAt < PVP_COOLDOWN * 1000) return;
+      if (!inPvpZone(Math.round(a.x), Math.round(a.y)) || !inPvpZone(Math.round(t.x), Math.round(t.y))) return;
+      if (Math.hypot(a.x - t.x, a.y - t.y) > 2.0) return;
+      a._pvpAt = now;
+      t.health = Math.max(0, t.health - PVP_DMG);
+      const tClient = this.clients.find((c) => c.sessionId === m.target);
+      if (t.health <= 0) this.respawn(t, tClient, a.name);
+      else if (tClient) tClient.send("pvphit", { by: a.name });
+    });
 
     // server-authoritative purchase: the browser asks, the server decides + persists
     this.onMessage("buyseed", (client, m) => {
@@ -111,6 +146,7 @@ class MytharusRoom extends Room {
     // load the account's authoritative coins + inventory from the persistent store
     const acct = loadAccount(p.name);
     p.coins = acct.coins;
+    p.health = 100;
     this.invs.set(client.sessionId, acct.inv);
     this.state.players.set(client.sessionId, p);
     console.log(`+ ${p.name} joined (${this.state.players.size} online, ${p.coins} coins)`);

@@ -12,6 +12,15 @@ export const T = {
   DOCK:   7,  // wooden plank dock over water (walkable)
 };
 
+// PvP arenas — players can damage each other only inside these tile rectangles
+export const PVP_ZONES = [
+  { x: 54, y: 30, w: 12, h: 12, name: "Arena" },
+];
+export function inPvpZone(x, y) {
+  for (const z of PVP_ZONES) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return true;
+  return false;
+}
+
 // Fish you can catch, by rarity/value
 export const FISH = {
   minnow:  { name: "Minnow",   value: 15,  color: "#9fb6c2", rarity: 1.0 },

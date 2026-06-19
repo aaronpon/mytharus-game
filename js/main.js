@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior } from "./world.js";
+import { World, CROPS, FISH, T, makeInterior, inPvpZone, PVP_ZONES } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 import { Net } from "./net.js";
@@ -116,9 +116,10 @@ function updateMobs(dt) {
       if (dist > 1.0) { mvx = dx / dist; mvy = dy / dist; }
       if (dist < 1.4 && m.attackT <= 0) {
         m.attackT = def.attackCd;
-        player.health = Math.max(0, player.health - def.dmg * (1 - armorReduce()));
+        const dmg = def.dmg * (1 - armorReduce());
         env.hurt = 0.35; spawnParticles(player.gx, player.gy, "#c0392b", 5, 16);
-        if (player.health <= 0) respawnPlayer();
+        if (net.connected) net.sendMobhit(dmg);        // server owns health when online
+        else { player.health = Math.max(0, player.health - dmg); if (player.health <= 0) respawnPlayer(); }
       }
     } else {
       m.wanderT -= dt; if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; }
@@ -166,6 +167,24 @@ function respawnPlayer() {
   placePlayer(world.spawn.x, world.spawn.y);
   player.facing = 0;
   flash("You were knocked out — woke up at home");
+}
+
+// strike another player — only inside a PvP zone, both players, in range, online
+function attackRemotePlayers(t) {
+  if (inside || !net.connected) return false;
+  if (!inPvpZone(Math.round(player.gx), Math.round(player.gy))) return false;
+  let best = null, bd = 1.4;
+  for (const o of env.remotePlayers) {
+    if (!inPvpZone(Math.round(o.x), Math.round(o.y))) continue;
+    const d = Math.hypot(o.x - t.x, o.y - t.y);
+    if (d < bd) { bd = d; best = o; }
+  }
+  if (!best || !inRange(best.x, best.y)) return false;
+  swing(weaponDmg() > 0 ? "axe" : "hand");
+  net.sendAttack(best.id);                       // server validates + applies the hit
+  spawnParticles(best.x, best.y, "#c93b34", 6, 20);
+  flash(`Struck ${best.name}!`);
+  return true;
 }
 
 // ---------------- fishing ----------------
@@ -393,7 +412,9 @@ function handleTap(sx, sy) {
   mouse.x = sx; mouse.y = sy;
   const tool = TOOLS[selectedTool].id;
   const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
-  if (inRange(t.x, t.y) && (validForTool(tool, t) || hasMob)) {
+  const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
+    env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+  if (inRange(t.x, t.y) && (validForTool(tool, t) || hasMob || hasFoe)) {
     player.nav = null;
     useToolAt(t);
   } else {
@@ -436,7 +457,8 @@ function useToolAt(t) {
   else player.facing = dy > 0 ? 0 : 3;
 
   if (tool === "rod") { startFishing(t); return; }
-  if (attackMobs(t)) return;                            // a wolf on/near the tile takes the hit
+  if (attackRemotePlayers(t)) return;                   // PvP strike (arena only)
+  if (attackMobs(t)) return;                            // a mob on/near the tile takes the hit
 
   const cost = ENERGY_COST[tool] || 0;
   if (cost && player.energy < cost) { flash("Too tired — sleep or eat something"); return; }
@@ -735,6 +757,8 @@ function update(dt) {
     });
   }
   env.remotePlayers = net.others().filter((o) => !!o.inside === inside);
+  if (net.connected) { const h = net.selfHealth(); if (typeof h === "number") player.health = h; } // server owns health online
+  env.inPvp = !inside && inPvpZone(Math.round(player.gx), Math.round(player.gy));
 
   // mobs + combat feedback
   updateMobs(dt);
@@ -922,6 +946,8 @@ function beginGame(name) {
   if (loadGame()) flash("Welcome back to the valley");
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);
+  net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
+  net.onDied = (by) => { placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
   net.connect(username, { x: player.gx, y: player.gy });
 }
 
