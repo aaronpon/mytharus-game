@@ -35,9 +35,6 @@ function face(hex, which) {
   const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
   return `rgb(${c(r)},${c(g)},${c(b)})`;
 }
-// sub-tile screen offsets where tiny wave-cap voxels can appear (kept inside the diamond)
-const WAVE_PTS = [[-9, -1], [-1, -4], [6, -2], [-4, 3], [3, 3]];
-
 // scale an "rgb(r,g,b)" string by a factor (for gradient stops / AO)
 function rgbScale(c, f) {
   const m = c.match(/\d+/g);
@@ -199,19 +196,14 @@ export class Renderer {
         const cx = Math.round(s.x), cy = Math.round(s.y);
 
         if (t === T.WATER) {
-          // seamless recessed water plane (full-size tiles → no borders). A UNIFORM
-          // bob (same offset for every tile) makes the whole surface rise/fall without
-          // creating gaps; small voxel cubes are the per-tile wave animation on top.
+          // seamless deep-water base (full-size, fixed level) + each tile's full-size
+          // surface bobbing up/down. Height gaps between neighbours just reveal the
+          // darker base (wave troughs) instead of a hard grid border.
           const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
                         !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
-          const lvl = 2 * z + Math.sin(wave * 1.3) * 1.2 * z; // uniform up/down (no borders)
-          this.flat(cx, cy + lvl, z, shore ? PAL.waterShore : PAL.waterTop, null, 1);
-          // a field of TINY voxel cubes scrolling across the surface = blocky waves
-          for (let k = 0; k < WAVE_PTS.length; k++) {
-            const o = WAVE_PTS[k];
-            const ph = Math.sin(wave * 2.6 + gx * 1.2 + gy * 0.8 + k * 1.9);
-            if (ph > 0.6) this.box(cx + o[0] * z, cy + lvl + o[1] * z, z, 2 + ph * 1.4, k & 1 ? "#cfeaf6" : "#aedcf0", 0.12, false);
-          }
+          this.flat(cx, cy + 5 * z, z, PAL.waterDeep, null, 1);   // continuous deep base
+          const bob = Math.sin(wave * 1.6 + gx * 0.9 + gy * 0.7) * 2.4 * z;
+          this.flat(cx, cy + 2.5 * z + bob, z, shore ? PAL.waterShore : PAL.waterTop, null, 1);
         } else if (t === T.SAND) {
           // sandy bank with a little voxel thickness
           this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
