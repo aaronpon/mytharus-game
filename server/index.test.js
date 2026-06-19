@@ -7,6 +7,7 @@ import { Client } from "colyseus.js";
 // use a throwaway DB + a fixed token secret (set before importing)
 process.env.MYTHARUS_DB = "/tmp/mytharus-room-test.db";
 process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
+process.env.MYTHARUS_NO_MOBS = "1"; // keep player/economy/PvP tests deterministic
 const { createServer } = await import("./index.js");
 const store = await import("./store.js");
 const { sign } = await import("./token.js");

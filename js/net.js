@@ -34,6 +34,13 @@ export class Net {
     const me = this.room.state.players.get(this.self);
     return me ? me.health : null;
   }
+  // shared server-authoritative mobs (empty offline). Keyed-map -> plain array.
+  serverMobs() {
+    if (!this.connected || !this.room || !this.room.state || !this.room.state.mobs) return [];
+    const out = [];
+    this.room.state.mobs.forEach((m, id) => out.push({ id, type: m.type, x: m.x, y: m.y, facing: m.facing, hp: m.hp, maxHp: m.maxHp, moving: m.moving }));
+    return out;
+  }
   // the local player's server-authoritative marketplace coin balance (null if offline)
   selfCoins() {
     if (!this.connected || !this.room || !this.room.state) return null;
@@ -60,6 +67,7 @@ export class Net {
       this.room.onMessage("market_bought", (m) => { if (this.onMarketBought) this.onMarketBought(m); });
       this.room.onMessage("market_returned", (m) => { if (this.onMarketReturned) this.onMarketReturned(m); });
       this.room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
+      this.room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
       this.room.onLeave(() => { this.connected = false; if (this.onSystem) this.onSystem("Disconnected from server"); });
       if (this.onSystem) this.onSystem(`Connected — playing online as ${name}`);
       return true;
@@ -91,6 +99,9 @@ export class Net {
   }
   sendMarketQuery() {
     if (this.connected && this.room) this.room.send("market_query");
+  }
+  sendAttackMob(id) {
+    if (this.connected && this.room) this.room.send("attackmob", { id });
   }
   sendMobhit(dmg) {
     if (this.connected && this.room) this.room.send("mobhit", { dmg });

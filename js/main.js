@@ -3,6 +3,7 @@ import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 import { Net } from "./net.js";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js";
+import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js";
 
 // ---------------- setup ----------------
 const canvas = document.getElementById("game");
@@ -129,18 +130,9 @@ function shakeProp(tx, ty) {
 }
 
 // ---------------- mobs ----------------
+// Offline (single-player) the client simulates these locally. ONLINE, the server owns
+// the mobs (shared + authoritative) and these are replaced by the synced server mobs.
 const mobs = [];
-const MOB_TYPES = {
-  wolf:    { speed: 2.3, aggro: 6.5, hp: 30, dmg: 7,  attackCd: 1.1, meat: 1, label: "Wolf",    blood: "#8a8f8c" },
-  boar:    { speed: 2.0, aggro: 5.0, hp: 45, dmg: 10, attackCd: 1.3, meat: 2, label: "Boar",    blood: "#6b4a32" },
-  bear:    { speed: 1.7, aggro: 5.5, hp: 75, dmg: 17, attackCd: 1.5, meat: 3, label: "Bear",    blood: "#5a3d28" },
-  chicken: { speed: 2.7, aggro: 0,   hp: 8,  dmg: 0,  attackCd: 1,   meat: 1, label: "Chicken", blood: "#f2efe6", passive: true, fleeRange: 5 },
-  cow:     { speed: 1.3, aggro: 0,   hp: 60, dmg: 0,  attackCd: 1,   meat: 4, label: "Cow",     blood: "#efe9dd", passive: true, fleeRange: 3 },
-  sheep:   { speed: 1.5, aggro: 0,   hp: 40, dmg: 0,  attackCd: 1,   meat: 2, label: "Sheep",   blood: "#f1ede2", passive: true, fleeRange: 4 },
-  rabbit:  { speed: 3.3, aggro: 0,   hp: 6,  dmg: 0,  attackCd: 1,   meat: 1, label: "Rabbit",  blood: "#a98a6a", passive: true, fleeRange: 7 },
-  slime:   { speed: 1.4, aggro: 5.0, hp: 25, dmg: 6,  attackCd: 1.2, meat: 0, label: "Slime",   blood: "#5fb84a" },
-  snake:   { speed: 2.6, aggro: 5.5, hp: 18, dmg: 9,  attackCd: 1.0, meat: 1, label: "Snake",   blood: "#6aa83f" },
-};
 function spawnMob(type) {
   const def = MOB_TYPES[type];
   for (let tries = 0; tries < 200; tries++) {
@@ -206,19 +198,30 @@ function updateMobs(dt) {
 // returns true if the tool hit a wolf (so it doesn't also till/etc.)
 function attackMobs(t) {
   if (inside) return false;
+  // online the mob list IS the synced server mobs; offline it's the local sim
+  const list = net.connected ? env.mobs : mobs;
   let best = null, bd = 1.4;
-  for (const m of mobs) { const d = Math.hypot(m.x - t.x, m.y - t.y); if (d < bd) { bd = d; best = m; } }
+  for (const m of (list || [])) { const d = Math.hypot(m.x - t.x, m.y - t.y); if (d < bd) { bd = d; best = m; } }
   if (!best || !inRange(best.x, best.y)) return false;
   const tool = TOOLS[selectedTool].id;
-  const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // +1 dmg/combat level
+  const def = MOB_TYPES[best.type] || MOB_TYPES.wolf;
   swing(tool === "axe" || tool === "pick" ? tool : "hand");
+  if (net.connected) {
+    // server is authoritative: send the intent, play local feedback only
+    net.sendAttackMob(best.id);
+    const s = mobSmooth.get(best.id); if (s) s.hurtT = 0.25;
+    spawnParticles(best.x, best.y, def.blood, 6, 22);
+    gainXp("combat", 3);
+    flash(`Hit the ${def.label.toLowerCase()}`);
+    return true;
+  }
+  const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // +1 dmg/combat level
   best.hp -= dmg; best.hurtT = 0.25;
   gainXp("combat", 3);
   const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
   if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
     best.x += kx / kl * 0.5; best.y += ky / kl * 0.5;
   }
-  const def = MOB_TYPES[best.type] || MOB_TYPES.wolf;
   spawnParticles(best.x, best.y, def.blood, 6, 22);
   if (best.hp <= 0) {
     mobs.splice(mobs.indexOf(best), 1);
@@ -453,6 +456,7 @@ const env = {
 // ---------------- multiplayer ----------------
 const net = new Net();
 const remoteSmooth = new Map(); // id -> {x,y} eased render position for other players
+const mobSmooth = new Map();    // server-mob id -> {x,y,hurtT,animT} eased render state
 let username = "";
 let netSendAccum = 0;
 
@@ -954,9 +958,29 @@ function update(dt) {
   }
   if (marketEl && !marketEl.classList.contains("hidden")) refreshMarketCoins();
 
-  // mobs + combat feedback
-  updateMobs(dt);
-  env.mobs = inside ? [] : mobs;
+  // mobs: ONLINE the server owns them (shared) — render the synced mobs, eased toward
+  // their latest server position; OFFLINE the client simulates them locally.
+  if (net.connected) {
+    if (mobs.length) mobs.length = 0; // server is authoritative now
+    const sm = net.serverMobs();
+    const seenM = new Set();
+    const km = 1 - Math.exp(-dt * 14);
+    for (const m of sm) {
+      seenM.add(m.id);
+      let s = mobSmooth.get(m.id);
+      if (!s) { s = { x: m.x, y: m.y, hurtT: 0, animT: Math.random() * 5 }; mobSmooth.set(m.id, s); }
+      if (Math.hypot(m.x - s.x, m.y - s.y) > 3) { s.x = m.x; s.y = m.y; }
+      else { s.x += (m.x - s.x) * km; s.y += (m.y - s.y) * km; }
+      if (s.hurtT > 0) s.hurtT -= dt;
+      if (m.moving) s.animT += dt;
+      m.x = s.x; m.y = s.y; m.hurtT = s.hurtT; m.animT = s.animT; // render reads these
+    }
+    for (const id of mobSmooth.keys()) if (!seenM.has(id)) mobSmooth.delete(id);
+    env.mobs = inside ? [] : sm;
+  } else {
+    updateMobs(dt);
+    env.mobs = inside ? [] : mobs;
+  }
   updateFishing(dt);
   env.fishing = fishing;
   if (env.hurt > 0) env.hurt -= dt;
@@ -1482,6 +1506,15 @@ marketBody.addEventListener("click", (e) => {
   }
 });
 // market network events
+net.onMobKill = (m) => { // server confirmed a kill -> grant loot client-side (for now) + xp
+  if (!m || !m.type) return;
+  const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
+  if (m.meat) { inv.meat = (inv.meat || 0) + m.meat; floatText(player.gx, player.gy, `+${m.meat} meat`, "#e09078"); }
+  flash(`${def.label} defeated!`);
+  gainXp("combat", 12);
+  if (questHook) questHook("kill", { mob: m.type });
+  updateHud();
+};
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 net.onMarketBought = (m) => {
   if (m && m.item) { addItem(m.item, m.qty); const mt = itemMeta(m.item); flash(`Bought ${m.qty}× ${mt.name} for 🪙${m.cost}`); updateHud(); }

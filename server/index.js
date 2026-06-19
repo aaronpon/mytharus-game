@@ -10,6 +10,10 @@ import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
 import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
+import { MOB_TYPES, MOB_SPAWN } from "../js/mobtypes.js";
+
+const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (mirrors client WEAPONS)
+const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 
 const WORLD_SEED = 1337;
 const SPAWN = new World(80, 80, WORLD_SEED).spawn; // same gen as the client -> matching porch spawn
@@ -46,13 +50,26 @@ defineTypes(Player, {
   look: "string",      // JSON of the sanitized character appearance (cosmetic sync)
 });
 
+// authoritative shared mob (position/HP owned by the server, synced to all clients)
+class Mob extends Schema {}
+defineTypes(Mob, {
+  type: "string",
+  x: "number",
+  y: "number",
+  facing: "uint8",
+  hp: "number",
+  maxHp: "number",
+  moving: "boolean",
+});
+
 class State extends Schema {
   constructor() {
     super();
     this.players = new MapSchema();
+    this.mobs = new MapSchema();
   }
 }
-defineTypes(State, { players: { map: Player } });
+defineTypes(State, { players: { map: Player }, mobs: { map: Mob } });
 
 // ---- room ----
 class MytharusRoom extends Room {
@@ -62,6 +79,9 @@ class MytharusRoom extends Room {
     this.maxClients = 200;
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
+    this.world = new World(80, 80, WORLD_SEED); // authoritative world for mob collision
+    this.mobAI = new Map(); // mob id -> server-only AI state {wt,wd,at}
+    this.mobSeq = 1;
     this.invs = new Map(); // sessionId -> authoritative server inventory
     this.acctKeys = new Map(); // sessionId -> authed account key (lowercased), authed only
     this.market = createMarket(store.loadMarket()); // global player marketplace
@@ -86,6 +106,33 @@ class MytharusRoom extends Room {
       const dmg = Math.max(0, Math.min(40, Number(m.dmg) || 0));
       p.health = Math.max(0, p.health - dmg);
       if (p.health <= 0) this.respawn(p, client, "");
+    });
+    // PvE: attack a shared mob. Server validates range + decides damage from the
+    // player's equipped weapon; on kill it removes the mob, schedules a respawn, and
+    // tells the killer what dropped (loot still applied client-side until inventory
+    // is server-owned — see the migration plan).
+    this.onMessage("attackmob", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      const key = m && String(m.id);
+      const mob = key && this.state.mobs.get(key);
+      if (!p || !mob || p.inside) return;
+      if (Math.hypot(p.x - mob.x, p.y - mob.y) > 2.0) return; // must be adjacent
+      const dealt = Math.max(8, p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] : 8) + 2;
+      mob.hp = Math.max(0, mob.hp - dealt);
+      // knockback away from the attacker (respecting collisions)
+      const kx = mob.x - p.x, ky = mob.y - p.y, kl = Math.hypot(kx, ky) || 1;
+      const nx = mob.x + (kx / kl) * 0.5, ny = mob.y + (ky / kl) * 0.5;
+      if (!this.world.isSolid(Math.round(nx), Math.round(mob.y))) mob.x = nx;
+      if (!this.world.isSolid(Math.round(mob.x), Math.round(ny))) mob.y = ny;
+      if (mob.hp <= 0) {
+        const def = MOB_TYPES[mob.type] || MOB_TYPES.wolf;
+        const type = mob.type;
+        this.state.mobs.delete(key);
+        this.mobAI.delete(key);
+        client.send("mobkill", { type, meat: def.meat });
+        this.clock.setTimeout(() => this.spawnServerMob(type), 8000); // keep the population stable
+      }
     });
     // PvP: server validates the hit (both in a zone, in range, off cooldown)
     this.onMessage("attackPlayer", (client, m) => {
@@ -229,6 +276,76 @@ class MytharusRoom extends Room {
       const name = p ? p.name : "farmer";
       const text = (m && typeof m.text === "string") ? m.text.trim().slice(0, 140) : "";
       if (text) this.broadcast("chat", { name, text });
+    });
+
+    // ---- spawn the shared mob population + run the authoritative AI loop ----
+    // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
+    if (!process.env.MYTHARUS_NO_MOBS) {
+      for (const type in MOB_SPAWN) for (let i = 0; i < MOB_SPAWN[type]; i++) this.spawnServerMob(type);
+      this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
+    }
+  }
+
+  // place one mob on a free, non-solid tile away from spawn
+  spawnServerMob(type) {
+    const def = MOB_TYPES[type];
+    if (!def) return;
+    for (let tries = 0; tries < 200; tries++) {
+      const x = 8 + Math.floor(Math.random() * (this.world.w - 16));
+      const y = 8 + Math.floor(Math.random() * (this.world.h - 16));
+      if (this.world.isSolid(x, y)) continue;
+      if (Math.hypot(x - SPAWN.x, y - SPAWN.y) < 12) continue;
+      const mob = new Mob();
+      mob.type = type; mob.x = x; mob.y = y; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
+      const id = String(this.mobSeq++);
+      this.state.mobs.set(id, mob);
+      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0 });
+      return;
+    }
+  }
+
+  clientForPlayer(p) {
+    for (const c of this.clients) if (this.state.players.get(c.sessionId) === p) return c;
+    return null;
+  }
+
+  // authoritative mob AI — chase/flee/wander toward the nearest outdoor player, move
+  // with collision, and bite players in range (server applies the damage).
+  updateMobs(dt) {
+    if (dt <= 0 || dt > 0.5) return; // ignore pauses/huge steps
+    const players = [];
+    this.state.players.forEach((p) => { if (!p.inside) players.push(p); });
+    this.state.mobs.forEach((m, key) => {
+      const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
+      const ai = this.mobAI.get(key); if (!ai) return;
+      if (ai.at > 0) ai.at -= dt;
+      let near = null, nd = 1e9;
+      for (const p of players) { const d = Math.hypot(p.x - m.x, p.y - m.y); if (d < nd) { nd = d; near = p; } }
+      let mvx = 0, mvy = 0, chasing = false;
+      const wander = () => { ai.wt -= dt; if (ai.wt <= 0) { ai.wt = 1 + Math.random() * 2.5; ai.wd = Math.random() * Math.PI * 2; } mvx = Math.cos(ai.wd) * 0.5; mvy = Math.sin(ai.wd) * 0.5; };
+      if (def.passive) {
+        if (near && nd < (def.fleeRange || 5)) { chasing = true; if (nd > 0.1) { mvx = -(near.x - m.x) / nd; mvy = -(near.y - m.y) / nd; } }
+        else wander();
+      } else if (near && nd < def.aggro) {
+        chasing = true;
+        if (nd > 1.0) { mvx = (near.x - m.x) / nd; mvy = (near.y - m.y) / nd; }
+        if (nd < 1.4 && ai.at <= 0) {
+          ai.at = def.attackCd;
+          const red = near.armorTier > 0 ? ARMOR_REDUCE[near.armorTier - 1] : 0;
+          near.health = Math.max(0, near.health - def.dmg * (1 - red));
+          if (near.health <= 0) this.respawn(near, this.clientForPlayer(near), def.label);
+        }
+      } else wander();
+      const sp = def.speed * (chasing ? 1 : 0.5) * dt;
+      const nx = m.x + mvx * sp, ny = m.y + mvy * sp;
+      if (!this.world.isSolid(Math.round(nx), Math.round(m.y))) m.x = nx;
+      if (!this.world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
+      const moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
+      m.moving = moving;
+      if (moving) { // facing indexes voxel.js rotate(): 0=+y 1=+x 2=-y 3=-x
+        if (Math.abs(mvx) >= Math.abs(mvy)) m.facing = mvx > 0 ? 1 : 3;
+        else m.facing = mvy > 0 ? 0 : 2;
+      }
     });
   }
 
