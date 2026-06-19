@@ -292,13 +292,8 @@ export class Renderer {
     this.box(cx, by - 16 * z, z, 7, "#e0b48a", 0.34, true); // head
     this.box(cx, by - 23 * z, z, 3, "#e8c33a", 0.34, true); // hair
 
-    // eyes / facing
-    const ctx = this.ctx;
-    ctx.fillStyle = "rgba(20,20,20,0.85)";
-    const ey = by - 14 * z;
-    if (pl.facing === 0) { ctx.fillRect(cx - 3 * z, ey, 1.6 * z, 1.6 * z); ctx.fillRect(cx + 1.5 * z, ey, 1.6 * z, 1.6 * z); }
-    else if (pl.facing === 1) ctx.fillRect(cx - 4 * z, ey, 1.6 * z, 1.6 * z);
-    else if (pl.facing === 2) ctx.fillRect(cx + 2.5 * z, ey, 1.6 * z, 1.6 * z);
+    // face
+    this._face(cx, by, z, pl.facing);
 
     // ---- held tool / item in hand (animated while swinging, static when idle) ----
     const side = pl.facing === 1 ? -1 : 1;
@@ -313,47 +308,78 @@ export class Renderer {
     }
   }
 
+  _face(cx, by, z, facing) {
+    const ctx = this.ctx;
+    if (facing === 3) return;                 // facing away — back of head
+    const fy = by - 14.5 * z;
+    const ox = facing === 1 ? -1.4 * z : facing === 2 ? 1.4 * z : 0;
+    const eye = (ex) => {
+      ctx.fillStyle = "#fbf6ee";
+      ctx.fillRect(cx + ex - 1.5 * z, fy - 1.5 * z, 3 * z, 3 * z);
+      ctx.fillStyle = "#26303a";
+      const pp = facing === 1 ? -0.7 * z : facing === 2 ? 0.7 * z : 0;
+      ctx.fillRect(cx + ex + pp - 0.8 * z, fy - 0.3 * z, 1.7 * z, 1.8 * z);
+    };
+    if (facing === 0) { eye(-3.2 * z); eye(3.2 * z); }
+    else if (facing === 1) { eye(ox - 2.6 * z); eye(ox + 1.6 * z); }
+    else { eye(ox - 1.6 * z); eye(ox + 2.6 * z); }
+    // eyebrows
+    ctx.strokeStyle = "#7a5a32"; ctx.lineWidth = Math.max(1, 1.1 * z); ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx + ox - 4 * z, fy - 2.6 * z); ctx.lineTo(cx + ox - 1.4 * z, fy - 3.0 * z);
+    ctx.moveTo(cx + ox + 1.4 * z, fy - 3.0 * z); ctx.lineTo(cx + ox + 4 * z, fy - 2.6 * z);
+    ctx.stroke();
+    // smile
+    ctx.strokeStyle = "#8a4a3a"; ctx.lineWidth = Math.max(1, 1.2 * z);
+    ctx.beginPath();
+    ctx.moveTo(cx + ox - 1.8 * z, fy + 3.4 * z);
+    ctx.quadraticCurveTo(cx + ox, fy + 4.8 * z, cx + ox + 1.8 * z, fy + 3.4 * z);
+    ctx.stroke();
+    // cheeks
+    ctx.fillStyle = "rgba(228,120,120,0.32)";
+    ctx.beginPath();
+    ctx.arc(cx + ox - 4 * z, fy + 2.2 * z, 1.3 * z, 0, Math.PI * 2);
+    ctx.arc(cx + ox + 4 * z, fy + 2.2 * z, 1.3 * z, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   _heldTool(ox, oy, z, tool, angle) {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(ox, oy);
     ctx.rotate(angle);
-    const len = 11 * z;
+    const len = 15 * z;
     if (tool === "can") {
-      ctx.fillStyle = "#8aa0b2"; ctx.fillRect(-3 * z, -7 * z, 7 * z, 7 * z);
-      ctx.fillStyle = "#9fb3c4"; ctx.fillRect(3 * z, -6 * z, 5 * z, 1.8 * z);
+      ctx.fillStyle = "#8aa0b2"; ctx.fillRect(-4 * z, -9 * z, 9 * z, 9 * z);
+      ctx.fillStyle = "#9fb3c4"; ctx.fillRect(4 * z, -8 * z, 6 * z, 2.2 * z);
+      ctx.strokeStyle = "rgba(20,40,40,0.3)"; ctx.lineWidth = 1; ctx.strokeRect(-4 * z, -9 * z, 9 * z, 9 * z);
       ctx.restore(); return;
     }
     if (tool === "seed") {
-      ctx.fillStyle = "#6e4a28"; ctx.beginPath(); ctx.arc(0, -3 * z, 3.6 * z, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#6fce58"; ctx.fillRect(-1 * z, -7 * z, 2 * z, 2.4 * z);
+      ctx.fillStyle = "#6e4a28"; ctx.beginPath(); ctx.arc(0, -4 * z, 4.6 * z, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#6fce58"; ctx.fillRect(-1.4 * z, -9 * z, 2.8 * z, 3 * z);
       ctx.restore(); return;
     }
-    ctx.strokeStyle = "#6e4a28"; ctx.lineWidth = 2.2 * z;
+    ctx.strokeStyle = "#6e4a28"; ctx.lineWidth = 3 * z;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.stroke();
     if (tool === "axe") {
       ctx.fillStyle = "#cfd3d6";
       ctx.beginPath();
-      ctx.moveTo(0, -len); ctx.lineTo(5 * z, -len + 1 * z); ctx.lineTo(5 * z, -len + 6 * z); ctx.lineTo(0, -len + 5 * z);
+      ctx.moveTo(0, -len); ctx.lineTo(7 * z, -len + 1.5 * z); ctx.lineTo(7 * z, -len + 8 * z); ctx.lineTo(0, -len + 6.5 * z);
       ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(20,40,40,0.3)"; ctx.lineWidth = 1; ctx.stroke();
     } else if (tool === "pick") {
-      ctx.strokeStyle = "#cfd3d6"; ctx.lineWidth = 2.2 * z;
-      ctx.beginPath(); ctx.moveTo(-5 * z, -len + 3 * z); ctx.quadraticCurveTo(0, -len - 1 * z, 5 * z, -len + 3 * z); ctx.stroke();
+      ctx.strokeStyle = "#cfd3d6"; ctx.lineWidth = 3 * z;
+      ctx.beginPath(); ctx.moveTo(-7 * z, -len + 4 * z); ctx.quadraticCurveTo(0, -len - 1.5 * z, 7 * z, -len + 4 * z); ctx.stroke();
     } else { // hoe / generic blade
       ctx.fillStyle = "#cfd3d6";
-      ctx.fillRect(-1 * z, -len, 5 * z, 2.4 * z);
+      ctx.fillRect(-1.4 * z, -len, 7 * z, 3.2 * z);
     }
     ctx.restore();
   }
 
+  // a voxel cube carried at the side (bigger than before, but clear of the face)
   _heldItem(ox, oy, z, color) {
-    const ctx = this.ctx;
-    const s = 5 * z;
-    ctx.fillStyle = face(color, "top");
-    ctx.fillRect(ox - s / 2, oy - s, s, s);
-    ctx.fillStyle = face(color, "right");
-    ctx.fillRect(ox, oy - s, s / 2, s);
-    ctx.strokeStyle = "rgba(20,40,20,0.35)"; ctx.lineWidth = 1;
-    ctx.strokeRect(ox - s / 2, oy - s, s, s);
+    this.box(ox + 2 * z, oy + 6 * z, z, 6, color, 0.26, true);
   }
 }

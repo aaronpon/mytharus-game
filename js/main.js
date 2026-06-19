@@ -570,14 +570,18 @@ function equipInventory(kind, id) {
   }
   toggleInventory(false);
 }
+let invOpenedAt = 0;
 function toggleInventory(force) {
   const show = force !== undefined ? force : invEl.classList.contains("hidden");
-  if (show) { renderInventory(); invEl.classList.remove("hidden"); }
+  if (show) { renderInventory(); invEl.classList.remove("hidden"); invOpenedAt = performance.now(); }
   else invEl.classList.add("hidden");
 }
-document.getElementById("inv-btn").addEventListener("click", () => toggleInventory());
-document.getElementById("inv-close").addEventListener("click", () => toggleInventory(false));
-invEl.addEventListener("click", (e) => { if (e.target === invEl) toggleInventory(false); });
+document.getElementById("inv-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(); });
+document.getElementById("inv-close").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(false); });
+invEl.addEventListener("click", (e) => {
+  // ignore the tap that opened it (mobile ghost-click) before backdrop-closing
+  if (e.target === invEl && performance.now() - invOpenedAt > 300) toggleInventory(false);
+});
 invBody.addEventListener("click", (e) => {
   const cell = e.target.closest(".inv-item");
   if (cell && cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
