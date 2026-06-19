@@ -126,6 +126,84 @@ test("no valid token -> guest: can't impersonate or touch a real account", async
   await g.leave();
 });
 
+test("marketplace: list -> buy transfers coins + items and updates the listing", async () => {
+  const a = await join("Seller1");
+  const b = await join("Buyer1");
+  await wait(300);
+  const coins = (room) => { let c; room.state.players.forEach((p, id) => { if (id === room.sessionId) c = p.coins; }); return c; };
+  let listings = [];
+  b.onMessage("market", (m) => { listings = m.listings; });
+  const bought = new Promise((res) => b.onMessage("market_bought", res));
+
+  a.send("market_list", { item: "wood", qty: 5, price: 10 });
+  await wait(300);
+  const lst = listings.find((l) => l.item === "wood" && l.name === "Seller1");
+  assert.ok(lst, "buyer sees the new listing with the seller's name");
+
+  const aBefore = coins(a), bBefore = coins(b);
+  b.send("market_buy", { id: lst.id, qty: 1 });
+  const msg = await Promise.race([bought, wait(1000).then(() => null)]);
+  await wait(300);
+  assert.ok(msg && msg.item === "wood" && msg.qty === 1, "buyer notified to receive the item");
+  assert.equal(coins(b), bBefore - 10, "buyer charged the price");
+  assert.equal(coins(a), aBefore + 10, "seller paid the price (conserved, not minted)");
+  const after = listings.find((l) => l.id === lst.id);
+  assert.equal(after && after.qty, 4, "listing quantity decremented");
+  await a.leave(); await b.leave();
+});
+
+test("marketplace security: no self-buy, no overspend, no cancelling others' listings", async () => {
+  const a = await join("Sec1");
+  const b = await join("Sec2");
+  await wait(300);
+  let listings = [];
+  a.onMessage("market", (m) => { listings = m.listings; });
+  const aErr = []; a.onMessage("market_error", (m) => aErr.push(m.error));
+  const bErr = []; b.onMessage("market_error", (m) => bErr.push(m.error));
+
+  a.send("market_list", { item: "stone", qty: 1, price: 1000000 });
+  await wait(300);
+  const lst = listings.find((l) => l.name === "Sec1");
+  assert.ok(lst, "listing created");
+  a.send("market_buy", { id: lst.id, qty: 1 });  // own listing
+  b.send("market_buy", { id: lst.id, qty: 1 });  // only has 500 coins
+  b.send("market_cancel", { id: lst.id });        // not the owner
+  await wait(350);
+  assert.ok(aErr.includes("self"), "self-buy refused");
+  assert.ok(bErr.includes("coins"), "overspend refused");
+  assert.ok(bErr.includes("not_owner"), "cancelling another's listing refused");
+  await a.leave(); await b.leave();
+});
+
+test("appearance syncs to other players and persists across reconnect", async () => {
+  const a = await join("Looker");
+  const b = await join("Watcher");
+  await wait(300);
+  const look = { skin: "#7a5230", hair: "#d23b32", hairStyle: "mohawk", shirt: "#27ae60", pants: "#2c2c2c" };
+  a.send("appearance", { look });
+  await wait(300);
+  let seen; b.state.players.forEach((p, id) => { if (id === a.sessionId) seen = p.look; });
+  assert.deepEqual(JSON.parse(seen), look, "watcher sees the exact synced look");
+  await a.leave(); await wait(300);
+  const a2 = await join("Looker");
+  await wait(300);
+  let mine; a2.state.players.forEach((p, id) => { if (id === a2.sessionId) mine = p.look; });
+  assert.deepEqual(JSON.parse(mine), look, "look persisted across reconnect");
+  await a2.leave();
+});
+
+test("appearance is sanitized: hostile/invalid values fall back to defaults", async () => {
+  const a = await join("LookHacker");
+  await wait(300);
+  a.send("appearance", { look: { skin: "javascript:evil", hairStyle: "afro", shirt: "#27ae60" } });
+  await wait(300);
+  let seen; a.state.players.forEach((p, id) => { if (id === a.sessionId) seen = JSON.parse(p.look); });
+  assert.equal(seen.shirt, "#27ae60", "a valid field is kept");
+  assert.notEqual(seen.skin, "javascript:evil", "an invalid color is rejected");
+  assert.equal(seen.hairStyle, "short", "an invalid style falls back to the default");
+  await a.leave();
+});
+
 test("a leaving player is removed from room state", async () => {
   const r1 = await join("A");
   const r2 = await join("B");

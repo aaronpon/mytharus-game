@@ -18,7 +18,7 @@ const out = process.argv[2] || "/tmp/artsheet.png";
 const Z = 3.4;                 // zoom (cube scale)
 const CW = 150, CH = 150;      // cell size
 const FACINGS = [0, 1, 2, 3];  // S, W, E, N
-const FNAME = ["S", "W", "E", "N"];
+const FNAME = ["SW+y", "SE+x", "NE-y", "NW-x"]; // head/front direction per voxel face
 const MOBS = ["wolf", "boar", "bear", "chicken", "cow", "sheep", "rabbit", "slime", "snake"];
 const LOOKS_DEMO = [
   { skin: "#7a5230", hair: "#2a1c10", hairStyle: "long",     shirt: "#27ae60", pants: "#2c2c2c" },

@@ -3,6 +3,7 @@ import { T, CROPS, inPvpZone } from "./world.js";
 import { voxelSprite } from "./voxel.js";
 import { MOB_MODELS } from "./voxelmodels.js";
 import { hash2 } from "./noise.js";
+import { DEFAULT_LOOK } from "./looks.js";
 
 // offscreen canvas that works in a browser, a worker, or returns null where unsupported
 function makeCanvas(w, h) {
@@ -72,8 +73,6 @@ function strHash(s) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
-// fallback appearance when none is supplied
-export const DEFAULT_LOOK = { skin: "#e0b48a", hair: "#e8c33a", hairStyle: "short", shirt: "#3d6cc0", pants: "#2e3550" };
 // pick a stable, varied look for a remote player from their name + an options table
 function looksFromName(name, L) {
   const h = strHash(name);

@@ -22,6 +22,7 @@
       <div id="hud-right">
         <div id="online" class="off">offline</div>
         <div id="cash">$500</div>
+        <button id="market-btn" title="Player Market (M)">🏪</button>
         <button id="quests-btn" title="Quests (J)">📜</button>
         <button id="skills-btn" title="Skills (K)">📊</button>
         <button id="inv-btn" title="Inventory (I)">🎒</button>
@@ -50,6 +51,19 @@
       <div class="inv-box">
         <div class="inv-head"><span>Blacksmith</span><span id="trader-cash">$0</span><button id="trader-close">✕</button></div>
         <div id="trader-body"></div>
+      </div>
+    </div>
+
+    <!-- Player marketplace (online, server-authoritative) -->
+    <div id="market" class="hidden">
+      <div class="inv-box">
+        <div class="inv-head"><span>Player Market</span><span id="market-coins">🪙 0</span><button id="market-close">✕</button></div>
+        <div id="market-tabs">
+          <button class="mk-tab sel" data-tab="browse">Browse</button>
+          <button class="mk-tab" data-tab="sell">Sell</button>
+          <button class="mk-tab" data-tab="mine">My Listings</button>
+        </div>
+        <div id="market-body"></div>
       </div>
     </div>
 

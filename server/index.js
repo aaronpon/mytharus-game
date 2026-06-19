@@ -8,6 +8,8 @@ import { createAuthServer } from "./auth.js";
 import { CROPS, inPvpZone, World } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
+import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
+import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
 
 const WORLD_SEED = 1337;
 const SPAWN = new World(80, 80, WORLD_SEED).spawn; // same gen as the client -> matching porch spawn
@@ -41,6 +43,7 @@ defineTypes(Player, {
   health: "number",  // server-authoritative health (for PvP)
   weaponTier: "uint8", // equipped gear (cosmetic sync so others see it)
   armorTier: "uint8",
+  look: "string",      // JSON of the sanitized character appearance (cosmetic sync)
 });
 
 class State extends Schema {
@@ -60,6 +63,8 @@ class MytharusRoom extends Room {
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
     this.invs = new Map(); // sessionId -> authoritative server inventory
+    this.acctKeys = new Map(); // sessionId -> authed account key (lowercased), authed only
+    this.market = createMarket(store.loadMarket()); // global player marketplace
     this.msgWin = new Map(); // per-client message-rate window (anti-flood)
     this._flood = (client) => {
       const now = Date.now();
@@ -115,6 +120,71 @@ class MytharusRoom extends Room {
       store.saveAccount(p.name, p.coins, inv);
     });
 
+    // ---- player marketplace (server-authoritative coins, listings & trades) ----
+    this.persistMarket = () => store.saveMarket(serializeMarket(this.market));
+    this.broadcastMarket = () => this.broadcast("market", { listings: viewListings(this.market) });
+    // find the live session id for an account key (to update an online seller's coins)
+    this.sessionForAcct = (key) => {
+      for (const [sid, k] of this.acctKeys) if (k === key) return sid;
+      return null;
+    };
+    // credit coins to a seller whether they're online (live schema) or offline (db),
+    // persisting immediately either way so a crash can't lose the sale proceeds
+    this.creditSeller = (key, amount) => {
+      const sid = this.sessionForAcct(key);
+      if (sid) {
+        const sp = this.state.players.get(sid);
+        if (sp) { sp.coins += amount; const sinv = this.invs.get(sid); if (sinv) store.saveAccount(key, sp.coins, sinv); return; }
+      }
+      const a = store.getAccount(key); store.saveAccount(key, (a.coins | 0) + amount, a.inv);
+    };
+
+    this.onMessage("market_list", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      const key = this.acctKeys.get(client.sessionId);
+      if (!p || !key || !m) return client.send("market_error", { error: "auth" });
+      const r = listItem(this.market, key, p.name, m.item, m.qty, m.price);
+      if (r.error) return client.send("market_error", { error: r.error, item: String(m.item || ""), qty: Number(m.qty) || 0 });
+      this.persistMarket();
+      this.broadcastMarket();
+      client.send("market_ok", { kind: "listed", item: r.listing.item, qty: r.listing.qty, price: r.listing.price });
+    });
+
+    // a client asks for the current listings (sent on opening the market — avoids any
+    // join-time race where the initial push arrives before handlers are registered)
+    this.onMessage("market_query", (client) => {
+      if (this._flood(client)) return;
+      client.send("market", { listings: viewListings(this.market) });
+    });
+
+    this.onMessage("market_cancel", (client, m) => {
+      if (this._flood(client)) return;
+      const key = this.acctKeys.get(client.sessionId);
+      if (!key || !m) return client.send("market_error", { error: "auth" });
+      const r = cancelListing(this.market, key, m.id);
+      if (r.error) return client.send("market_error", { error: r.error });
+      this.persistMarket();
+      this.broadcastMarket();
+      client.send("market_returned", { item: r.item, qty: r.qty }); // client re-adds to backpack
+    });
+
+    this.onMessage("market_buy", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      const key = this.acctKeys.get(client.sessionId);
+      if (!p || !key || !m) return client.send("market_error", { error: "auth" });
+      const r = buyListing(this.market, key, p.coins, m.id, m.qty);
+      if (r.error) return client.send("market_error", { error: r.error });
+      p.coins -= r.cost;                               // debit buyer (authoritative)
+      this.creditSeller(r.seller, r.cost);             // credit seller (online or offline)
+      const inv = this.invs.get(client.sessionId);
+      if (inv) store.saveAccount(p.name, p.coins, inv); // persist buyer balance now
+      this.persistMarket();
+      this.broadcastMarket();
+      client.send("market_bought", { item: r.item, qty: r.qty, cost: r.cost }); // client adds items
+    });
+
     const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : null;
     this.onMessage("move", (client, m) => {
       if (this._flood(client)) return;
@@ -130,6 +200,18 @@ class MytharusRoom extends Room {
       const wt = num(m.weaponTier, 0, 3), at = num(m.armorTier, 0, 3);
       if (wt !== null) p.weaponTier = wt;
       if (at !== null) p.armorTier = at;
+    });
+
+    // cosmetic appearance: server sanitizes to the allowed palette, then broadcasts
+    // it via shared state and persists it on the account so it survives reconnects.
+    this.onMessage("appearance", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const look = sanitizeLook(m && m.look);
+      p.look = JSON.stringify(look);
+      const inv = this.invs.get(client.sessionId);
+      if (inv) { inv.look = look; store.saveAccount(p.name, p.coins, inv); } // authed only
     });
 
     // name is set authoritatively from the signed token at join — ignore client-set names
@@ -159,6 +241,7 @@ class MytharusRoom extends Room {
     p.inside = false;
     p.equip = "hoe";
     p.health = 100;
+    p.look = JSON.stringify(DEFAULT_LOOK);
     // identity comes from a SIGNED token (issued by login/register), never the raw
     // name the client claims — so accounts/economy can't be impersonated.
     const authed = verify(options.token || ""); // lowercased account key, or null
@@ -168,7 +251,9 @@ class MytharusRoom extends Room {
       p.name = display.slice(0, 16);
       const acct = loadAccount(authed); // account is keyed by the TOKEN, not the display name
       p.coins = acct.coins;
+      if (acct.inv && acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
       this.invs.set(client.sessionId, acct.inv); // only authed players get a server inventory + persistence
+      this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       console.log(`+ ${p.name} joined (authed, ${this.state.players.size + 1} online, ${p.coins} coins)`);
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
@@ -176,6 +261,7 @@ class MytharusRoom extends Room {
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
     }
     this.state.players.set(client.sessionId, p);
+    client.send("market", { listings: viewListings(this.market) }); // current marketplace
   }
 
   onLeave(client) {
@@ -184,6 +270,7 @@ class MytharusRoom extends Room {
     const inv = this.invs.get(client.sessionId);
     if (p && inv) store.saveAccount(p.name, p.coins, inv);
     this.invs.delete(client.sessionId);
+    this.acctKeys.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     if (this.chatTimes) this.chatTimes.delete(client.sessionId);
     if (this.msgWin) this.msgWin.delete(client.sessionId);

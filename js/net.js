@@ -7,6 +7,8 @@ const CDN = "https://esm.sh/colyseus.js@0.15.26";
 
 let ClientCtor = null;
 
+function parseLook(s) { if (!s) return null; try { return JSON.parse(s); } catch { return null; } }
+
 export class Net {
   constructor() {
     this.room = null;
@@ -22,7 +24,7 @@ export class Net {
     const out = [];
     this.room.state.players.forEach((p, id) => {
       if (id === this.self) return;
-      out.push({ id, x: p.x, y: p.y, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health, weaponTier: p.weaponTier, armorTier: p.armorTier });
+      out.push({ id, x: p.x, y: p.y, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health, weaponTier: p.weaponTier, armorTier: p.armorTier, appearance: parseLook(p.look) });
     });
     return out;
   }
@@ -31,6 +33,12 @@ export class Net {
     if (!this.connected || !this.room || !this.room.state) return null;
     const me = this.room.state.players.get(this.self);
     return me ? me.health : null;
+  }
+  // the local player's server-authoritative marketplace coin balance (null if offline)
+  selfCoins() {
+    if (!this.connected || !this.room || !this.room.state) return null;
+    const me = this.room.state.players.get(this.self);
+    return me ? me.coins : null;
   }
 
   async connect(name, spawn, token) {
@@ -48,6 +56,10 @@ export class Net {
       this.room.onMessage("chat", (m) => { if (this.onChat) this.onChat(m.name, m.text); });
       this.room.onMessage("died", (m) => { if (this.onDied) this.onDied(m.by); });
       this.room.onMessage("pvphit", (m) => { if (this.onPvpHit) this.onPvpHit(m.by); });
+      this.room.onMessage("market", (m) => { if (this.onMarket) this.onMarket(m.listings || []); });
+      this.room.onMessage("market_bought", (m) => { if (this.onMarketBought) this.onMarketBought(m); });
+      this.room.onMessage("market_returned", (m) => { if (this.onMarketReturned) this.onMarketReturned(m); });
+      this.room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
       this.room.onLeave(() => { this.connected = false; if (this.onSystem) this.onSystem("Disconnected from server"); });
       if (this.onSystem) this.onSystem(`Connected — playing online as ${name}`);
       return true;
@@ -64,6 +76,21 @@ export class Net {
   }
   sendChat(text) {
     if (this.connected && this.room) this.room.send("chat", { text });
+  }
+  sendAppearance(look) {
+    if (this.connected && this.room) this.room.send("appearance", { look });
+  }
+  sendMarketList(item, qty, price) {
+    if (this.connected && this.room) this.room.send("market_list", { item, qty, price });
+  }
+  sendMarketBuy(id, qty) {
+    if (this.connected && this.room) this.room.send("market_buy", { id, qty });
+  }
+  sendMarketCancel(id) {
+    if (this.connected && this.room) this.room.send("market_cancel", { id });
+  }
+  sendMarketQuery() {
+    if (this.connected && this.room) this.room.send("market_query");
   }
   sendMobhit(dmg) {
     if (this.connected && this.room) this.room.send("mobhit", { dmg });

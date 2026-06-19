@@ -22,6 +22,10 @@ function init() {
     mutations TEXT    NOT NULL DEFAULT '{}',
     day       INTEGER NOT NULL DEFAULT 1
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS market (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),
+    data TEXT    NOT NULL DEFAULT '{}'
+  );`);
   return db;
 }
 
@@ -57,8 +61,21 @@ export function saveWorld(seed, mutations, day) {
   ).run(seed | 0, JSON.stringify(mutations || {}), day | 0 || 1);
 }
 
+// the single global marketplace row (listings + nextId)
+export function loadMarket() {
+  const row = init().prepare("SELECT data FROM market WHERE id = 1").get();
+  if (!row) return {};
+  try { return JSON.parse(row.data || "{}"); } catch { return {}; }
+}
+export function saveMarket(data) {
+  init().prepare(
+    "INSERT INTO market(id, data) VALUES(1, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET data = excluded.data"
+  ).run(JSON.stringify(data || {}));
+}
+
 // test/maintenance helper
 export function _reset() {
   init();
-  db.exec("DELETE FROM accounts; DELETE FROM world;");
+  db.exec("DELETE FROM accounts; DELETE FROM world; DELETE FROM market;");
 }

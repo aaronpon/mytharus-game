@@ -1,17 +1,8 @@
 import { World, CROPS, FISH, T, makeInterior, inPvpZone, PVP_ZONES } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
-import { Renderer, DEFAULT_LOOK } from "./render.js";
+import { Renderer } from "./render.js";
 import { Net } from "./net.js";
-
-// character customization palettes (the start-screen customizer offers these)
-const LOOKS = {
-  skin:      ["#f4d0b0", "#e0b48a", "#c89568", "#a36f44", "#7a5230", "#5a3a22"],
-  hair:      ["#2a1c10", "#5a3a1c", "#8a5a2a", "#caa14a", "#e8c33a", "#d23b32", "#b0b0b0", "#3a4a6a", "#8a3a8a", "#3a8a6a"],
-  hairStyle: ["short", "long", "ponytail", "spiky", "mohawk", "bald"],
-  shirt:     ["#3d6cc0", "#c0392b", "#27ae60", "#8e44ad", "#e67e22", "#16a085", "#2c3e50", "#d4ac0d", "#e84393"],
-  pants:     ["#2e3550", "#4a3a2a", "#2c2c2c", "#3a5a3a", "#5a2a3a", "#6a5a3a", "#34495e"],
-};
-const LOOK_LABELS = { skin: "Skin", hair: "Hair Color", hairStyle: "Hair Style", shirt: "Shirt", pants: "Pants" };
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js";
 
 // ---------------- setup ----------------
 const canvas = document.getElementById("game");
@@ -205,9 +196,10 @@ function updateMobs(dt) {
     m.moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
     if (m.moving) {
       m.animT += dt;
-      // facing is grid-space (same convention as the player: 0=+y, 1=-x, 2=+x, 3=-y)
-      if (Math.abs(mvx) >= Math.abs(mvy)) m.facing = mvx > 0 ? 2 : 1;
-      else m.facing = mvy > 0 ? 0 : 3;
+      // facing here indexes voxel.js's rotate() (NOT the player's grid facing): the
+      // head points where the mob walks. face 0=+y(SW) 1=+x(SE) 2=-y(NE) 3=-x(NW).
+      if (Math.abs(mvx) >= Math.abs(mvy)) m.facing = mvx > 0 ? 1 : 3;
+      else m.facing = mvy > 0 ? 0 : 2;
     }
   }
 }
@@ -488,6 +480,7 @@ addEventListener("keydown", (e) => {
   if (k === "i") toggleInventory();
   if (k === "k") { if (skillsEl.classList.contains("hidden")) openSkills(); else closeSkills(); }
   if (k === "j") { if (questsEl.classList.contains("hidden")) openQuests(); else closeQuests(); }
+  if (k === "m") { if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
@@ -944,6 +937,7 @@ function update(dt) {
     if (net.connected) { elOnline.textContent = `● ${net.others().length + 1} online`; elOnline.className = "on"; }
     else { elOnline.textContent = "offline"; elOnline.className = "off"; }
   }
+  if (marketEl && !marketEl.classList.contains("hidden")) refreshMarketCoins();
 
   // mobs + combat feedback
   updateMobs(dt);
@@ -1223,7 +1217,9 @@ function beginGame(name, token) {
   net.onSystem = (t) => addChat(null, t);
   net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
   net.onDied = (by) => { placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
-  net.connect(username, { x: player.gx, y: player.gy }, token);
+  net.connect(username, { x: player.gx, y: player.gy }, token).then((ok) => {
+    if (ok) net.sendAppearance(player.appearance); // sync our custom look to everyone
+  });
 }
 
 startBtn.addEventListener("click", async () => {
@@ -1281,7 +1277,11 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 // inventory panel
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
-const CROP_ICO = { turnip: "🥬", potato: "🥔", carrot: "🥕", tomato: "🍅", strawberry: "🍓", corn: "🌽", wheat: "🌾", pumpkin: "🎃" };
+const CROP_ICO = {
+  turnip: "🥬", potato: "🥔", carrot: "🥕", tomato: "🍅", strawberry: "🍓", corn: "🌽", wheat: "🌾", pumpkin: "🎃",
+  parsnip: "🥕", cauliflower: "🥦", kale: "🥬", beet: "🟣", melon: "🍈", blueberry: "🫐", eggplant: "🍆",
+  grape: "🍇", sunflower: "🌻", hotpepper: "🌶️",
+};
 const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
@@ -1352,6 +1352,137 @@ function toggleInventory(force) {
 }
 document.getElementById("inv-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(); });
 document.getElementById("logout-btn").addEventListener("click", () => { saveGame(); clearAuth(); location.reload(); });
+
+// ---------------- player marketplace (online, server-authoritative) ----------------
+// Item ids: produce = "p_<crop>", fish = "f_<fish>", else a material id. These map
+// the local backpack to the server's tradeable-item vocabulary.
+const TRADE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+const MAT_META = {
+  wood: { ico: "🪵", name: "Wood" }, stone: { ico: "🪨", name: "Stone" }, flint: { ico: "🪨", name: "Flint" },
+  berry: { ico: "🫐", name: "Berry" }, meat: { ico: "🥩", name: "Raw Meat" },
+  cookedFish: { ico: "🍢", name: "Cooked Fish" }, cookedMeat: { ico: "🍖", name: "Cooked Meat" },
+};
+function itemMeta(id) {
+  id = String(id);
+  if (id.startsWith("p_")) { const c = id.slice(2); return { ico: CROP_ICO[c] || "🌱", name: (CROPS[c] || {}).name || c }; }
+  if (id.startsWith("f_")) { const f = id.slice(2); return { ico: "🐟", name: (FISH[f] || {}).name || f }; }
+  return MAT_META[id] || { ico: "📦", name: id };
+}
+function itemCount(id) {
+  id = String(id);
+  if (id.startsWith("p_")) return inv.produce[id.slice(2)] || 0;
+  if (id.startsWith("f_")) return inv.fish[id.slice(2)] || 0;
+  return inv[id] || 0;
+}
+function addItem(id, qty) {
+  id = String(id); qty = Math.max(0, Math.floor(qty || 0));
+  if (id.startsWith("p_")) inv.produce[id.slice(2)] = (inv.produce[id.slice(2)] || 0) + qty;
+  else if (id.startsWith("f_")) inv.fish[id.slice(2)] = (inv.fish[id.slice(2)] || 0) + qty;
+  else inv[id] = (inv[id] || 0) + qty;
+}
+function removeItem(id, qty) { // returns true if the player had enough
+  if (itemCount(id) < qty) return false;
+  addItem(id, -qty); return true;
+}
+function myTradeables() {
+  const out = [];
+  for (const c of SEED_ORDER) if (inv.produce[c] > 0) out.push("p_" + c);
+  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) out.push("f_" + f);
+  for (const mt of TRADE_MATS) if (inv[mt] > 0) out.push(mt);
+  return out;
+}
+
+const marketEl = document.getElementById("market");
+const marketBody = document.getElementById("market-body");
+const marketCoinsEl = document.getElementById("market-coins");
+let marketListings = [];
+let marketTab = "browse";
+const myKey = () => (username || "").toLowerCase();
+function refreshMarketCoins() {
+  const c = net.selfCoins();
+  marketCoinsEl.textContent = "🪙 " + (typeof c === "number" ? c : 0);
+}
+function renderMarket() {
+  refreshMarketCoins();
+  if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">The player market is online only — you're offline.</div>`; return; }
+  if (marketTab === "browse") {
+    const rows = marketListings.filter((l) => l.seller !== myKey()).map((l) => {
+      const mt = itemMeta(l.item);
+      return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> ×${l.qty}<span class="mk-sub">by ${escapeHtml(l.name || l.seller)} · 🪙${l.price} ea</span></div><button class="mk-act" data-act="buy" data-id="${l.id}">Buy 1</button></div>`;
+    }).join("");
+    marketBody.innerHTML = rows || `<div class="inv-empty">No listings yet — be the first to sell!</div>`;
+  } else if (marketTab === "sell") {
+    const items = myTradeables();
+    const rows = items.map((id) => {
+      const mt = itemMeta(id), have = itemCount(id);
+      return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> <span class="mk-sub">you have ${have}</span></div>` +
+        `<input class="mk-qty" type="number" min="1" max="${have}" value="1" data-id="${id}"><input class="mk-price" type="number" min="1" value="50" data-id="${id}" title="price each">` +
+        `<button class="mk-act" data-act="list" data-id="${id}">List</button></div>`;
+    }).join("");
+    marketBody.innerHTML = `<div class="mk-note">Listing escrows the items from your backpack and pays you 🪙 coins when another player buys them.</div>` +
+      (rows || `<div class="inv-empty">Nothing tradeable in your backpack — grow crops, fish, or gather materials.</div>`);
+  } else {
+    const mine = marketListings.filter((l) => l.seller === myKey());
+    const rows = mine.map((l) => {
+      const mt = itemMeta(l.item);
+      return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> ×${l.qty}<span class="mk-sub">🪙${l.price} ea</span></div><button class="mk-act danger" data-act="cancel" data-id="${l.id}">Cancel</button></div>`;
+    }).join("");
+    marketBody.innerHTML = rows || `<div class="inv-empty">You have no active listings.</div>`;
+  }
+}
+function openMarket() {
+  if (!net.connected) { toast("🏪 The player market is online only."); return; }
+  net.sendMarketQuery(); // pull the latest listings
+  marketTab = "browse";
+  document.querySelectorAll(".mk-tab").forEach((t) => t.classList.toggle("sel", t.dataset.tab === "browse"));
+  renderMarket(); marketEl.classList.remove("hidden");
+}
+function closeMarket() { marketEl.classList.add("hidden"); }
+document.getElementById("market-btn").addEventListener("click", (e) => { e.stopPropagation(); if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); });
+document.getElementById("market-close").addEventListener("click", closeMarket);
+marketEl.addEventListener("click", (e) => { if (e.target === marketEl) closeMarket(); });
+document.querySelectorAll(".mk-tab").forEach((t) => t.addEventListener("click", () => {
+  marketTab = t.dataset.tab;
+  document.querySelectorAll(".mk-tab").forEach((x) => x.classList.toggle("sel", x === t));
+  renderMarket();
+}));
+marketBody.addEventListener("click", (e) => {
+  const btn = e.target.closest(".mk-act");
+  if (!btn) return;
+  const act = btn.dataset.act, id = btn.dataset.id;
+  if (act === "buy") {
+    net.sendMarketBuy(Number(id), 1);
+  } else if (act === "cancel") {
+    net.sendMarketCancel(Number(id));
+  } else if (act === "list") {
+    const qtyEl = marketBody.querySelector(`.mk-qty[data-id="${id}"]`);
+    const priceEl = marketBody.querySelector(`.mk-price[data-id="${id}"]`);
+    const qty = Math.floor(Number(qtyEl && qtyEl.value) || 0);
+    const price = Math.floor(Number(priceEl && priceEl.value) || 0);
+    if (qty < 1) { toast("Enter a quantity"); return; }
+    if (price < 1) { toast("Enter a price"); return; }
+    if (!removeItem(id, qty)) { toast("You don't have that many"); return; }
+    net.sendMarketList(id, qty, price); // server validates; on error we re-add (onMarketError)
+    updateHud(); renderMarket();
+  }
+});
+// market network events
+net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
+net.onMarketBought = (m) => {
+  if (m && m.item) { addItem(m.item, m.qty); const mt = itemMeta(m.item); flash(`Bought ${m.qty}× ${mt.name} for 🪙${m.cost}`); updateHud(); }
+  if (!marketEl.classList.contains("hidden")) renderMarket();
+};
+net.onMarketReturned = (m) => { // a cancelled listing returns its escrowed goods
+  if (m && m.item) { addItem(m.item, m.qty); const mt = itemMeta(m.item); flash(`Listing cancelled — ${m.qty}× ${mt.name} returned`); updateHud(); }
+  if (!marketEl.classList.contains("hidden")) renderMarket();
+};
+net.onMarketError = (m) => {
+  const err = (m && m.error) || "error";
+  if (m && (err === "too_many" || err === "untradeable" || err === "qty" || err === "price") && m.item && m.qty) addItem(m.item, m.qty); // re-credit a failed listing
+  const msg = { coins: "Not enough 🪙 coins", self: "That's your own listing", not_found: "Listing no longer available", too_many: "You have too many listings (max 12)", auth: "Log in to trade" }[err] || "Market action failed";
+  toast("🏪 " + msg); updateHud();
+  if (!marketEl.classList.contains("hidden")) renderMarket();
+};
 
 // ---------------- skills panel ----------------
 const skillsEl = document.getElementById("skills");

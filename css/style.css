@@ -139,13 +139,32 @@ canvas#game {
 #logout-btn:hover { border-color: #6a3f35; color: #e0a090; }
 
 /* ---------- Inventory / Shop / Trader / Skills / Quests panels ---------- */
-#inventory, #shop, #trader, #skills, #quests {
+#inventory, #shop, #trader, #skills, #quests, #market {
   position: absolute; inset: 0;
   background: rgba(6, 8, 6, 0.55);
   display: flex; align-items: center; justify-content: center;
   z-index: 8;
 }
-#inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden, #quests.hidden { display: none; }
+#inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden, #quests.hidden, #market.hidden { display: none; }
+
+/* player marketplace */
+#market-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
+#market-btn:hover { border-color: #5a6150; }
+#market-coins { color: #ffd84a; font-size: 14px; }
+#market-tabs { display: flex; gap: 6px; margin: 8px 0 10px; }
+.mk-tab { flex: 1; background: #20251c; border: 1px solid var(--ui-edge); color: var(--ui-dim); border-radius: 5px; padding: 7px 0; font-family: inherit; font-size: 12px; cursor: pointer; }
+.mk-tab.sel { border-color: var(--accent); color: var(--ui-text); background: #2a3122; }
+#market-body { display: flex; flex-direction: column; gap: 7px; max-height: 58vh; overflow-y: auto; padding: 2px; }
+.mk-note { font-size: 11px; color: var(--ui-dim); line-height: 1.4; margin-bottom: 4px; }
+.mk-row { display: flex; align-items: center; gap: 9px; background: #20251c; border: 1px solid var(--ui-edge); border-radius: 5px; padding: 7px 9px; }
+.mk-row .ii-ico { font-size: 20px; filter: saturate(.7); }
+.mk-info { flex: 1; font-size: 13px; color: var(--ui-text); min-width: 0; }
+.mk-sub { display: block; font-size: 10px; color: var(--ui-dim); margin-top: 2px; }
+.mk-qty, .mk-price { width: 56px; background: #14160f; border: 1px solid var(--ui-edge); color: var(--ui-text); border-radius: 4px; padding: 5px; font-family: inherit; font-size: 12px; }
+.mk-act { background: #2a3122; border: 1px solid var(--accent); color: var(--ui-text); border-radius: 5px; padding: 6px 12px; font-family: inherit; font-size: 12px; cursor: pointer; }
+.mk-act:hover { background: #38402c; }
+.mk-act.danger { border-color: #a23b34; }
+.mk-act.danger:hover { background: #4a2420; }
 #quests-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
 #quests-btn:hover { border-color: #5a6150; }
 #quests-body { display: flex; flex-direction: column; gap: 7px; padding: 2px; max-height: 60vh; overflow-y: auto; }
