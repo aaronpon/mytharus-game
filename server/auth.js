@@ -24,6 +24,21 @@ function cors(res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
 }
+
+// per-IP rate limit so the login can't be used to brute-force AuthMe passwords
+const RL_WINDOW = 60_000, RL_MAX = 8;
+const attempts = new Map(); // ip -> { count, ts }
+function rateLimited(ip) {
+  const now = Date.now();
+  if (attempts.size > 5000) for (const [k, v] of attempts) if (now - v.ts > RL_WINDOW) attempts.delete(k);
+  const rec = attempts.get(ip);
+  if (!rec || now - rec.ts > RL_WINDOW) { attempts.set(ip, { count: 1, ts: now }); return false; }
+  rec.count++;
+  return rec.count > RL_MAX;
+}
+function clientIp(req) {
+  return (req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "?";
+}
 function send(res, code, obj) {
   cors(res);
   res.writeHead(code, { "Content-Type": "application/json" });
@@ -36,6 +51,7 @@ export function createAuthServer() {
     if (req.method === "OPTIONS") { cors(res); res.writeHead(204); res.end(); return; }
     if (path === "/health") return send(res, 200, { ok: true });
     if (req.method === "POST" && path === "/login") {
+      if (rateLimited(clientIp(req))) return send(res, 429, { ok: false, error: "Too many attempts — wait a minute" });
       let body = "";
       req.on("data", (c) => { body += c; if (body.length > 4000) req.destroy(); });
       req.on("end", () => {
@@ -47,6 +63,7 @@ export function createAuthServer() {
           if (!row || !verifyAuthme(String(password), row.password)) {
             return send(res, 401, { ok: false, error: "Wrong username or password" });
           }
+          attempts.delete(clientIp(req)); // successful login clears the counter
           return send(res, 200, { ok: true, name: row.realname || username });
         } catch {
           return send(res, 400, { ok: false, error: "Bad request" });

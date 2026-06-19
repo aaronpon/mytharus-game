@@ -618,46 +618,47 @@ export class Renderer {
     const horiz = fwd[0] !== 0;
     const at = (ox, oy, lift) => ({ x: cx + (ox - oy) * HW, y: cy + (ox + oy) * HH - lift * z });
     const cube = (ox, oy, lift, w, d, h, c) => { const p = at(ox, oy, lift); this.boxR(p.x, p.y, z, w, d, h, c, true); };
-    const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.16, 0.16, 9, dark);
-    const bw = horiz ? 0.42 : 0.4, bd = horiz ? 0.4 : 0.42;
+    const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.16, 0.16, 8, dark);
+    const bw = horiz ? 0.46 : 0.44, bd = horiz ? 0.44 : 0.46;
 
     this._shadow(cx, cy, z, 12);
     this._shadow(cx, cy, z, 8); // tighter contact AO under the body
 
     // tail
-    cube(fwd[0] * -0.52, fwd[1] * -0.52, 11, 0.13, 0.13, 8, dark);
+    cube(fwd[0] * -0.54, fwd[1] * -0.54, 12, 0.14, 0.14, 9, dark);
     // back legs (alternating step) — taller stance
     leg(-0.32, -0.17, Math.max(0, -gait) * 2);
     leg(-0.32, 0.17, Math.max(0, gait) * 2);
-    // hindquarters + dark saddle on top
-    cube(fwd[0] * -0.17, fwd[1] * -0.17, 9, bw, bd, 8, fur);
-    cube(fwd[0] * -0.17, fwd[1] * -0.17, 16.2, bw - 0.04, bd - 0.04, 1.4, back);
-    // chest (front, a touch lower)
-    cube(fwd[0] * 0.16, fwd[1] * 0.16, 9, bw, bd, 7, fur);
-    cube(fwd[0] * 0.16, fwd[1] * 0.16, 15.2, bw - 0.06, bd - 0.06, 1.2, back);
+    // hindquarters (chunky/square) + dark saddle on top
+    cube(fwd[0] * -0.18, fwd[1] * -0.18, 8, bw, bd, 11, fur);
+    cube(fwd[0] * -0.18, fwd[1] * -0.18, 18.2, bw - 0.04, bd - 0.04, 1.6, back);
+    // chest (front)
+    cube(fwd[0] * 0.18, fwd[1] * 0.18, 8, bw, bd, 10, fur);
+    cube(fwd[0] * 0.18, fwd[1] * 0.18, 17.2, bw - 0.06, bd - 0.06, 1.4, back);
     // fur-clump bumps to break up the flat back
-    cube(fwd[0] * -0.05 + side[0] * 0.08, fwd[1] * -0.05 + side[1] * 0.08, 16.5, 0.12, 0.12, 2, back);
-    cube(fwd[0] * -0.28 - side[0] * 0.06, fwd[1] * -0.28 - side[1] * 0.06, 16.5, 0.11, 0.11, 2, fur);
+    cube(fwd[0] * -0.06 + side[0] * 0.09, fwd[1] * -0.06 + side[1] * 0.09, 18.5, 0.12, 0.12, 2, back);
+    cube(fwd[0] * -0.3 - side[0] * 0.07, fwd[1] * -0.3 - side[1] * 0.07, 18.5, 0.11, 0.11, 2, fur);
     // front legs
     leg(0.3, -0.17, Math.max(0, gait) * 2);
     leg(0.3, 0.17, Math.max(0, -gait) * 2);
-    // neck + head (held high)
-    cube(fwd[0] * 0.34, fwd[1] * 0.34, 13, 0.3, 0.34, 6, fur);
-    cube(fwd[0] * 0.47, fwd[1] * 0.47, 15, 0.42, 0.42, 6, head);
+    // neck
+    cube(fwd[0] * 0.36, fwd[1] * 0.36, 11, 0.34, 0.34, 8, fur);
+    // head — chunky cube
+    cube(fwd[0] * 0.5, fwd[1] * 0.5, 12, 0.48, 0.48, 12, head);
     // snout + nose
-    cube(fwd[0] * 0.72, fwd[1] * 0.72, 15, 0.22, 0.22, 4, muz);
+    cube(fwd[0] * 0.78, fwd[1] * 0.78, 13, 0.26, 0.26, 5, muz);
     // ears
-    for (const s of [-0.13, 0.13]) cube(fwd[0] * 0.39 + side[0] * s, fwd[1] * 0.39 + side[1] * s, 20.5, 0.1, 0.1, 4, dark);
+    for (const s of [-0.14, 0.14]) cube(fwd[0] * 0.42 + side[0] * s, fwd[1] * 0.42 + side[1] * s, 23.5, 0.11, 0.11, 4, dark);
     // eyes (when the head faces the camera)
     if (m.facing === 0 || m.facing === 2) {
       ctx.fillStyle = "#f0d24a";
-      for (const s of [-0.12, 0.12]) { const e = at(fwd[0] * 0.55 + side[0] * s, fwd[1] * 0.55 + side[1] * s, 18); ctx.fillRect(e.x - 1 * z, e.y - 1 * z, 2 * z, 2 * z); }
+      for (const s of [-0.13, 0.13]) { const e = at(fwd[0] * 0.58 + side[0] * s, fwd[1] * 0.58 + side[1] * s, 19); ctx.fillRect(e.x - 1.1 * z, e.y - 1.1 * z, 2.2 * z, 2.2 * z); }
     }
 
     if (m.hp < m.maxHp) {
       const w = 18 * z;
-      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, cy - 33 * z, w, 3 * z);
-      ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, cy - 33 * z, w * (m.hp / m.maxHp), 3 * z);
+      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, cy - 37 * z, w, 3 * z);
+      ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, cy - 37 * z, w * (m.hp / m.maxHp), 3 * z);
     }
   }
 

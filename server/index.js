@@ -33,12 +33,14 @@ class MytharusRoom extends Room {
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
 
+    const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : null;
     this.onMessage("move", (client, m) => {
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
-      if (typeof m.x === "number") p.x = m.x;
-      if (typeof m.y === "number") p.y = m.y;
-      if (typeof m.facing === "number") p.facing = m.facing & 3;
+      const x = num(m.x, -64, 320), y = num(m.y, -64, 320);
+      if (x !== null) p.x = x;
+      if (y !== null) p.y = y;
+      if (typeof m.facing === "number" && Number.isFinite(m.facing)) p.facing = m.facing & 3;
       if (typeof m.moving === "boolean") p.moving = m.moving;
       if (typeof m.inside === "boolean") p.inside = m.inside;
       if (typeof m.equip === "string") p.equip = m.equip.slice(0, 12);
@@ -49,8 +51,13 @@ class MytharusRoom extends Room {
       if (p && m && typeof m.name === "string") p.name = m.name.slice(0, 16) || "farmer";
     });
 
-    // simple broadcast chat
+    // broadcast chat, throttled per client to curb spam
+    this.chatTimes = new Map();
     this.onMessage("chat", (client, m) => {
+      const now = Date.now();
+      const times = (this.chatTimes.get(client.sessionId) || []).filter((t) => now - t < 3000);
+      if (times.length >= 4) return; // max 4 messages / 3s
+      times.push(now); this.chatTimes.set(client.sessionId, times);
       const p = this.state.players.get(client.sessionId);
       const name = p ? p.name : "farmer";
       const text = (m && typeof m.text === "string") ? m.text.trim().slice(0, 140) : "";
@@ -73,6 +80,7 @@ class MytharusRoom extends Room {
 
   onLeave(client) {
     this.state.players.delete(client.sessionId);
+    if (this.chatTimes) this.chatTimes.delete(client.sessionId);
     console.log(`- ${client.sessionId} left (${this.state.players.size} online)`);
   }
 }
