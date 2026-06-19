@@ -1,0 +1,355 @@
+import { World, CROPS, T } from "./world.js";
+import { Camera } from "./iso.js";
+import { Renderer } from "./render.js";
+
+// ---------------- setup ----------------
+const canvas = document.getElementById("game");
+const cam = new Camera();
+cam.zoom = 2;
+const world = new World(80, 80, 1337);
+const renderer = new Renderer(canvas);
+
+const player = {
+  gx: world.farmCenter.x,
+  gy: world.farmCenter.y,
+  facing: 0,
+  moving: false,
+  animT: 0,
+  speed: 3.6, // tiles / sec
+};
+
+// inventory & economy
+const inv = {
+  money: 500,
+  seeds: { turnip: 15, potato: 0, carrot: 0, pumpkin: 0 },
+  produce: { turnip: 0, potato: 0, carrot: 0, pumpkin: 0 },
+  wood: 0, stone: 0, berry: 0,
+  selectedSeed: "turnip",
+};
+const SEED_ORDER = ["turnip", "potato", "carrot", "pumpkin"];
+const SELL = { wood: 8, stone: 5, berry: 15 };
+
+// tools
+const TOOLS = [
+  { id: "hoe",  ico: "⛏", lbl: "Hoe",   key: "1" },
+  { id: "can",  ico: "🜄", lbl: "Water", key: "2" },
+  { id: "seed", ico: "🌱", lbl: "Seeds", key: "3" },
+  { id: "axe",  ico: "🪓", lbl: "Axe",   key: "4" },
+  { id: "pick", ico: "⚒", lbl: "Pick",  key: "5" },
+  { id: "hand", ico: "✋", lbl: "Hand",  key: "6" },
+];
+let selectedTool = 0;
+
+// time
+const env = {
+  timeMin: 6 * 60,      // start 06:00
+  day: 1,
+  season: "Spring",
+  timeScale: 2.2,        // game-minutes per real second  (~11 min real / day)
+  target: null,
+  targetValid: false,
+  ambient: { r: 0, g: 0, b: 0, a: 0 },
+};
+
+// ---------------- input ----------------
+const keys = new Set();
+let mouse = { x: 0, y: 0 };
+let started = false;
+
+addEventListener("keydown", (e) => {
+  if (!started) return;
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if (k >= "1" && k <= "6") {
+    const idx = +k - 1;
+    if (idx === selectedTool && TOOLS[idx].id === "seed") cycleSeed();
+    selectedTool = idx;
+    updateHotbar();
+  }
+  if (k === "e") interact();
+  if (k === "b") buySeed();
+  if (k === " " || k === "z") trySleep();
+});
+addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+
+canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+canvas.addEventListener("mousedown", (e) => { if (started && e.button === 0) useTool(); });
+canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed(); });
+canvas.addEventListener("wheel", (e) => {
+  if (!started) return;
+  e.preventDefault();
+  selectedTool = (selectedTool + (e.deltaY > 0 ? 1 : -1) + TOOLS.length) % TOOLS.length;
+  updateHotbar();
+}, { passive: false });
+
+function cycleSeed() {
+  const i = SEED_ORDER.indexOf(inv.selectedSeed);
+  inv.selectedSeed = SEED_ORDER[(i + 1) % SEED_ORDER.length];
+  selectedTool = 2;
+  updateHotbar();
+  flash(`Seeds: ${CROPS[inv.selectedSeed].name}`);
+}
+
+// ---------------- actions ----------------
+function targetTile() {
+  const w = cam.screenToWorld(mouse.x, mouse.y);
+  const a = w.x / 32, b = w.y / 16;
+  return { x: Math.round((a + b) / 2), y: Math.round((b - a) / 2) };
+}
+
+function inRange(tx, ty) {
+  const dx = tx - player.gx, dy = ty - player.gy;
+  return Math.hypot(dx, dy) <= 1.9;
+}
+
+function useTool() {
+  const t = env.target;
+  if (!t || !inRange(t.x, t.y) || !world.inBounds(t.x, t.y)) return;
+  const tool = TOOLS[selectedTool].id;
+  const i = world.idx(t.x, t.y);
+  const prop = world.props[i];
+
+  if (tool === "hoe") {
+    if (world.till(t.x, t.y)) flash("Tilled soil");
+  } else if (tool === "can") {
+    if (world.water(t.x, t.y)) flash("Watered");
+  } else if (tool === "seed") {
+    const s = inv.selectedSeed;
+    if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
+    if (world.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); }
+  } else if (tool === "axe") {
+    if (prop && prop.type === "tree") {
+      const r = world.hitProp(t.x, t.y);
+      if (r === "wood") { inv.wood++; flash("+1 wood"); }
+    }
+  } else if (tool === "pick") {
+    if (prop && prop.type === "rock") {
+      const r = world.hitProp(t.x, t.y);
+      if (r === "stone") { inv.stone++; flash("+1 stone"); }
+    }
+  } else if (tool === "hand") {
+    const crop = world.harvest(t.x, t.y);
+    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); }
+    else if (prop && prop.type === "bush" && prop.berries) {
+      if (world.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); }
+    }
+  }
+}
+
+function nearBin() {
+  return Math.hypot(world.bin.x - player.gx, world.bin.y - player.gy) <= 1.8;
+}
+function nearBed() {
+  return Math.hypot(world.bed.x - player.gx, world.bed.y - player.gy) <= 1.8;
+}
+
+function interact() {
+  if (nearBin()) { sellAll(); return; }
+  if (nearBed()) { trySleep(); return; }
+  // generic: harvest in front
+  const t = env.target;
+  if (t && inRange(t.x, t.y)) {
+    const crop = world.harvest(t.x, t.y);
+    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); }
+  }
+}
+
+function sellAll() {
+  let total = 0;
+  for (const c of SEED_ORDER) {
+    total += inv.produce[c] * CROPS[c].sell;
+    inv.produce[c] = 0;
+  }
+  total += inv.wood * SELL.wood + inv.stone * SELL.stone + inv.berry * SELL.berry;
+  inv.wood = inv.stone = inv.berry = 0;
+  if (total > 0) { inv.money += total; flash(`Sold produce for $${total}`); }
+  else flash("Nothing to sell");
+  updateHud();
+}
+
+function buySeed() {
+  if (!nearBin()) return;
+  const s = inv.selectedSeed;
+  const cost = CROPS[s].seed;
+  if (inv.money >= cost) {
+    inv.money -= cost; inv.seeds[s]++;
+    flash(`Bought ${CROPS[s].name} seed ($${cost})`);
+    updateHud(); updateHotbar();
+  } else flash("Not enough cash");
+}
+
+function trySleep() {
+  if (!nearBed()) { flash("Find your bed to sleep"); return; }
+  // advance to 06:00 next day
+  env.day++;
+  env.timeMin = 6 * 60;
+  world.newDay();
+  flash(`You slept. Day ${env.day}.`);
+  updateHud();
+}
+
+// ---------------- update ----------------
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (started) { update(dt); }
+  renderer.draw(world, cam, player, env);
+  requestAnimationFrame(loop);
+}
+
+function update(dt) {
+  // movement (screen-aligned WASD -> grid axes)
+  let dgx = 0, dgy = 0;
+  if (keys.has("w")) { dgx -= 1; dgy -= 1; }
+  if (keys.has("s")) { dgx += 1; dgy += 1; }
+  if (keys.has("a")) { dgx -= 1; dgy += 1; }
+  if (keys.has("d")) { dgx += 1; dgy -= 1; }
+
+  player.moving = dgx !== 0 || dgy !== 0;
+  if (player.moving) {
+    const len = Math.hypot(dgx, dgy) || 1;
+    const step = (player.speed * dt) / len;
+    const nx = player.gx + dgx * step;
+    const ny = player.gy + dgy * step;
+    // axis-separated collision
+    if (!world.isSolid(Math.round(nx), Math.round(player.gy))) player.gx = nx;
+    if (!world.isSolid(Math.round(player.gx), Math.round(ny))) player.gy = ny;
+
+    // facing from screen-space direction
+    const sx = dgx - dgy, sy = dgx + dgy;
+    if (Math.abs(sy) >= Math.abs(sx)) player.facing = sy > 0 ? 0 : 3;
+    else player.facing = sx > 0 ? 2 : 1;
+
+    player.animT += dt;
+  }
+
+  cam.follow(player.gx, player.gy);
+
+  // time — timeScale is game-minutes per real second
+  env.timeMin += env.timeScale * dt;
+  if (env.timeMin >= 1440) {
+    env.timeMin -= 1440;
+    env.day++;
+    world.newDay();
+  }
+  computeAmbient();
+
+  // targeting
+  const tt = targetTile();
+  env.target = tt;
+  const tool = TOOLS[selectedTool].id;
+  env.targetValid = inRange(tt.x, tt.y) && world.inBounds(tt.x, tt.y) && validForTool(tool, tt);
+
+  updateHud();
+  updateContextHint();
+}
+
+function validForTool(tool, t) {
+  if (!world.inBounds(t.x, t.y)) return false;
+  const i = world.idx(t.x, t.y);
+  const g = world.ground[i], prop = world.props[i];
+  if (tool === "hoe") return (g === T.GRASS || g === T.DIRT) && !prop;
+  if (tool === "seed") return g === T.TILLED && !world.crops.has(i);
+  if (tool === "can") return world.crops.has(i);
+  if (tool === "axe") return prop && prop.type === "tree";
+  if (tool === "pick") return prop && prop.type === "rock";
+  if (tool === "hand") {
+    const c = world.crops.get(i);
+    return (c && c.stage >= CROPS[c.crop].stages - 1) || (prop && prop.type === "bush" && prop.berries);
+  }
+  return false;
+}
+
+function computeAmbient() {
+  // returns tint overlay by time of day. Muted, PZ-ish.
+  const h = env.timeMin / 60;
+  let r, g, b, a;
+  if (h < 4.5 || h >= 21.5) { r = 16; g = 22; b = 48; a = 0.62; }          // deep night
+  else if (h < 6.5) { const t = (h - 4.5) / 2; r = 30 + t * 40; g = 26; b = 50 - t * 30; a = 0.62 - t * 0.42; } // dawn warm
+  else if (h < 17.5) { r = 0; g = 0; b = 0; a = 0; }                        // day, clear
+  else if (h < 20) { const t = (h - 17.5) / 2.5; r = 80; g = 40; b = 20; a = t * 0.34; } // dusk orange
+  else { const t = (h - 20) / 1.5; r = 60 - t * 44; g = 30 - t * 8; b = 30 + t * 18; a = 0.34 + t * 0.28; } // to night
+  env.ambient = { r: r | 0, g: g | 0, b: b | 0, a };
+}
+
+// ---------------- HUD ----------------
+const elDay = document.getElementById("day");
+const elTime = document.getElementById("time");
+const elSeason = document.getElementById("season");
+const elCash = document.getElementById("cash");
+const elHint = document.getElementById("hint");
+const hotbarEl = document.getElementById("hotbar");
+
+function updateHud() {
+  elDay.textContent = `Day ${env.day}`;
+  const hh = Math.floor(env.timeMin / 60), mm = Math.floor(env.timeMin % 60);
+  elTime.textContent = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+  elSeason.textContent = env.season;
+  elCash.textContent = `$${inv.money}`;
+}
+
+function buildHotbar() {
+  hotbarEl.innerHTML = "";
+  TOOLS.forEach((tool, i) => {
+    const d = document.createElement("div");
+    d.className = "slot";
+    d.dataset.i = i;
+    d.innerHTML = `<span class="key">${tool.key}</span><span class="ico">${tool.ico}</span><span class="lbl"></span><span class="qty"></span>`;
+    d.addEventListener("click", () => {
+      if (i === selectedTool && tool.id === "seed") cycleSeed();
+      selectedTool = i; updateHotbar();
+    });
+    hotbarEl.appendChild(d);
+  });
+  updateHotbar();
+}
+
+function updateHotbar() {
+  [...hotbarEl.children].forEach((d, i) => {
+    const tool = TOOLS[i];
+    d.classList.toggle("active", i === selectedTool);
+    const lbl = d.querySelector(".lbl");
+    const qty = d.querySelector(".qty");
+    if (tool.id === "seed") {
+      lbl.textContent = CROPS[inv.selectedSeed].name;
+      qty.textContent = inv.seeds[inv.selectedSeed];
+    } else {
+      lbl.textContent = tool.lbl;
+      qty.textContent = "";
+    }
+  });
+}
+
+let hintTimer = 0;
+function flash(msg) {
+  elHint.textContent = msg;
+  elHint.classList.add("show");
+  hintTimer = performance.now() + 1600;
+}
+function updateContextHint() {
+  if (performance.now() < hintTimer) return; // a flash() message is showing
+  if (nearBin()) {
+    elHint.textContent = `Shipping bin — E: sell produce · B: buy ${CROPS[inv.selectedSeed].name} seed ($${CROPS[inv.selectedSeed].seed})`;
+    elHint.classList.add("show");
+  } else if (nearBed()) {
+    elHint.textContent = "Bed — Space: sleep until morning";
+    elHint.classList.add("show");
+  } else {
+    elHint.classList.remove("show");
+  }
+}
+
+// ---------------- boot ----------------
+function onResize() { renderer.resize(cam); }
+addEventListener("resize", onResize);
+
+document.getElementById("start-btn").addEventListener("click", () => {
+  document.getElementById("title").classList.add("hidden");
+  started = true;
+});
+
+buildHotbar();
+updateHud();
+onResize();
+requestAnimationFrame(loop);

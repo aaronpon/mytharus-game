@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Mytharus</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="game"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div id="clock">
+        <div id="day">Day 1</div>
+        <div id="time">06:00</div>
+        <div id="season">Spring</div>
+      </div>
+      <div id="cash">$500</div>
+    </div>
+
+    <!-- Hotbar -->
+    <div id="hotbar"></div>
+
+    <!-- Toast / interaction hint -->
+    <div id="hint"></div>
+
+    <!-- Title / loading screen -->
+    <div id="title">
+      <h1>MYTHARUS</h1>
+      <p class="tag">a quiet little valley</p>
+      <button id="start-btn">New Game</button>
+      <div class="controls">
+        <span><b>WASD</b> move</span>
+        <span><b>1–6</b> / scroll — tools</span>
+        <span><b>Left-click</b> use tool</span>
+        <span><b>E</b> interact · <b>Space</b> sleep at bed</span>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
