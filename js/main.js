@@ -191,7 +191,7 @@ function attackRemotePlayers(t) {
 function startFishing(t) {
   if (!world.inBounds(t.x, t.y) || world.ground[world.idx(t.x, t.y)] !== T.WATER) { flash("Cast toward the water"); return; }
   if (player.energy < 4) { flash("Too tired to fish — sleep or eat"); return; }
-  player.energy = Math.max(0, player.energy - 4);
+  spendEnergy(4);
   fishing = { state: "wait", tile: { x: t.x, y: t.y }, t: 0, biteAt: 1.5 + Math.random() * 3 };
   swing("rod"); flash("Cast! Wait for a bite…"); updateEnergy();
 }
@@ -525,7 +525,7 @@ function useToolAt(t) {
     }
   }
 
-  if (acted && cost) { player.energy = Math.max(0, player.energy - cost); updateEnergy(); }
+  if (acted && cost) spendEnergy(cost);
 }
 
 function nearBin() {
@@ -856,6 +856,17 @@ function updateEnergy() {
   const pct = Math.max(0, Math.min(100, (player.energy / player.maxEnergy) * 100));
   elEnergyFill.style.width = pct + "%";
   elEnergyTxt.textContent = Math.ceil(player.energy);
+  elEnergyFill.classList.toggle("low", pct < 25);
+  elEnergyTxt.classList.toggle("empty", player.energy <= 0);
+}
+// spend energy and warn the player as they get low / run out (call instead of bare subtraction)
+function spendEnergy(cost) {
+  if (!cost) return;
+  const was = player.energy;
+  player.energy = Math.max(0, player.energy - cost);
+  updateEnergy();
+  if (player.energy <= 0 && was > 0) flash("😴 Out of energy! Sleep in your bed (or eat) to restore it.");
+  else if (player.energy <= 20 && was > 20) flash("⚠️ Energy low — rest or eat soon.");
 }
 
 function updateHud() {
