@@ -196,16 +196,15 @@ export class Renderer {
         const cx = Math.round(s.x), cy = Math.round(s.y);
 
         if (t === T.WATER) {
-          // recessed water with real-time waves: sunken base + a surface that bobs,
-          // plus scrolling foam crests.
+          // seamless recessed water plane (full-size tiles → no borders) with small
+          // voxel wave-crest cubes that scroll across the surface.
           const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
                         !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
-          this.flat(cx, cy + 3 * z, z, PAL.waterDeep, null);     // sunken base (no grid line)
-          const bob = Math.sin(wave * 1.5 + (gx + gy) * 0.6) * 2 * z;
-          this.flat(cx, cy + 1 * z + bob, z, shore ? PAL.waterShore : PAL.waterTop, null, 0.9);
-          // travelling wave crest (lighter band that scrolls across the water)
-          const crest = Math.sin(wave * 2.2 + gx * 0.9 - gy * 0.7);
-          if (crest > 0.72) this.flat(cx, cy + 1 * z + bob, z, "#bfe3f4", null, 0.55);
+          this.flat(cx, cy + 2 * z, z, shore ? PAL.waterShore : PAL.waterTop, null, 1);
+          const w1 = Math.sin(wave * 2.0 + gx * 1.0 - gy * 0.7);
+          if (w1 > 0.5) this.box(cx, cy + 2 * z, z, 1.5 + w1 * 2, "#bfe3f4", 0.46, false);
+          const w2 = Math.sin(wave * 1.6 - gx * 0.6 + gy * 1.1 + 2);
+          if (w2 > 0.66) this.box(cx - 7 * z, cy + 3 * z, z, 1.5 + w2 * 1.5, "#a9d8ee", 0.28, false);
         } else if (t === T.SAND) {
           // sandy bank with a little voxel thickness
           this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
