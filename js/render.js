@@ -631,6 +631,7 @@ export class Renderer {
   // faces read as 3D instead of flat slabs.
   _wolf(cx, cy, z, m) {
     const ctx = this.ctx;
+    z *= 0.74; // overall wolf scale (smaller)
     const hurt = m.hurtT > 0;
     const back = hurt ? "#b15440" : "#6f716b";   // dark top/back
     const fur  = hurt ? "#cf6a52" : "#8d8f89";   // mid fur
