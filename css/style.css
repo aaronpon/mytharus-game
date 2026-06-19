@@ -113,6 +113,12 @@ canvas#game {
 .slot .qty { position: absolute; bottom: 2px; right: 4px; font-size: 11px; color: #d8c98a; font-weight: bold; }
 
 #hud-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+#online {
+  background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px;
+  padding: 5px 9px; font-size: 11px; letter-spacing: .5px; text-shadow: 0 1px 2px #000;
+}
+#online.on { color: #7fd06a; border-color: #3f6a35; }
+#online.off { color: var(--ui-dim); }
 #inv-btn {
   background: var(--ui-bg);
   border: 1px solid var(--ui-edge);

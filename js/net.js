@@ -35,9 +35,10 @@ export class Net {
 
   async connect(name, spawn) {
     try {
+      // prefer the self-hosted library; fall back to the CDN only if it's missing
       if (!ClientCtor) {
-        const mod = await import(/* @vite-ignore */ CDN);
-        ClientCtor = mod.Client;
+        if (globalThis.Colyseus && globalThis.Colyseus.Client) ClientCtor = globalThis.Colyseus.Client;
+        else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
       const client = new ClientCtor(ENDPOINT);
       this.room = await client.joinOrCreate("mytharus", { name, x: spawn.x, y: spawn.y });

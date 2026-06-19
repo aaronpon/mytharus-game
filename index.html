@@ -20,6 +20,7 @@
         <div id="energy"><div id="energy-fill"></div><span id="energy-txt">100</span></div>
       </div>
       <div id="hud-right">
+        <div id="online" class="off">offline</div>
         <div id="cash">$500</div>
         <button id="inv-btn" title="Inventory (I)">🎒</button>
       </div>
@@ -89,6 +90,8 @@
     </div>
   </div>
 
+  <!-- self-hosted multiplayer client (no external CDN at runtime) -->
+  <script src="js/vendor/colyseus.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

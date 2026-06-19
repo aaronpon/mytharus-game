@@ -759,6 +759,10 @@ function update(dt) {
   env.remotePlayers = net.others().filter((o) => !!o.inside === inside);
   if (net.connected) { const h = net.selfHealth(); if (typeof h === "number") player.health = h; } // server owns health online
   env.inPvp = !inside && inPvpZone(Math.round(player.gx), Math.round(player.gy));
+  if (elOnline) {
+    if (net.connected) { elOnline.textContent = `● ${net.others().length + 1} online`; elOnline.className = "on"; }
+    else { elOnline.textContent = "offline"; elOnline.className = "off"; }
+  }
 
   // mobs + combat feedback
   updateMobs(dt);
@@ -814,6 +818,7 @@ const elDay = document.getElementById("day");
 const elTime = document.getElementById("time");
 const elSeason = document.getElementById("season");
 const elCash = document.getElementById("cash");
+const elOnline = document.getElementById("online");
 const elHint = document.getElementById("hint");
 const hotbarEl = document.getElementById("hotbar");
 const elHealthFill = document.getElementById("health-fill");
