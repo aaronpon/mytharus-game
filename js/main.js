@@ -904,9 +904,17 @@ function flash(msg) {
   hintTimer = performance.now() + 1600;
 }
 const elBuy = document.getElementById("t-buy");
+const elFire = document.getElementById("t-fire");
+const elUse = document.getElementById("t-action");
 function updateContextHint() {
   const atBin = nearBin();
   elBuy.classList.toggle("hidden", !atBin); // mobile Buy button only by the bin
+  // Fire button only when you can actually build one; Use button only when something's usable
+  elFire.classList.toggle("hidden", inside || inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood);
+  const f = frontTile();
+  const useAvail = atBin || nearTrader() || nearBed() || ripeCropNear() || !!fishing ||
+    (activeWorld.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f));
+  elUse.classList.toggle("hidden", !useAvail);
   if (performance.now() < hintTimer) return; // a flash() message is showing
   if (atBin) {
     elHint.textContent = "Market — Use/E to open (buy & sell)";
