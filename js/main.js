@@ -5,7 +5,7 @@ import { Renderer } from "./render.js";
 // ---------------- setup ----------------
 const canvas = document.getElementById("game");
 const cam = new Camera();
-cam.zoom = 2;
+cam.zoom = 1; // zoomed out: 64x32 tiles, ~20 tiles across a 1280px view
 const world = new World(80, 80, 1337);
 const renderer = new Renderer(canvas);
 
@@ -15,8 +15,12 @@ const player = {
   facing: 0,
   moving: false,
   animT: 0,
-  speed: 3.6, // tiles / sec
+  // grid-locked movement state
+  tx: world.farmCenter.x, ty: world.farmCenter.y,
+  fromx: world.farmCenter.x, fromy: world.farmCenter.y,
+  moveT: 0,
 };
+const MOVE_TIME = 0.15; // seconds to glide one tile
 
 // inventory & economy
 const inv = {
@@ -69,6 +73,8 @@ addEventListener("keydown", (e) => {
   if (k === "e") interact();
   if (k === "b") buySeed();
   if (k === " " || k === "z") trySleep();
+  if (k === "-" || k === "_") cam.zoom = Math.max(0.5, +(cam.zoom - 0.1).toFixed(2));
+  if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
@@ -199,29 +205,36 @@ function loop(now) {
 }
 
 function update(dt) {
-  // movement (screen-aligned WASD -> grid axes)
-  let dgx = 0, dgy = 0;
-  if (keys.has("w")) { dgx -= 1; dgy -= 1; }
-  if (keys.has("s")) { dgx += 1; dgy += 1; }
-  if (keys.has("a")) { dgx -= 1; dgy += 1; }
-  if (keys.has("d")) { dgx += 1; dgy -= 1; }
-
-  player.moving = dgx !== 0 || dgy !== 0;
+  // grid-locked movement: each WASD press steps exactly one tile along a grid
+  // axis, gliding to the cell centre. The player always lands on the grid.
+  if (!player.moving) {
+    let dx = 0, dy = 0;
+    if (keys.has("d")) dx = 1;
+    else if (keys.has("a")) dx = -1;
+    else if (keys.has("s")) dy = 1;
+    else if (keys.has("w")) dy = -1;
+    if (dx !== 0 || dy !== 0) {
+      const ntx = Math.round(player.gx) + dx;
+      const nty = Math.round(player.gy) + dy;
+      if (dx > 0) player.facing = 2; else if (dx < 0) player.facing = 1;
+      else if (dy > 0) player.facing = 0; else player.facing = 3;
+      if (!world.isSolid(ntx, nty)) {
+        player.fromx = player.gx; player.fromy = player.gy;
+        player.tx = ntx; player.ty = nty;
+        player.moveT = 0; player.moving = true;
+      }
+    }
+  }
   if (player.moving) {
-    const len = Math.hypot(dgx, dgy) || 1;
-    const step = (player.speed * dt) / len;
-    const nx = player.gx + dgx * step;
-    const ny = player.gy + dgy * step;
-    // axis-separated collision
-    if (!world.isSolid(Math.round(nx), Math.round(player.gy))) player.gx = nx;
-    if (!world.isSolid(Math.round(player.gx), Math.round(ny))) player.gy = ny;
-
-    // facing from screen-space direction
-    const sx = dgx - dgy, sy = dgx + dgy;
-    if (Math.abs(sy) >= Math.abs(sx)) player.facing = sy > 0 ? 0 : 3;
-    else player.facing = sx > 0 ? 2 : 1;
-
+    player.moveT += dt / MOVE_TIME;
     player.animT += dt;
+    if (player.moveT >= 1) {
+      player.gx = player.tx; player.gy = player.ty;
+      player.moving = false;
+    } else {
+      player.gx = player.fromx + (player.tx - player.fromx) * player.moveT;
+      player.gy = player.fromy + (player.ty - player.fromy) * player.moveT;
+    }
   }
 
   cam.follow(player.gx, player.gy);
