@@ -7,6 +7,8 @@ export const T = {
   GRASS: 2,
   DIRT:  3,   // worn path
   TILLED: 4,  // hoed soil, ready for seeds
+  STONE:  5,  // house foundation / paving
+  WOOD:   6,  // interior floor
 };
 
 // Crop definitions: stages of growth, days per stage, sell value, seed cost
@@ -80,12 +82,34 @@ export class World {
       if (this.inBounds(fc.x + dx, fc.y)) this.ground[i] = T.DIRT;
     }
 
-    // Place the bed (home) just NW of center
-    this.bed = { x: fc.x - 2, y: fc.y - 2 };
-
     // Shipping bin (sell point) just E of center
     this.bin = { x: fc.x + 3, y: fc.y };
     this.props[this.idx(this.bin.x, this.bin.y)] = null;
+
+    // ---- spawn house (just north of the farm) ----
+    this.house = { x: fc.x - 2, y: fc.y - 8, w: 5, h: 4 };
+    const ho = this.house;
+    const h1x = ho.x + ho.w - 1, h1y = ho.y + ho.h - 1;
+    // clear an apron around the house
+    for (let y = ho.y - 1; y <= h1y + 2; y++)
+      for (let x = ho.x - 1; x <= h1x + 1; x++) {
+        if (!this.inBounds(x, y)) continue;
+        const i = this.idx(x, y);
+        this.props[i] = null;
+        if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
+      }
+    // stone foundation under the house + a porch row in front
+    for (let y = ho.y; y <= h1y + 1; y++)
+      for (let x = ho.x; x <= h1x; x++)
+        if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE;
+
+    this.houseDoor = { x: ho.x + (ho.w >> 1), y: h1y }; // front-centre tile
+    this.spawn = { x: this.houseDoor.x, y: h1y + 1 };    // on the porch
+    // dirt path from the porch down to the farm
+    for (let y = h1y + 2; y <= fc.y; y++)
+      if (this.inBounds(this.houseDoor.x, y)) this.ground[this.idx(this.houseDoor.x, y)] = T.DIRT;
+
+    this.bed = null; // the bed lives inside the house now
   }
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }
@@ -96,6 +120,12 @@ export class World {
     if (this.isWater(x, y)) return true;
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock")) return true;
+    // the house body is solid except its doorway
+    if (this.house) {
+      const ho = this.house;
+      if (x >= ho.x && x <= ho.x + ho.w - 1 && y >= ho.y && y <= ho.y + ho.h - 1 &&
+          !(x === this.houseDoor.x && y === this.houseDoor.y)) return true;
+    }
     return false;
   }
 
@@ -174,4 +204,40 @@ export class World {
       c.watered = false;
     }
   }
+}
+
+// A small, cosy interior room you step into from the house door.
+// Implements just enough of the World surface for movement/render/tools.
+export function makeInterior() {
+  const w = 9, h = 7;
+  const ground = new Uint8Array(w * h).fill(T.WOOD);
+  const props = new Array(w * h).fill(null);
+  const idx = (x, y) => y * w + x;
+  const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+  const exit = { x: w >> 1, y: h - 1 };
+
+  // border walls
+  for (let x = 0; x < w; x++) { props[idx(x, 0)] = { type: "wall", inner: true }; props[idx(x, h - 1)] = { type: "wall" }; }
+  for (let y = 0; y < h; y++) { props[idx(0, y)] = { type: "wall" }; props[idx(w - 1, y)] = { type: "wall" }; }
+  // doorway out
+  props[idx(exit.x, exit.y)] = { type: "mat" };
+  // furniture
+  props[idx(6, 2)] = { type: "table" };
+  props[idx(4, 3)] = { type: "rug" };
+  const bed = { x: 2, y: 1 };
+
+  return {
+    kind: "interior", w, h, ground, props, crops: new Map(),
+    bed, exit, spawnInside: { x: exit.x, y: exit.y - 1 },
+    idx, inBounds,
+    isWater() { return false; },
+    isSolid(x, y) {
+      if (!inBounds(x, y)) return true;
+      const p = props[idx(x, y)];
+      return !!(p && p.type === "wall");
+    },
+    // tools are no-ops indoors
+    till() { return false; }, plant() { return false; }, water() { return false; },
+    harvest() { return null; }, hitProp() { return null; }, newDay() {},
+  };
 }

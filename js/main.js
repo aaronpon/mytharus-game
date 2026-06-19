@@ -1,4 +1,4 @@
-import { World, CROPS, T } from "./world.js";
+import { World, CROPS, T, makeInterior } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 
@@ -7,17 +7,20 @@ const canvas = document.getElementById("game");
 const cam = new Camera();
 cam.zoom = 1; // zoomed out: 64x32 tiles, ~20 tiles across a 1280px view
 const world = new World(80, 80, 1337);
+const interior = makeInterior();
+let activeWorld = world;   // swaps to `interior` while indoors
+let inside = false;
 const renderer = new Renderer(canvas);
 
 const player = {
-  gx: world.farmCenter.x,
-  gy: world.farmCenter.y,
+  gx: world.spawn.x,
+  gy: world.spawn.y,
   facing: 0,
   moving: false,
   animT: 0,
   // grid-locked movement state
-  tx: world.farmCenter.x, ty: world.farmCenter.y,
-  fromx: world.farmCenter.x, fromy: world.farmCenter.y,
+  tx: world.spawn.x, ty: world.spawn.y,
+  fromx: world.spawn.x, fromy: world.spawn.y,
   moveT: 0, stepDist: 1,
   nav: null, // {x,y} tap-to-walk goal
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
@@ -47,7 +50,7 @@ function spawnParticles(tx, ty, color, n, spread = 26) {
 }
 
 function shakeProp(tx, ty) {
-  const p = world.props[world.idx(tx, ty)];
+  const p = activeWorld.props[activeWorld.idx(tx, ty)];
   if (p) { p.shakeT = 0.22; if (!shakingProps.includes(p)) shakingProps.push(p); }
 }
 
@@ -168,7 +171,7 @@ canvas.addEventListener("touchend", (e) => {
 // Tap a tile: use the current tool if it's adjacent & valid, otherwise walk there.
 function handleTap(sx, sy) {
   const t = tileAt(sx, sy);
-  if (!world.inBounds(t.x, t.y)) return;
+  if (!activeWorld.inBounds(t.x, t.y)) return;
   mouse.x = sx; mouse.y = sy;
   const tool = TOOLS[selectedTool].id;
   if (inRange(t.x, t.y) && validForTool(tool, t)) {
@@ -202,10 +205,10 @@ function inRange(tx, ty) {
 function useTool() { useToolAt(env.target); }
 
 function useToolAt(t) {
-  if (!t || !inRange(t.x, t.y) || !world.inBounds(t.x, t.y)) return;
+  if (!t || !inRange(t.x, t.y) || !activeWorld.inBounds(t.x, t.y)) return;
   const tool = TOOLS[selectedTool].id;
-  const i = world.idx(t.x, t.y);
-  const prop = world.props[i];
+  const i = activeWorld.idx(t.x, t.y);
+  const prop = activeWorld.props[i];
 
   // face the tile being worked
   const dx = Math.round(t.x) - Math.round(player.gx), dy = Math.round(t.y) - Math.round(player.gy);
@@ -214,43 +217,67 @@ function useToolAt(t) {
 
   if (tool === "hoe") {
     swing("hoe");
-    if (world.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); }
+    if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); }
   } else if (tool === "can") {
     swing("hoe");
-    if (world.water(t.x, t.y)) { flash("Watered"); spawnParticles(t.x, t.y, "#6fb6e8", 6, 14); }
+    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnParticles(t.x, t.y, "#6fb6e8", 6, 14); }
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (world.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); }
+    if (activeWorld.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); }
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
       swing("axe"); shakeProp(t.x, t.y);
-      const r = world.hitProp(t.x, t.y);
+      const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
       if (r === "wood") { inv.wood += 2; flash("Chopped! +2 wood"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30); }
     }
   } else if (tool === "pick") {
     if (prop && prop.type === "rock") {
       swing("pick"); shakeProp(t.x, t.y);
-      const r = world.hitProp(t.x, t.y);
+      const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
       if (r === "stone") { inv.stone += 2; flash("Mined! +2 stone"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30); }
     }
   } else if (tool === "hand") {
-    const crop = world.harvest(t.x, t.y);
+    const crop = activeWorld.harvest(t.x, t.y);
     if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand");
-      if (world.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); }
+      if (activeWorld.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); }
     }
   }
 }
 
 function nearBin() {
-  return Math.hypot(world.bin.x - player.gx, world.bin.y - player.gy) <= 1.8;
+  return !inside && Math.hypot(world.bin.x - player.gx, world.bin.y - player.gy) <= 1.8;
 }
 function nearBed() {
-  return Math.hypot(world.bed.x - player.gx, world.bed.y - player.gy) <= 1.8;
+  const bed = activeWorld.bed;
+  return !!bed && Math.hypot(bed.x - player.gx, bed.y - player.gy) <= 1.8;
+}
+
+// ---- house enter / exit ----
+function placePlayer(x, y) {
+  player.gx = player.tx = player.fromx = x;
+  player.gy = player.ty = player.fromy = y;
+  player.moving = false; player.nav = null; player.moveT = 0;
+  cam.follow(x, y);
+}
+function enterHouse() {
+  inside = true; activeWorld = interior;
+  const s = interior.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
+  flash("Entered the house");
+}
+function exitHouse() {
+  inside = false; activeWorld = world;
+  placePlayer(world.spawn.x, world.spawn.y); player.facing = 0;
+  flash("Left the house");
+}
+function checkDoor() {
+  const px = Math.round(player.gx), py = Math.round(player.gy);
+  if (!inside && world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) enterHouse();
+  else if (inside && px === interior.exit.x && py === interior.exit.y) exitHouse();
 }
 
 // Tile directly in front of the player, based on facing.
@@ -267,14 +294,14 @@ function interact() {
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
-  if (world.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f)) {
+  if (activeWorld.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f)) {
     useToolAt(f);
     return;
   }
   // fallback: harvest under the cursor / last tap
   const t = env.target;
   if (t && inRange(t.x, t.y)) {
-    const crop = world.harvest(t.x, t.y);
+    const crop = activeWorld.harvest(t.x, t.y);
     if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); }
   }
 }
@@ -319,7 +346,7 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (started) { update(dt); }
-  renderer.draw(world, cam, player, env);
+  renderer.draw(activeWorld, cam, player, env);
   requestAnimationFrame(loop);
 }
 
@@ -329,7 +356,7 @@ function stepTile(dx, dy) {
   else if (dy > 0) player.facing = 0; else if (dy < 0) player.facing = 3;
   const ntx = Math.round(player.gx) + dx;
   const nty = Math.round(player.gy) + dy;
-  if (world.isSolid(ntx, nty)) return false;
+  if (activeWorld.isSolid(ntx, nty)) return false;
   player.fromx = player.gx; player.fromy = player.gy;
   player.tx = ntx; player.ty = nty;
   player.moveT = 0; player.moving = true;
@@ -377,6 +404,7 @@ function update(dt) {
     if (player.moveT >= 1) {
       player.gx = player.tx; player.gy = player.ty;
       player.moving = false;
+      checkDoor();
     } else {
       player.gx = player.fromx + (player.tx - player.fromx) * player.moveT;
       player.gy = player.fromy + (player.ty - player.fromy) * player.moveT;
@@ -409,29 +437,31 @@ function update(dt) {
     world.newDay();
   }
   computeAmbient();
+  env.inside = inside;
+  if (inside) env.ambient = { r: 0, g: 0, b: 0, a: 0 }; // no day/night tint indoors
 
   // targeting — only show the floor cursor for mouse input, not touch
   const tt = targetTile();
   env.target = tt;
   env.showTarget = !pointerTouch;
   const tool = TOOLS[selectedTool].id;
-  env.targetValid = inRange(tt.x, tt.y) && world.inBounds(tt.x, tt.y) && validForTool(tool, tt);
+  env.targetValid = inRange(tt.x, tt.y) && activeWorld.inBounds(tt.x, tt.y) && validForTool(tool, tt);
 
   updateHud();
   updateContextHint();
 }
 
 function validForTool(tool, t) {
-  if (!world.inBounds(t.x, t.y)) return false;
-  const i = world.idx(t.x, t.y);
-  const g = world.ground[i], prop = world.props[i];
+  if (!activeWorld.inBounds(t.x, t.y)) return false;
+  const i = activeWorld.idx(t.x, t.y);
+  const g = activeWorld.ground[i], prop = activeWorld.props[i];
   if (tool === "hoe") return (g === T.GRASS || g === T.DIRT) && !prop;
-  if (tool === "seed") return g === T.TILLED && !world.crops.has(i);
-  if (tool === "can") return world.crops.has(i);
+  if (tool === "seed") return g === T.TILLED && !activeWorld.crops.has(i);
+  if (tool === "can") return activeWorld.crops.has(i);
   if (tool === "axe") return prop && prop.type === "tree";
   if (tool === "pick") return prop && prop.type === "rock";
   if (tool === "hand") {
-    const c = world.crops.get(i);
+    const c = activeWorld.crops.get(i);
     return (c && c.stage >= CROPS[c.crop].stages - 1) || (prop && prop.type === "bush" && prop.berries);
   }
   return false;
@@ -599,4 +629,8 @@ onResize();
 requestAnimationFrame(loop);
 
 // debug handle (poke state from the browser console: __mytharus.inv.money = 9999)
-window.__mytharus = { player, world, env, cam, inv };
+window.__mytharus = {
+  player, world, env, cam, inv, interior,
+  get inside() { return inside; },
+  get activeWorld() { return activeWorld; },
+};

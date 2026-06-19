@@ -19,6 +19,10 @@ const PAL = {
   tilledTop: "#7a5634",
   tilledWet: "#553a20",
   tilledGrid: "rgba(60,40,22,0.65)",
+  stoneTop: "#b8b2a4",
+  stoneGrid: "rgba(90,86,78,0.5)",
+  woodTop: "#9c7142",
+  woodGrid: "rgba(70,48,26,0.5)",
 };
 
 // face shading with a warm-top / cool-shadow tint for a richer voxel look
@@ -93,7 +97,7 @@ export class Renderer {
   draw(world, cam, player, env) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = PAL.bg;
+    ctx.fillStyle = env.inside ? "#15110d" : PAL.bg;
     ctx.fillRect(0, 0, cam.vw, cam.vh);
 
     const z = cam.zoom;
@@ -132,6 +136,10 @@ export class Renderer {
           this.flat(cx, cy, z, PAL.sandTop, PAL.grassGrid);
         } else if (t === T.DIRT) {
           this.flat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid);
+        } else if (t === T.STONE) {
+          this.flat(cx, cy, z, PAL.stoneTop, PAL.stoneGrid);
+        } else if (t === T.WOOD) {
+          this.flat(cx, cy, z, PAL.woodTop, PAL.woodGrid);
         } else if (t === T.TILLED) {
           const c = world.crops.get(i);
           this.flat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid);
@@ -156,12 +164,14 @@ export class Renderer {
         if (cr) ents.push({ d: gx + gy + 0.1, gx, gy, kind: "crop", data: cr });
       }
     }
-    ents.push({ d: world.bed.x + world.bed.y, gx: world.bed.x, gy: world.bed.y, kind: "bed" });
-    ents.push({ d: world.bin.x + world.bin.y, gx: world.bin.x, gy: world.bin.y, kind: "bin" });
+    if (world.bed) ents.push({ d: world.bed.x + world.bed.y, gx: world.bed.x, gy: world.bed.y, kind: "bed" });
+    if (world.bin) ents.push({ d: world.bin.x + world.bin.y, gx: world.bin.x, gy: world.bin.y, kind: "bin" });
+    if (world.house) { const ho = world.house; ents.push({ d: ho.x + ho.y + ho.w + ho.h - 2, gx: ho.x, gy: ho.y, kind: "house" }); }
     ents.push({ d: player.gx + player.gy + 0.05, gx: player.gx, gy: player.gy, kind: "player" });
 
     ents.sort((a, b) => a.d - b.d);
     for (const e of ents) {
+      if (e.kind === "house") { this._house(cam, z, world); continue; }
       const wpt = gridToWorld(e.gx, e.gy);
       const s = cam.worldToScreen(wpt.x, wpt.y);
       let cx = s.x; const cy = s.y;
@@ -228,6 +238,23 @@ export class Renderer {
   }
 
   _prop(cx, cy, z, p, gx, gy) {
+    if (p.type === "wall") {
+      this.box(cx, cy, z, 26, p.inner ? "#caa07a" : "#d8cdb4", 1, true);
+      return;
+    }
+    if (p.type === "table") {
+      this.box(cx, cy, z, 8, "#8a5e34", 0.5, true);
+      this.box(cx, cy - 8 * z, z, 2, "#a8763f", 0.6, true);
+      return;
+    }
+    if (p.type === "rug") {
+      this.flat(cx, cy, z, "#b5564a", "rgba(120,40,30,0.5)", 0.86);
+      return;
+    }
+    if (p.type === "mat") {
+      this.flat(cx, cy, z, "#7a5230", "rgba(50,34,18,0.6)", 0.7);
+      return;
+    }
     if (p.type === "tree") {
       this._shadow(cx, cy, z, 12);
       this.box(cx, cy, z, 13, "#6e4a28", 0.2, true); // trunk
@@ -264,10 +291,10 @@ export class Renderer {
     const def = CROPS[c.crop];
     const frac = c.stage / (def.stages - 1);
     const ripe = c.stage >= def.stages - 1;
-    const h = 3 + frac * 12;
-    this.box(cx, cy, z, h, "#4ea53a", 0.34, true);
-    this.box(cx, cy - h * z, z, 3, "#6fce58", 0.3); // leafy top
-    if (ripe) this.box(cx, cy - (h + 2) * z, z, 5, def.color, 0.34, true);
+    const h = 2 + frac * 8;
+    this.box(cx, cy, z, h, "#4ea53a", 0.26, true);
+    this.box(cx, cy - h * z, z, 2.5, "#6fce58", 0.24); // leafy top
+    if (ripe) this.box(cx, cy - (h + 1.5) * z, z, 4, def.color, 0.22, true);
   }
 
   _bed(cx, cy, z) {
@@ -283,12 +310,83 @@ export class Renderer {
     this.box(cx, cy - 16 * z, z, 3, "#a8763f", 0.72, true);
   }
 
+  _quad(a, b, c, d) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(30,20,10,0.18)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+  _tri(a, b, c) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(30,20,10,0.18)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  // a cosy cottage spanning the house footprint, with a hip roof, door & window
+  _house(cam, z, world) {
+    const ho = world.house, door = world.houseDoor;
+    const h1x = ho.x + ho.w - 1, h1y = ho.y + ho.h - 1;
+    const wallH = 24;
+    const sp = (gx, gy) => { const w = gridToWorld(gx, gy); return cam.worldToScreen(w.x, w.y); };
+    const up = (p, h) => ({ x: p.x, y: p.y - h * z });
+    // outer ground corners of the footprint
+    const N = sp(ho.x - 0.5, ho.y - 0.5);   // back
+    const E = sp(h1x + 0.5, ho.y - 0.5);    // right
+    const S = sp(h1x + 0.5, h1y + 0.5);     // front (nearest)
+    const W = sp(ho.x - 0.5, h1y + 0.5);    // left
+
+    // walls (two camera-facing faces)
+    this.ctx.fillStyle = "#ddd2ba";
+    this._quad(W, S, up(S, wallH), up(W, wallH));   // south-west wall
+    this.ctx.fillStyle = "#c7bca2";
+    this._quad(S, E, up(E, wallH), up(S, wallH));   // south-east wall
+
+    // door on the SW wall, at the door tile
+    const d0 = sp(door.x - 0.45, h1y + 0.5), d1 = sp(door.x + 0.45, h1y + 0.5);
+    this.ctx.fillStyle = "#5a3a22";
+    this._quad(d0, d1, up(d1, 15), up(d0, 15));
+    this.ctx.fillStyle = "#c8a24a"; // knob
+    const dk = up(d1, 8); this.ctx.fillRect(dk.x - 2 * z, dk.y - 1 * z, 2 * z, 2 * z);
+
+    // a window on the SW wall (left of door)
+    const wx = ho.x + 0.5;
+    const w0 = up(sp(wx - 0.4, h1y + 0.5), 9), w1 = up(sp(wx + 0.4, h1y + 0.5), 9);
+    this.ctx.fillStyle = "#9fd2e8";
+    this._quad(w0, w1, up(w1, 7), up(w0, 7));
+    // a window on the SE wall
+    const e0 = up(sp(h1x + 0.5, ho.y + 1.4), 9), e1 = up(sp(h1x + 0.5, ho.y + 2.2), 9);
+    this.ctx.fillStyle = "#8fc6df";
+    this._quad(e0, e1, up(e1, 7), up(e0, 7));
+
+    // hip roof: four slopes meeting at an apex above the centre
+    const ctr = sp((ho.x - 0.5 + h1x + 0.5) / 2, (ho.y - 0.5 + h1y + 0.5) / 2);
+    const apex = up(ctr, wallH + 16);
+    const Nt = up(N, wallH), Et = up(E, wallH), St = up(S, wallH), Wt = up(W, wallH);
+    this.ctx.fillStyle = "#7e3d30"; this._tri(Wt, St, apex);  // front-left slope
+    this.ctx.fillStyle = "#964a3a"; this._tri(St, Et, apex);  // front-right slope
+    this.ctx.fillStyle = "#6f352a"; this._tri(Nt, Wt, apex);  // back-left
+    this.ctx.fillStyle = "#874133"; this._tri(Et, Nt, apex);  // back-right
+    // little chimney
+    const ch = up(sp(ho.x + 0.5, ho.y + 0.5), wallH + 6);
+    this.ctx.fillStyle = "#7a6a5a";
+    this.ctx.fillRect(ch.x - 2 * z, ch.y - 8 * z, 5 * z, 12 * z);
+  }
+
   _player(cx, cy, z, pl) {
     const bob = pl.moving ? Math.abs(Math.sin(pl.animT * 9)) * 2 * z : 0;
     this._shadow(cx, cy, z, 7);
     const by = cy - bob;
     this.box(cx, by, z, 9, "#2e3550", 0.34, true);       // trousers
     this.box(cx, by - 9 * z, z, 7, "#3d6cc0", 0.34, true); // jacket
+    // arms swing while walking (opposite phase)
+    const sw = pl.moving ? Math.sin(pl.animT * 9) * 2.4 * z : 0;
+    this.box(cx - 7 * z, by - 8 * z + sw, z, 6, "#34609f", 0.15, true);
+    this.box(cx + 7 * z, by - 8 * z - sw, z, 6, "#34609f", 0.15, true);
+    this.box(cx - 7 * z, by - 2 * z + sw, z, 2.5, "#e0b48a", 0.13); // hand
+    this.box(cx + 7 * z, by - 2 * z - sw, z, 2.5, "#e0b48a", 0.13); // hand
     this.box(cx, by - 16 * z, z, 7, "#e0b48a", 0.34, true); // head
     this.box(cx, by - 23 * z, z, 3, "#e8c33a", 0.34, true); // hair
 
@@ -310,19 +408,19 @@ export class Renderer {
 
   _face(cx, by, z, facing) {
     const ctx = this.ctx;
-    if (facing === 3) return;                 // facing away — back of head
+    // only the two screen-forward iso directions face the camera; the others
+    // show the back of the head, so the face always matches the walk direction.
+    if (facing === 1 || facing === 3) return;
     const fy = by - 14.5 * z;
-    const ox = facing === 1 ? -1.4 * z : facing === 2 ? 1.4 * z : 0;
+    const ox = facing === 2 ? 1.6 * z : -1.0 * z;          // S looks down-left, D looks down-right
+    const pp = facing === 2 ? 0.7 * z : -0.5 * z;          // pupil gaze direction
     const eye = (ex) => {
       ctx.fillStyle = "#fbf6ee";
       ctx.fillRect(cx + ex - 1.5 * z, fy - 1.5 * z, 3 * z, 3 * z);
       ctx.fillStyle = "#26303a";
-      const pp = facing === 1 ? -0.7 * z : facing === 2 ? 0.7 * z : 0;
       ctx.fillRect(cx + ex + pp - 0.8 * z, fy - 0.3 * z, 1.7 * z, 1.8 * z);
     };
-    if (facing === 0) { eye(-3.2 * z); eye(3.2 * z); }
-    else if (facing === 1) { eye(ox - 2.6 * z); eye(ox + 1.6 * z); }
-    else { eye(ox - 1.6 * z); eye(ox + 2.6 * z); }
+    eye(ox - 2.6 * z); eye(ox + 2.6 * z);
     // eyebrows
     ctx.strokeStyle = "#7a5a32"; ctx.lineWidth = Math.max(1, 1.1 * z); ctx.lineCap = "round";
     ctx.beginPath();
