@@ -604,6 +604,7 @@ export class Renderer {
     const by = cy - bob;
     this.box(cx, by, z, 9, "#2e3550", 0.34, true);       // trousers
     this.box(cx, by - 9 * z, z, 7, "#3d6cc0", 0.34, true); // jacket
+    if (pl.armorTier > 0) this._armor(cx, by, z, pl.armorTier); // worn armour
     // rectangular arms that sway opposite phase while walking; nudge toward the
     // facing side so they sit on the body when turned left/right.
     const sw = pl.moving ? Math.sin(pl.animT * 9) * 3 * z : 0;
@@ -625,11 +626,44 @@ export class Renderer {
     if (pl.swingT > 0 && pl.swingTool) {
       const prog = 1 - pl.swingT / pl.swingMax;
       const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0; // wind-up -> strike
-      this._heldTool(hx, hy, z, pl.swingTool, side * ang);
+      if (pl.swingTool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * ang);
+      else this._heldTool(hx, hy, z, pl.swingTool, side * ang);
     } else if (pl.equip) {
       if (pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
+      else if (pl.equip.tool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * 0.5);
       else if (pl.equip.tool && pl.equip.tool !== "hand") this._heldTool(hx, hy, z, pl.equip.tool, side * 0.5);
     }
+  }
+
+  // worn armour overlay on the torso, unique per tier (leather / iron / golden)
+  _armor(cx, by, z, tier) {
+    const col = ["#8a5e34", "#c6cace", "#e8c33a"][tier - 1] || "#c6cace";
+    const dark = ["#6a4626", "#9aa0a4", "#caa83a"][tier - 1] || "#9aa0a4";
+    this.box(cx, by - 9 * z, z, 7.4, col, 0.38, true);          // chestplate over the jacket
+    this.box(cx - 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true); // shoulder pads
+    this.box(cx + 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true);
+    const ctx = this.ctx;
+    ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, z);
+    ctx.beginPath(); ctx.moveTo(cx, by - 14 * z); ctx.lineTo(cx, by - 4 * z); ctx.stroke(); // centre seam
+    if (tier === 3) { ctx.fillStyle = "#fff4b0"; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // gold gem
+  }
+
+  // wielded sword, unique per tier (wooden / iron / golden)
+  _sword(ox, oy, z, tier, angle) {
+    const ctx = this.ctx;
+    const blade = ["#b08a52", "#d2d6da", "#f0d24a"][tier - 1] || "#d2d6da";
+    const guard = tier >= 3 ? "#caa84a" : tier === 2 ? "#9aa0a4" : "#7a5a32";
+    const len = (13 + tier * 4) * z;
+    ctx.save(); ctx.translate(ox, oy); ctx.rotate(angle);
+    ctx.fillStyle = "#5a3e22"; ctx.fillRect(-1.4 * z, -4 * z, 2.8 * z, 5 * z);  // grip
+    ctx.fillStyle = guard; ctx.fillRect(-4.5 * z, -5.5 * z, 9 * z, 2 * z);       // crossguard
+    ctx.fillStyle = blade;
+    ctx.beginPath();
+    ctx.moveTo(-1.8 * z, -5 * z); ctx.lineTo(1.8 * z, -5 * z);
+    ctx.lineTo(1.3 * z, -5 * z - len); ctx.lineTo(0, -5 * z - len - 2.5 * z); ctx.lineTo(-1.3 * z, -5 * z - len);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.fillRect(-0.5 * z, -5 * z - len, 1 * z, len * 0.7); // shine
+    ctx.restore();
   }
 
   _remote(cx, cy, z, o, env) {

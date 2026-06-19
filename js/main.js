@@ -237,6 +237,7 @@ function saveGame() {
       v: 1, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
       weaponTier: player.weaponTier, armorTier: player.armorTier,
+      weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
@@ -264,6 +265,8 @@ function loadGame() {
     if (typeof d.health === "number") player.health = d.health;
     if (typeof d.energy === "number") player.energy = d.energy;
     player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
+    inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
+    inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
     env.day = d.day || env.day; env.timeMin = d.time ?? env.timeMin;
     inv.money = d.money ?? inv.money;
     for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
@@ -287,6 +290,7 @@ const inv = {
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
   wood: 0, stone: 0, berry: 0, meat: 0, flint: 0,
   cookedFish: 0, cookedMeat: 0,
+  weaponsOwned: [], armorsOwned: [], // tiers owned (1..3); equipped tier is on player
   selectedSeed: "turnip",
 };
 const SELL = { wood: 8, stone: 5, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
@@ -1157,31 +1161,54 @@ const traderCash = document.getElementById("trader-cash");
 let traderOpenedAt = 0;
 function openTrader() { renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); }
 function closeTrader() { traderEl.classList.add("hidden"); }
-function gearCell(ico, name, stat, price, owned, equipped, attrs) {
-  const note = equipped ? `<div class="ii-eq">Equipped</div>` : owned ? `<div class="ii-eq">Owned</div>` : `<div class="ii-price">$${price}</div>`;
-  return `<div class="inv-item ${owned ? "owned" : "clickable"}"${attrs}><div class="ii-ico">${ico}</div><div class="ii-name">${name}</div><div class="ii-price" style="color:var(--ui-dim)">${stat}</div>${note}</div>`;
+const ownedList = (kind) => (kind === "weapon" ? inv.weaponsOwned : inv.armorsOwned);
+const equippedTier = (kind) => (kind === "weapon" ? player.weaponTier : player.armorTier);
+const setEquipped = (kind, tier) => { if (kind === "weapon") player.weaponTier = tier; else player.armorTier = tier; };
+function gearCell(kind, idx) {
+  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1;
+  const ico = kind === "weapon" ? "🗡️" : "🛡️";
+  const stat = kind === "weapon" ? `${item.dmg} dmg` : `-${Math.round(item.reduce * 100)}% dmg`;
+  const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
+  const state = !owned ? `<div class="ii-price">$${item.price}</div>`
+    : eq ? `<div class="ii-eq">Equipped ✓ <span style="color:var(--ui-dim)">(tap to unequip)</span></div>`
+    : `<div class="ii-eq" style="color:var(--ui-dim)">tap to equip</div>`;
+  const sell = owned ? `<button class="gear-sell" data-kind="${kind}" data-idx="${idx}">sell $${Math.floor(item.price * 0.5)}</button>` : "";
+  return `<div class="inv-item ${owned ? "owned" : "clickable"}" data-kind="${kind}" data-idx="${idx}"><div class="ii-ico">${ico}</div><div class="ii-name">${item.name}</div><div class="ii-price" style="color:var(--ui-dim)">${stat}</div>${state}${sell}</div>`;
 }
 function renderTrader() {
   traderCash.textContent = "$" + inv.money;
-  const weapons = WEAPONS.map((w, i) => gearCell("🗡️", w.name, `${w.dmg} dmg`, w.price, player.weaponTier >= i + 1, player.weaponTier === i + 1, ` data-kind="weapon" data-idx="${i}"`)).join("");
-  const armor = ARMORS.map((a, i) => gearCell("🛡️", a.name, `-${Math.round(a.reduce * 100)}% dmg`, a.price, player.armorTier >= i + 1, player.armorTier === i + 1, ` data-kind="armor" data-idx="${i}"`)).join("");
+  const weapons = WEAPONS.map((_, i) => gearCell("weapon", i)).join("");
+  const armor = ARMORS.map((_, i) => gearCell("armor", i)).join("");
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   traderBody.innerHTML =
-    `<div class="inv-section-title">Weapons${dim("more melee damage")}</div><div class="inv-grid">${weapons}</div>` +
-    `<div class="inv-section-title">Armor${dim("reduce damage taken")}</div><div class="inv-grid">${armor}</div>`;
+    `<div class="inv-section-title">Weapons${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${weapons}</div>` +
+    `<div class="inv-section-title">Armor${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${armor}</div>`;
 }
-function buyGear(kind, idx) {
-  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1;
-  const cur = kind === "weapon" ? player.weaponTier : player.armorTier;
-  if (cur >= tier) { flash("Already owned"); return; }
-  if (inv.money < item.price) { flash("Not enough cash"); return; }
-  inv.money -= item.price;
-  if (kind === "weapon") player.weaponTier = tier; else player.armorTier = tier;
-  flash(`Equipped ${item.name}`); updateHud(); renderTrader();
+function gearAction(kind, idx) {
+  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1, owned = ownedList(kind);
+  if (!owned.includes(tier)) {
+    if (inv.money < item.price) { flash("Not enough cash"); return; }
+    inv.money -= item.price; owned.push(tier); setEquipped(kind, tier); flash(`Bought & equipped ${item.name}`);
+  } else if (equippedTier(kind) === tier) { setEquipped(kind, 0); flash(`Unequipped ${item.name}`); }
+  else { setEquipped(kind, tier); flash(`Equipped ${item.name}`); }
+  updateHud(); renderTrader();
+}
+function sellGear(kind, idx) {
+  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1, owned = ownedList(kind);
+  const i = owned.indexOf(tier); if (i < 0) return;
+  owned.splice(i, 1);
+  const refund = Math.floor(item.price * 0.5); inv.money += refund;
+  if (equippedTier(kind) === tier) setEquipped(kind, owned.length ? Math.max(...owned) : 0);
+  flash(`Sold ${item.name} (+$${refund})`); updateHud(); renderTrader();
 }
 document.getElementById("trader-close").addEventListener("click", closeTrader);
 traderEl.addEventListener("click", (e) => { if (e.target === traderEl && performance.now() - traderOpenedAt > 300) closeTrader(); });
-traderBody.addEventListener("click", (e) => { const cell = e.target.closest(".inv-item"); if (cell && cell.dataset.kind) buyGear(cell.dataset.kind, +cell.dataset.idx); });
+traderBody.addEventListener("click", (e) => {
+  const sell = e.target.closest(".gear-sell");
+  if (sell) { e.stopPropagation(); sellGear(sell.dataset.kind, +sell.dataset.idx); return; }
+  const cell = e.target.closest(".inv-item");
+  if (cell && cell.dataset.kind) gearAction(cell.dataset.kind, +cell.dataset.idx);
+});
 
 // on-screen mobile buttons
 document.getElementById("t-action").addEventListener("click", interact);
