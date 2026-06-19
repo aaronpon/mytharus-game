@@ -242,6 +242,7 @@ export class Renderer {
     }
     if (world.bed) ents.push({ d: world.bed.x + world.bed.y, gx: world.bed.x, gy: world.bed.y, kind: "bed" });
     if (world.bin) ents.push({ d: world.bin.x + world.bin.y, gx: world.bin.x, gy: world.bin.y, kind: "bin" });
+    if (world.trader) ents.push({ d: world.trader.x + world.trader.y, gx: world.trader.x, gy: world.trader.y, kind: "trader" });
     if (world.house) {
       // anchor depth at the front-centre (door) so players south of the house —
       // the porch/path/farm side, where the player spends ~all their time — draw
@@ -270,6 +271,7 @@ export class Renderer {
       else if (e.kind === "crop") this._crop(cx, cy, z, e.data, e.gx, e.gy);
       else if (e.kind === "bed") this._bed(cx, cy, z);
       else if (e.kind === "bin") this._bin(cx, cy, z);
+      else if (e.kind === "trader") this._trader(cx, cy, z);
       else if (e.kind === "player") this._player(cx, cy, z, player);
       else if (e.kind === "remote") this._remote(cx, cy, z, e.data, env);
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
@@ -503,6 +505,31 @@ export class Renderer {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("$", cx, cy - 21.6 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  }
+
+  _trader(cx, cy, z) {
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 13);
+    this.box(cx, cy, z, 12, "#6e4a28", 0.82, true);          // counter
+    this.box(cx, cy - 12 * z, z, 2, "#5a3e22", 0.88, true);
+    this.box(cx - 5 * z, cy - 12 * z, z, 5, "#3f4348", 0.22, true); // anvil
+    // weapon rack: two posts + crossbar
+    this.box(cx - 9 * z, cy - 12 * z, z, 22, "#5a3e22", 0.09, true);
+    this.box(cx + 9 * z, cy - 12 * z, z, 22, "#5a3e22", 0.09, true);
+    this.box(cx, cy - 34 * z, z, 2, "#5a3e22", 1.0, true);
+    // a sword on the rack
+    ctx.fillStyle = "#c8ccd0"; ctx.fillRect(cx + 4 * z - 1.2 * z, cy - 33 * z, 2.4 * z, 15 * z);
+    ctx.fillStyle = "#8a5e34"; ctx.fillRect(cx + 4 * z - 3 * z, cy - 33 * z, 6 * z, 2 * z);
+    ctx.fillStyle = "#e8c33a"; ctx.fillRect(cx + 4 * z - 1 * z, cy - 19 * z, 2 * z, 2 * z);
+    // a shield with a cross emblem
+    ctx.fillStyle = "#a23b34";
+    ctx.beginPath();
+    ctx.moveTo(cx - 6 * z, cy - 32 * z); ctx.lineTo(cx - 1 * z, cy - 32 * z);
+    ctx.lineTo(cx - 1 * z, cy - 24 * z); ctx.lineTo(cx - 3.5 * z, cy - 21 * z); ctx.lineTo(cx - 6 * z, cy - 24 * z);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e8d24a";
+    ctx.fillRect(cx - 4 * z, cy - 31 * z, 1.2 * z, 7 * z);
+    ctx.fillRect(cx - 6 * z, cy - 28.5 * z, 4.4 * z, 1.2 * z);
   }
 
   _quad(a, b, c, d) {

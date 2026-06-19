@@ -111,6 +111,10 @@ export class World {
     this.bin = { x: fc.x + 3, y: fc.y };
     this.props[this.idx(this.bin.x, this.bin.y)] = null;
 
+    // Gear trader (armor + weapons) just W of center
+    this.trader = { x: fc.x - 4, y: fc.y };
+    this.props[this.idx(this.trader.x, this.trader.y)] = null;
+
     // ---- spawn house (just north of the farm) ----
     this.house = { x: fc.x - 2, y: fc.y - 8, w: 5, h: 4 };
     const ho = this.house;
@@ -171,8 +175,9 @@ export class World {
     if (this.isWater(x, y)) return true;
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock")) return true;
-    // the shop stall is solid (sell from an adjacent tile, don't stand on it)
+    // the shop stall + trader are solid (interact from an adjacent tile)
     if (this.bin && x === this.bin.x && y === this.bin.y) return true;
+    if (this.trader && x === this.trader.x && y === this.trader.y) return true;
     // the house body is solid except its doorway
     if (this.house) {
       const ho = this.house;

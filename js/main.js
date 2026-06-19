@@ -28,7 +28,21 @@ const player = {
   equip: { kind: "tool", tool: "hoe" }, // what's shown in the hand
   health: 100, maxHealth: 100,
   energy: 100, maxEnergy: 100,
+  weaponTier: 0, armorTier: 0,
 };
+// gear sold by the trader
+const WEAPONS = [
+  { name: "Wooden Sword", price: 80,  dmg: 16, color: "#8a5e34" },
+  { name: "Iron Sword",   price: 250, dmg: 28, color: "#c8ccd0" },
+  { name: "Golden Sword", price: 600, dmg: 44, color: "#e8c33a" },
+];
+const ARMORS = [
+  { name: "Leather Armor", price: 100, reduce: 0.2, color: "#8a5e34" },
+  { name: "Iron Armor",    price: 350, reduce: 0.4, color: "#c8ccd0" },
+  { name: "Golden Armor",  price: 700, reduce: 0.6, color: "#e8c33a" },
+];
+const weaponDmg = () => (player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].dmg : 0);
+const armorReduce = () => (player.armorTier > 0 ? ARMORS[player.armorTier - 1].reduce : 0);
 let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
@@ -102,7 +116,7 @@ function updateMobs(dt) {
       if (dist > 1.0) { mvx = dx / dist; mvy = dy / dist; }
       if (dist < 1.4 && m.attackT <= 0) {
         m.attackT = def.attackCd;
-        player.health = Math.max(0, player.health - def.dmg);
+        player.health = Math.max(0, player.health - def.dmg * (1 - armorReduce()));
         env.hurt = 0.35; spawnParticles(player.gx, player.gy, "#c0392b", 5, 16);
         if (player.health <= 0) respawnPlayer();
       }
@@ -129,7 +143,7 @@ function attackMobs(t) {
   for (const m of mobs) { const d = Math.hypot(m.x - t.x, m.y - t.y); if (d < bd) { bd = d; best = m; } }
   if (!best || !inRange(best.x, best.y)) return false;
   const tool = TOOLS[selectedTool].id;
-  const dmg = tool === "axe" ? 14 : tool === "pick" ? 10 : 6;
+  const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6);
   swing(tool === "axe" || tool === "pick" ? tool : "hand");
   best.hp -= dmg; best.hurtT = 0.25;
   const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
@@ -203,6 +217,7 @@ function saveGame() {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
+      weaponTier: player.weaponTier, armorTier: player.armorTier,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
@@ -229,6 +244,7 @@ function loadGame() {
     if (typeof d.px === "number") placePlayer(d.px, d.py);
     if (typeof d.health === "number") player.health = d.health;
     if (typeof d.energy === "number") player.energy = d.energy;
+    player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
     env.day = d.day || env.day; env.timeMin = d.time ?? env.timeMin;
     inv.money = d.money ?? inv.money;
     for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
@@ -473,6 +489,9 @@ function useToolAt(t) {
 function nearBin() {
   return !inside && Math.hypot(world.bin.x - player.gx, world.bin.y - player.gy) <= 1.8;
 }
+function nearTrader() {
+  return !inside && Math.hypot(world.trader.x - player.gx, world.trader.y - player.gy) <= 1.8;
+}
 function nearBed() {
   const bed = activeWorld.bed;
   return !!bed && Math.hypot(bed.x - player.gx, bed.y - player.gy) <= 1.8;
@@ -537,6 +556,7 @@ function frontTile() {
 
 function interact() {
   if (nearBin()) { openShop(); return; }
+  if (nearTrader()) { openTrader(); return; }
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
@@ -841,6 +861,9 @@ function updateContextHint() {
   if (atBin) {
     elHint.textContent = "Market — Use/E to open (buy & sell)";
     elHint.classList.add("show");
+  } else if (nearTrader()) {
+    elHint.textContent = "Blacksmith — Use/E to buy weapons & armor";
+    elHint.classList.add("show");
   } else if (nearBed()) {
     elHint.textContent = "Bed — Use/Space: sleep until morning";
     elHint.classList.add("show");
@@ -1095,6 +1118,39 @@ shopBody.addEventListener("click", (e) => {
   if (cell.dataset.act === "sell") sellOne(cell.dataset.kind, cell.dataset.id);
   else if (cell.dataset.act === "buy") buyOne(cell.dataset.id);
 });
+
+// ---------------- trader (armor & weapons) ----------------
+const traderEl = document.getElementById("trader");
+const traderBody = document.getElementById("trader-body");
+const traderCash = document.getElementById("trader-cash");
+let traderOpenedAt = 0;
+function openTrader() { renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); }
+function closeTrader() { traderEl.classList.add("hidden"); }
+function gearCell(ico, name, stat, price, owned, equipped, attrs) {
+  const note = equipped ? `<div class="ii-eq">Equipped</div>` : owned ? `<div class="ii-eq">Owned</div>` : `<div class="ii-price">$${price}</div>`;
+  return `<div class="inv-item ${owned ? "owned" : "clickable"}"${attrs}><div class="ii-ico">${ico}</div><div class="ii-name">${name}</div><div class="ii-price" style="color:var(--ui-dim)">${stat}</div>${note}</div>`;
+}
+function renderTrader() {
+  traderCash.textContent = "$" + inv.money;
+  const weapons = WEAPONS.map((w, i) => gearCell("🗡️", w.name, `${w.dmg} dmg`, w.price, player.weaponTier >= i + 1, player.weaponTier === i + 1, ` data-kind="weapon" data-idx="${i}"`)).join("");
+  const armor = ARMORS.map((a, i) => gearCell("🛡️", a.name, `-${Math.round(a.reduce * 100)}% dmg`, a.price, player.armorTier >= i + 1, player.armorTier === i + 1, ` data-kind="armor" data-idx="${i}"`)).join("");
+  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
+  traderBody.innerHTML =
+    `<div class="inv-section-title">Weapons${dim("more melee damage")}</div><div class="inv-grid">${weapons}</div>` +
+    `<div class="inv-section-title">Armor${dim("reduce damage taken")}</div><div class="inv-grid">${armor}</div>`;
+}
+function buyGear(kind, idx) {
+  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1;
+  const cur = kind === "weapon" ? player.weaponTier : player.armorTier;
+  if (cur >= tier) { flash("Already owned"); return; }
+  if (inv.money < item.price) { flash("Not enough cash"); return; }
+  inv.money -= item.price;
+  if (kind === "weapon") player.weaponTier = tier; else player.armorTier = tier;
+  flash(`Equipped ${item.name}`); updateHud(); renderTrader();
+}
+document.getElementById("trader-close").addEventListener("click", closeTrader);
+traderEl.addEventListener("click", (e) => { if (e.target === traderEl && performance.now() - traderOpenedAt > 300) closeTrader(); });
+traderBody.addEventListener("click", (e) => { const cell = e.target.closest(".inv-item"); if (cell && cell.dataset.kind) buyGear(cell.dataset.kind, +cell.dataset.idx); });
 
 // on-screen mobile buttons
 document.getElementById("t-action").addEventListener("click", interact);

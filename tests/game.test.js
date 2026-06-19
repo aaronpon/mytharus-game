@@ -185,6 +185,21 @@ test("market: opening near the bin, selling produce and buying seeds", () => {
   el("shop-close").dispatch("click");
 });
 
+test("blacksmith: buying a weapon costs money and equips it", () => {
+  const w = k.world, p = k.player;
+  p.gx = p.tx = p.fromx = w.trader.x; p.gy = p.ty = p.fromy = w.trader.y + 1;
+  p.moving = false; p.nav = null;
+  k.inv.money = 500; k.player.weaponTier = 0;
+  flush(1);
+  dispatchWin("keydown", { key: "e" }); dispatchWin("keyup", { key: "e" }); // interact -> blacksmith
+  assert.equal(el("trader").classList.contains("hidden"), false, "blacksmith opens near the trader");
+  const cell = { dataset: { kind: "weapon", idx: "0" }, closest: (s) => (s === ".inv-item" ? cell : null) };
+  el("trader-body").dispatch("click", { target: cell });
+  assert.equal(k.player.weaponTier, 1, "wooden sword equipped");
+  assert.equal(k.inv.money, 420, "money deducted by the sword price (80)");
+  el("trader-close").dispatch("click");
+});
+
 test("runs many frames with input churn and no runtime errors", () => {
   for (const key of ["1", "2", "3", "4", "5", "6", "7", "i", "e", "b", "c", " ", "-", "="]) {
     dispatchWin("keydown", { key }); flush(1); dispatchWin("keyup", { key });
