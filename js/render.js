@@ -1,5 +1,7 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
 import { T, CROPS, inPvpZone } from "./world.js";
+import { voxelSprite } from "./voxel.js";
+import { MOB_MODELS } from "./voxelmodels.js";
 import { hash2 } from "./noise.js";
 
 // offscreen canvas that works in a browser, a worker, or returns null where unsupported
@@ -869,15 +871,39 @@ export class Renderer {
   // dispatch + shared health bar
   _mob(cx, cy, z, m) {
     const t = m.type || "wolf";
-    if (t === "boar") this._boar(cx, cy, z, m);
-    else if (t === "chicken") this._chicken(cx, cy, z, m);
-    else if (t === "bear") this._bear(cx, cy, z, m);
-    else this._wolf(cx, cy, z, m);
+    const model = MOB_MODELS[t] || MOB_MODELS.wolf;
+    const E = Math.max(2, Math.round(z * 1.6 * (model.scale || 1)));
+    const spr = voxelSprite(t, model, (m.facing | 0) & 3, E);
+    this._shadow(cx, cy, z, t === "bear" ? 15 : t === "chicken" ? 8 : 11);
+    if (spr) {
+      const bob = m.moving ? Math.abs(Math.sin((m.animT || 0) * 9)) * 2 * z : 0;
+      const dx = Math.round(cx - spr.ax), dy = Math.round(cy - spr.ay - bob);
+      this.ctx.drawImage(spr.canvas, dx, dy);
+      if (m.hurtT > 0) this._mobHurt(spr, dx, dy);
+    } else { // no offscreen canvas (some test envs) -> slab fallback
+      if (t === "boar") this._boar(cx, cy, z, m);
+      else if (t === "chicken") this._chicken(cx, cy, z, m);
+      else if (t === "bear") this._bear(cx, cy, z, m);
+      else this._wolf(cx, cy, z, m);
+    }
     if (m.hp < m.maxHp) {
-      const ctx = this.ctx, w = 18 * z, hy = cy - (t === "bear" ? 34 : t === "chicken" ? 16 : 30) * z;
+      const ctx = this.ctx, w = 18 * z, hy = cy - (t === "bear" ? 36 : t === "chicken" ? 18 : 30) * z;
       ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, hy, w, 3 * z);
       ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, hy, w * (m.hp / m.maxHp), 3 * z);
     }
+  }
+
+  // brief red flash on hit — tint a copy of the sprite through itself as a mask
+  _mobHurt(spr, dx, dy) {
+    const c = spr.canvas;
+    const t = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(c.width, c.height)
+      : (typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width: c.width, height: c.height }) : null);
+    if (!t) return;
+    const tc = t.getContext("2d");
+    tc.drawImage(c, 0, 0);
+    tc.globalCompositeOperation = "source-atop";
+    tc.fillStyle = "rgba(220,60,40,0.55)"; tc.fillRect(0, 0, c.width, c.height);
+    this.ctx.drawImage(t, dx, dy);
   }
 
   // shared quadruped rig: returns positioning helpers + animation state

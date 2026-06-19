@@ -1,0 +1,106 @@
+// True voxel models -> cached isometric sprites.
+// A model is authored as a list of filled boxes over a palette; we expand it to unit
+// voxels, rotate for the facing, face-cull, depth-sort, and draw each exposed cube face
+// to an offscreen canvas. The result is a real voxel sculpture (visible unit-cube grid),
+// not a handful of big slabs. Each (model, facing, size) is rendered once and cached.
+
+function makeOffscreen(w, h) {
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
+  if (typeof document !== "undefined") { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+  return null;
+}
+
+function shade(hex, face) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  if (face === "top") { r += 14; g += 10; b *= 0.96; }          // warm-lit top
+  else if (face === "right") { r *= 0.78; g *= 0.81; b = b * 0.86 + 6; } // cool mid
+  else { r *= 0.58; g *= 0.6; b = b * 0.72 + 11; }              // cool sky-shadow (left)
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+
+// expand boxes -> Map("x,y,z" -> colorHex), tracking grid size
+function buildVoxels(model) {
+  const vox = new Map();
+  let sx = 0, sy = 0, sz = 0;
+  for (const b of model.boxes) {
+    const [x0, y0, z0, x1, y1, z1, key] = b;
+    const hex = model.palette[key];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+      vox.set(x + "," + y + "," + z, hex);
+      sx = Math.max(sx, x + 1); sy = Math.max(sy, y + 1); sz = Math.max(sz, z + 1);
+    }
+  }
+  return { vox, sx, sy, sz };
+}
+
+// rotate (x,y) by `face` quarter-turns about the vertical axis; z unchanged
+function rotate(vox, sx, sy, face) {
+  if (!face) return { vox, sx, sy };
+  const out = new Map();
+  let nsx = face % 2 ? sy : sx, nsy = face % 2 ? sx : sy;
+  for (const [k, hex] of vox) {
+    const [x, y, z] = k.split(",").map(Number);
+    let nx, ny;
+    if (face === 1) { nx = y; ny = sx - 1 - x; }
+    else if (face === 2) { nx = sx - 1 - x; ny = sy - 1 - y; }
+    else { nx = sy - 1 - y; ny = x; }
+    out.set(nx + "," + ny + "," + z, hex);
+  }
+  return { vox: out, sx: nsx, sy: nsy };
+}
+
+const cache = new Map();
+
+// render a model at a given facing and voxel-edge size E -> { canvas, ax, ay }
+// ax/ay is where the model's ground-centre sits inside the sprite, so the caller blits
+// the sprite at (screenX - ax, screenY - ay).
+export function voxelSprite(name, model, face, E) {
+  const key = `${name}|${face}|${E}`;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+
+  const built = buildVoxels(model);
+  const { vox, sx, sy } = rotate(built.vox, built.sx, built.sy, face & 3);
+  const E2 = E / 2;
+  const P = (X, Y, Z) => ({ x: (X - Y) * E, y: (X + Y) * E2 - Z * E });
+
+  // screen bounds over every voxel corner
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for (const k of vox.keys()) {
+    const [x, y, z] = k.split(",").map(Number);
+    for (const [dx, dy, dz] of [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1], [1, 1, 0], [0, 1, 0], [1, 0, 0]]) {
+      const p = P(x + dx, y + dy, z + dz);
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+  }
+  const pad = 2, w = Math.ceil(maxX - minX) + pad * 2, h = Math.ceil(maxY - minY) + pad * 2;
+  const off = makeOffscreen(w, h);
+  if (!off) { cache.set(key, null); return null; }
+  const ctx = off.getContext("2d");
+  const ox = -minX + pad, oy = -minY + pad;
+  const sp = (X, Y, Z) => { const p = P(X, Y, Z); return { x: p.x + ox, y: p.y + oy }; };
+
+  // back-to-front: by (x+y) then z
+  const keys = [...vox.keys()].sort((a, b) => {
+    const A = a.split(",").map(Number), B = b.split(",").map(Number);
+    return (A[0] + A[1]) - (B[0] + B[1]) || A[2] - B[2];
+  });
+  const has = (x, y, z) => vox.has(x + "," + y + "," + z);
+  const face4 = (a, bb, c, d, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); ctx.fill(); };
+
+  for (const k of keys) {
+    const [x, y, z] = k.split(",").map(Number);
+    const hex = vox.get(k);
+    if (!has(x, y, z + 1)) face4(sp(x, y, z + 1), sp(x + 1, y, z + 1), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "top"));
+    if (!has(x + 1, y, z)) face4(sp(x + 1, y, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x + 1, y, z + 1), shade(hex, "right"));
+    if (!has(x, y + 1, z)) face4(sp(x, y + 1, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "left"));
+  }
+
+  const base = sp(sx / 2, sy / 2, 0); // ground-centre of the model inside the sprite
+  const sprite = { canvas: off, ax: base.x, ay: base.y };
+  cache.set(key, sprite);
+  return sprite;
+}

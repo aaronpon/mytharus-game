@@ -12,6 +12,7 @@ const { createCanvas } = require("canvas");
 
 global.window = { innerWidth: 100, innerHeight: 100, devicePixelRatio: 1 };
 global.devicePixelRatio = 1;
+global.document = { createElement: () => createCanvas(1, 1) }; // lets voxel.js make offscreen sprites
 
 const out = process.argv[2] || "/tmp/artsheet.png";
 const Z = 3.4;                 // zoom (cube scale)
