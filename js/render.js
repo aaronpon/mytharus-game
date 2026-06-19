@@ -620,9 +620,10 @@ export class Renderer {
     // face
     this._face(cx, by, z, pl.facing);
 
-    // ---- held tool / item in hand (animated while swinging, static when idle) ----
+    // ---- held tool / item, anchored to the (right) hand ----
     const side = pl.facing === 1 ? -1 : 1;
-    const hx = cx + side * 5 * z, hy = by - 9 * z;
+    const hx = cx + side * 7.5 * z + fx, hy = by - 2.5 * z - sw; // matches the right-hand cube
+
     if (pl.swingT > 0 && pl.swingTool) {
       const prog = 1 - pl.swingT / pl.swingMax;
       const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0; // wind-up -> strike
@@ -671,6 +672,7 @@ export class Renderer {
       gx: o.x, gy: o.y, facing: o.facing, moving: o.moving, animT: (env.now || 0) + (o.x + o.y),
       swingT: 0, swingTool: null,
       equip: o.equip === "item" ? { kind: "item", color: "#cdbd8a" } : { kind: "tool", tool: o.equip || "hand" },
+      weaponTier: o.weaponTier || 0, armorTier: o.armorTier || 0,
     };
     this._player(cx, cy, z, pl);
     // name tag
@@ -785,11 +787,12 @@ export class Renderer {
     cube(fwd[0] * 0.2, fwd[1] * 0.2, 6, bw, bd, 12, fur);
     cube(fwd[0] * 0.0, fwd[1] * 0.0, 18.5, bw - 0.1, bd - 0.1, 2, dark); // shoulder hump
     leg(0.32, -0.2, Math.max(0, gait) * 2); leg(0.32, 0.2, Math.max(0, -gait) * 2);
-    // big head + round ears + muzzle
+    // big head + round ears + short muzzle
     cube(fwd[0] * 0.52, fwd[1] * 0.52, 12, 0.54, 0.54, 13, fur);
-    cube(fwd[0] * 0.82, fwd[1] * 0.82, 13, 0.3, 0.3, 5, muz);
+    cube(fwd[0] * 0.64, fwd[1] * 0.64, 12, 0.3, 0.3, 4, muz);                 // short snout
+    cube(fwd[0] * 0.8, fwd[1] * 0.8, 12.5, 0.12, 0.12, 2.5, "#241a14");        // nose tip
     for (const s of [-0.2, 0.2]) cube(fwd[0] * 0.44 + side[0] * s, fwd[1] * 0.44 + side[1] * s, 24, 0.13, 0.13, 4, fur); // round ears
-    eyes(0.64, 19, 0.16, "#1a1a1a");
+    eyes(0.6, 17, 0.18, "#f0c84a"); // amber eyes (visible on dark fur)
   }
 
   _chicken(cx, cy, z, m) {

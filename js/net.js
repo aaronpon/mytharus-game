@@ -22,7 +22,7 @@ export class Net {
     const out = [];
     this.room.state.players.forEach((p, id) => {
       if (id === this.self) return;
-      out.push({ id, x: p.x, y: p.y, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health });
+      out.push({ id, x: p.x, y: p.y, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health, weaponTier: p.weaponTier, armorTier: p.armorTier });
     });
     return out;
   }

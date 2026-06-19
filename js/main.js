@@ -418,7 +418,7 @@ function handleTap(sx, sy) {
   const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
   const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
     env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
-  if (inRange(t.x, t.y) && (validForTool(tool, t) || hasMob || hasFoe)) {
+  if (inRange(t.x, t.y) && (validForTool(tool, t) || hasMob || hasFoe || ripeCropAt(t))) {
     player.nav = null;
     useToolAt(t);
   } else {
@@ -445,6 +445,16 @@ function inRange(tx, ty) {
   const dx = tx - player.gx, dy = ty - player.gy;
   return Math.hypot(dx, dy) <= 1.9;
 }
+function ripeCropAt(t) {
+  if (!activeWorld.inBounds(t.x, t.y)) return false;
+  const c = activeWorld.crops.get(activeWorld.idx(t.x, t.y));
+  return !!c && c.stage >= CROPS[c.crop].stages - 1;
+}
+function ripeCropNear() {
+  const px = Math.round(player.gx), py = Math.round(player.gy);
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (ripeCropAt({ x: px + dx, y: py + dy })) return true;
+  return false;
+}
 
 function useTool() { useToolAt(env.target); }
 
@@ -463,6 +473,12 @@ function useToolAt(t) {
   if (tool === "rod") { startFishing(t); return; }
   if (attackRemotePlayers(t)) return;                   // PvP strike (arena only)
   if (attackMobs(t)) return;                            // a mob on/near the tile takes the hit
+  // a ripe crop harvests with ANY tool (just tap it)
+  if (ripeCropAt(t)) {
+    const crop = activeWorld.harvest(t.x, t.y);
+    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); }
+    return;
+  }
 
   const cost = ENERGY_COST[tool] || 0;
   if (cost && player.energy < cost) { flash("Too tired — sleep or eat something"); return; }
@@ -758,6 +774,7 @@ function update(dt) {
     net.sendMove({
       x: player.gx, y: player.gy, facing: player.facing, moving: player.moving,
       inside, equip: player.equip.kind === "tool" ? player.equip.tool : "item",
+      weaponTier: player.weaponTier, armorTier: player.armorTier,
     });
   }
   env.remotePlayers = net.others().filter((o) => !!o.inside === inside);
@@ -900,6 +917,9 @@ function updateContextHint() {
   } else if (nearBed()) {
     elHint.textContent = "Bed — Use/Space: sleep until morning";
     elHint.classList.add("show");
+  } else if (ripeCropNear()) {
+    elHint.textContent = "Ripe crop — tap it (or E) to harvest";
+    elHint.classList.add("show");
   } else {
     elHint.classList.remove("show");
   }
@@ -918,6 +938,14 @@ const loginNote = document.getElementById("login-note");
 const authToggle = document.getElementById("auth-toggle");
 const AUTH_BASE = "https://jailmine.co.uk/mytharus-auth";
 let authMode = "login"; // or "register"
+
+// remember the session so players don't re-login every visit
+const AUTH_STORE = "mytharus_auth";
+function saveAuth(token, name) { try { localStorage.setItem(AUTH_STORE, JSON.stringify({ token, name })); } catch { /* private mode */ } }
+function loadAuth() { try { return JSON.parse(localStorage.getItem(AUTH_STORE) || "null"); } catch { return null; } }
+function clearAuth() { try { localStorage.removeItem(AUTH_STORE); } catch { /* ignore */ } }
+function tokenExp(token) { try { const payload = atob(String(token).split(".")[0].replace(/-/g, "+").replace(/_/g, "/")); return Number(payload.slice(payload.lastIndexOf(".") + 1)); } catch { return 0; } }
+function tokenValid(token) { return !!token && Date.now() < tokenExp(token) - 30000; }
 
 function applyAuthMode() {
   loginErr.textContent = "";
@@ -972,7 +1000,7 @@ startBtn.addEventListener("click", async () => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: u, password: p }),
     });
-    if (resp.ok) { const d = await resp.json(); beginGame(d.name || u, d.token); return; }
+    if (resp.ok) { const d = await resp.json(); if (d.token) saveAuth(d.token, d.name || u); beginGame(d.name || u, d.token); return; }
     let msg = "Something went wrong — try again";
     try { msg = (await resp.json()).error || msg; } catch { /* keep default */ }
     loginErr.textContent = msg;
@@ -1082,6 +1110,7 @@ function toggleInventory(force) {
   else invEl.classList.add("hidden");
 }
 document.getElementById("inv-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(); });
+document.getElementById("logout-btn").addEventListener("click", () => { saveGame(); clearAuth(); location.reload(); });
 document.getElementById("inv-close").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(false); });
 invEl.addEventListener("click", (e) => {
   // ignore the tap that opened it (mobile ghost-click) before backdrop-closing
@@ -1239,3 +1268,10 @@ window.__mytharus = {
   get fishing() { return fishing; },
   set fishing(v) { fishing = v; },
 };
+
+// remembered session -> skip the login screen entirely
+{
+  const a = loadAuth();
+  if (a && tokenValid(a.token)) beginGame(a.name, a.token);
+  else if (a) clearAuth();
+}

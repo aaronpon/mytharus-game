@@ -39,6 +39,8 @@ defineTypes(Player, {
   inside: "boolean", // indoors vs outdoors (so we only draw co-located players)
   coins: "number",   // server-authoritative Mytharus Coins balance
   health: "number",  // server-authoritative health (for PvP)
+  weaponTier: "uint8", // equipped gear (cosmetic sync so others see it)
+  armorTier: "uint8",
 });
 
 class State extends Schema {
@@ -125,6 +127,9 @@ class MytharusRoom extends Room {
       if (typeof m.moving === "boolean") p.moving = m.moving;
       if (typeof m.inside === "boolean") p.inside = m.inside;
       if (typeof m.equip === "string") p.equip = m.equip.slice(0, 12);
+      const wt = num(m.weaponTier, 0, 3), at = num(m.armorTier, 0, 3);
+      if (wt !== null) p.weaponTier = wt;
+      if (at !== null) p.armorTier = at;
     });
 
     // name is set authoritatively from the signed token at join — ignore client-set names
