@@ -389,6 +389,12 @@ export class Renderer {
       this.flat(cx, cy, z, "#7a5230", "rgba(50,34,18,0.6)", 0.7);
       return;
     }
+    if (p.type === "stump") {
+      this._shadow(cx, cy, z, 8);
+      this.box(cx, cy, z, 5, "#5f4126", 0.3, true);          // short trunk
+      this.box(cx, cy - 5 * z, z, 0.8, "#9a7242", 0.26, true); // pale cut top
+      return;
+    }
     if (p.type === "tree") {
       const v = (p.variant || 0) % 3;
       this._shadow(cx, cy, z, 11);

@@ -231,8 +231,8 @@ export class World {
     if (p.type === "tree" || p.type === "rock") {
       p.hp -= 1;
       if (p.hp <= 0) {
-        this.props[i] = null;
-        return p.type === "tree" ? "wood" : "stone";
+        if (p.type === "tree") { this.props[i] = { type: "stump", variant: p.variant }; return "wood"; }
+        this.props[i] = null; return "stone";
       }
       return "hit";
     }

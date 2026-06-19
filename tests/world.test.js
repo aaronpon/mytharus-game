@@ -93,8 +93,8 @@ test("chopping a tree and mining a rock yield loot then clear the tile", () => {
   const hp = w.props[ti].hp;
   for (let k = 0; k < hp - 1; k++) assert.equal(w.hitProp(tx, ty), "hit");
   assert.equal(w.hitProp(tx, ty), "wood");
-  assert.equal(w.props[ti], null, "tree removed after final hit");
-  assert.equal(w.isSolid(tx, ty), false, "tile walkable after chopping");
+  assert.equal(w.props[ti].type, "stump", "chopped tree leaves a stump");
+  assert.equal(w.isSolid(tx, ty), false, "tile walkable after chopping (stump isn't solid)");
 });
 
 test("interior is an enclosed room with an exit and a bed", () => {

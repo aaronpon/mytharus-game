@@ -31,6 +31,8 @@ const player = {
 };
 let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
+const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
+let regrowAccum = 0;
 
 // transient visual effects
 const particles = [];      // {wx,wy,z,vx,vy,vz,life,max,color,size}
@@ -204,7 +206,10 @@ function loadGame() {
     if (!d || d.seed !== world.seed) return false;
     if (Array.isArray(d.ground) && d.ground.length === world.ground.length) world.ground.set(d.ground);
     world.props.fill(null);
-    for (const [i, t, v, hp, b] of d.props || []) world.props[i] = { type: t, variant: v, hp, berries: !!b };
+    for (const [i, t, v, hp, b] of d.props || []) {
+      world.props[i] = { type: t, variant: v, hp, berries: !!b };
+      if (t === "stump") world.props[i].regrowAt = performance.now() / 1000 + TREE_REGROW;
+    }
     world.crops.clear();
     for (const [i, c, s, g, w] of d.crops || []) if (CROPS[c]) world.crops.set(i, { crop: c, stage: s, growth: g, watered: !!w });
     if (typeof d.px === "number") placePlayer(d.px, d.py);
@@ -422,7 +427,11 @@ function useToolAt(t) {
       swing("axe"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
-      if (r === "wood") { inv.wood += 2; flash("Chopped! +2 wood"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30); }
+      if (r === "wood") {
+        inv.wood += 2; flash("Chopped! +2 wood"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
+        const st = activeWorld.props[activeWorld.idx(t.x, t.y)]; // a stump now — regrows later
+        if (st && st.type === "stump") st.regrowAt = performance.now() / 1000 + TREE_REGROW;
+      }
     }
   } else if (tool === "pick") {
     if (prop && prop.type === "rock") {
@@ -656,6 +665,18 @@ function update(dt) {
     const p = shakingProps[i];
     p.shakeT -= dt;
     if (p.shakeT <= 0) { p.shakeT = 0; shakingProps.splice(i, 1); }
+  }
+  // regrow chopped trees from their stumps after TREE_REGROW seconds (scan ~every 2s)
+  regrowAccum += dt;
+  if (regrowAccum >= 2) {
+    regrowAccum = 0;
+    const tnow = performance.now() / 1000;
+    for (let i = 0; i < world.props.length; i++) {
+      const p = world.props[i];
+      if (p && p.type === "stump" && p.regrowAt && tnow >= p.regrowAt) {
+        world.props[i] = { type: "tree", variant: p.variant || 0, hp: 3 };
+      }
+    }
   }
 
   // time — timeScale is game-minutes per real second
