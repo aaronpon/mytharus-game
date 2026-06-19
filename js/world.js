@@ -41,6 +41,16 @@ export const CROPS = {
   corn:       { name: "Corn",       stages: 6, daysPerStage: 1, sell: 140, seed: 45, color: "#e8c33a" },
   wheat:      { name: "Wheat",      stages: 4, daysPerStage: 1, sell: 55,  seed: 18, color: "#d8c46a" },
   pumpkin:    { name: "Pumpkin",    stages: 6, daysPerStage: 2, sell: 320, seed: 60, color: "#cf7b34" },
+  parsnip:    { name: "Parsnip",    stages: 4, daysPerStage: 1, sell: 50,  seed: 16, color: "#e6ddb8" },
+  cauliflower:{ name: "Cauliflower",stages: 5, daysPerStage: 1, sell: 130, seed: 40, color: "#eef0e4" },
+  kale:       { name: "Kale",       stages: 4, daysPerStage: 1, sell: 85,  seed: 28, color: "#4f8a45" },
+  beet:       { name: "Beet",       stages: 4, daysPerStage: 1, sell: 80,  seed: 24, color: "#a23b66" },
+  melon:      { name: "Melon",      stages: 6, daysPerStage: 2, sell: 260, seed: 50, color: "#5fae54" },
+  blueberry:  { name: "Blueberry",  stages: 5, daysPerStage: 1, sell: 150, seed: 45, color: "#4a6bd0" },
+  eggplant:   { name: "Eggplant",   stages: 5, daysPerStage: 1, sell: 120, seed: 38, color: "#7a3f9e" },
+  grape:      { name: "Grape",      stages: 5, daysPerStage: 1, sell: 175, seed: 48, color: "#8e5fc4" },
+  sunflower:  { name: "Sunflower",  stages: 5, daysPerStage: 1, sell: 100, seed: 32, color: "#f0c233" },
+  hotpepper:  { name: "Hot Pepper", stages: 5, daysPerStage: 1, sell: 145, seed: 42, color: "#d63a2a" },
 };
 
 export class World {

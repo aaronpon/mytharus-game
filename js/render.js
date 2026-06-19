@@ -59,6 +59,30 @@ function hexScale(hex, f) {
   const cl = (v) => Math.max(0, Math.min(255, Math.round(v * f)));
   return `rgb(${cl((n >> 16) & 255)},${cl((n >> 8) & 255)},${cl(n & 255)})`;
 }
+// scale a "#rrggbb" hex by a factor, returning hex (box() needs a hex baseHex)
+function hexShade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const cl = (v) => Math.max(0, Math.min(255, Math.round(v * f)));
+  const r = cl((n >> 16) & 255), g = cl((n >> 8) & 255), b = cl(n & 255);
+  return "#" + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+}
+// deterministic 32-bit hash of a string (for name-seeded remote-player looks)
+function strHash(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+// fallback appearance when none is supplied
+export const DEFAULT_LOOK = { skin: "#e0b48a", hair: "#e8c33a", hairStyle: "short", shirt: "#3d6cc0", pants: "#2e3550" };
+// pick a stable, varied look for a remote player from their name + an options table
+function looksFromName(name, L) {
+  const h = strHash(name);
+  const pick = (arr, shift) => arr[(h >>> shift) % arr.length];
+  return {
+    skin: pick(L.skin, 0), hair: pick(L.hair, 4), hairStyle: pick(L.hairStyle, 9),
+    shirt: pick(L.shirt, 14), pants: pick(L.pants, 20),
+  };
+}
 
 export class Renderer {
   constructor(canvas) {
@@ -665,32 +689,45 @@ export class Renderer {
   }
 
   _player(cx, cy, z, pl) {
+    const A = pl.appearance || DEFAULT_LOOK;
+    const skin = A.skin || DEFAULT_LOOK.skin;
+    const shirt = A.shirt || DEFAULT_LOOK.shirt;
+    const pants = A.pants || DEFAULT_LOOK.pants;
+    const sleeve = hexShade(shirt, 0.88);
     const bob = pl.moving ? Math.abs(Math.sin(pl.animT * 9)) * 2 * z : 0;
     this._shadow(cx, cy, z, 7);
     const by = cy - bob;
-    this.box(cx, by, z, 9, "#2e3550", 0.34, true);       // trousers
-    this.box(cx, by - 9 * z, z, 7, "#3d6cc0", 0.34, true); // jacket
+    this.box(cx, by, z, 9, pants, 0.34, true);          // trousers
+    this.box(cx, by - 9 * z, z, 7, shirt, 0.34, true);  // shirt
     if (pl.armorTier > 0) this._armor(cx, by, z, pl.armorTier); // worn armour
-    // rectangular arms that sway opposite phase while walking; nudge toward the
+
+    // voxel arms swing as opposite-phase pendulums while walking; the right arm
+    // lifts and snaps forward during a tool/weapon swing. Arms nudge toward the
     // facing side so they sit on the body when turned left/right.
-    const sw = pl.moving ? Math.sin(pl.animT * 9) * 3 * z : 0;
+    const walkSw = pl.moving ? Math.sin(pl.animT * 9) * 4 * z : 0;
     const fx = pl.facing === 2 ? 2 * z : pl.facing === 1 ? -2 * z : 0;
     const ax = 8.5 * z;
-    this.box(cx - ax + fx, by - 2 * z + sw, z, 11, "#345f9e", 0.12, true); // left sleeve
-    this.box(cx - ax + fx, by - 2 * z + sw, z, 2.6, "#e0b48a", 0.12, true); // left hand
-    this.box(cx + ax + fx, by - 2 * z - sw, z, 11, "#345f9e", 0.12, true); // right sleeve
-    this.box(cx + ax + fx, by - 2 * z - sw, z, 2.6, "#e0b48a", 0.12, true); // right hand
-    this.box(cx, by - 16 * z, z, 7, "#e0b48a", 0.34, true); // head
-    this.box(cx, by - 23 * z, z, 3, "#e8c33a", 0.34, true); // hair
+    let rLift = -walkSw, swinging = false;
+    if (pl.swingT > 0 && pl.swingMax) { // mid-swing: right arm rises with the strike
+      const p = 1 - pl.swingT / pl.swingMax;
+      rLift = -Math.sin(p * Math.PI) * 7 * z - 2 * z;
+      swinging = true;
+    }
+    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 11, sleeve, 0.12, true); // left sleeve
+    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 2.6, skin, 0.12, true);  // left hand
+    this.box(cx + ax + fx, by - 2 * z + rLift, z, 11, sleeve, 0.12, true);  // right sleeve
+    this.box(cx + ax + fx, by - 2 * z + rLift, z, 2.6, skin, 0.12, true);   // right hand
+    this.box(cx, by - 16 * z, z, 7, skin, 0.34, true); // head
+    this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair);
 
     // face
     this._face(cx, by, z, pl.facing);
 
-    // ---- held tool / item, anchored to the (right) hand ----
+    // ---- held tool / item, anchored to the (right) hand (follows the swing lift) ----
     const side = pl.facing === 1 ? -1 : 1;
-    const hx = cx + side * 7.5 * z + fx, hy = by - 2.5 * z - sw; // matches the right-hand cube
+    const hx = cx + side * 7.5 * z + fx, hy = by - 2.5 * z + rLift; // matches the right-hand cube
 
-    if (pl.swingT > 0 && pl.swingTool) {
+    if (swinging && pl.swingTool) {
       const prog = 1 - pl.swingT / pl.swingMax;
       const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0; // wind-up -> strike
       if (pl.swingTool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * ang);
@@ -699,6 +736,22 @@ export class Renderer {
       if (pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
       else if (pl.equip.tool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * 0.5);
       else if (pl.equip.tool && pl.equip.tool !== "hand") this._heldTool(hx, hy, z, pl.equip.tool, side * 0.5);
+    }
+  }
+
+  // hairstyle on top of the head (head sits at by-16z, ~7 tall, crown near by-23z)
+  _hair(cx, by, z, style, color) {
+    if (style === "bald") return;
+    if (style === "mohawk") { this.box(cx, by - 24 * z, z, 5, color, 0.16, true); return; }
+    this.box(cx, by - 23 * z, z, 3, color, 0.34, true); // base cap (also "short")
+    if (style === "long") {
+      this.box(cx - 5 * z, by - 17 * z, z, 6, color, 0.12, true);
+      this.box(cx + 5 * z, by - 17 * z, z, 6, color, 0.12, true);
+    } else if (style === "ponytail") {
+      this.box(cx, by - 19 * z, z, 6, color, 0.1, true);
+    } else if (style === "spiky") {
+      this.box(cx - 2.2 * z, by - 25 * z, z, 2, color, 0.1, true);
+      this.box(cx + 2.2 * z, by - 25 * z, z, 2, color, 0.1, true);
     }
   }
 
@@ -842,6 +895,8 @@ export class Renderer {
       swingT: 0, swingTool: null,
       equip: o.equip === "item" ? { kind: "item", color: "#cdbd8a" } : { kind: "tool", tool: o.equip || "hand" },
       weaponTier: o.weaponTier || 0, armorTier: o.armorTier || 0,
+      // until the server syncs appearance, derive a distinct look from the name
+      appearance: o.appearance || (this.looks ? looksFromName(o.name || "farmer", this.looks) : DEFAULT_LOOK),
     };
     this._player(cx, cy, z, pl);
     // name tag

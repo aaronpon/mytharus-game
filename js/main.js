@@ -1,7 +1,17 @@
 import { World, CROPS, FISH, T, makeInterior, inPvpZone, PVP_ZONES } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
-import { Renderer } from "./render.js";
+import { Renderer, DEFAULT_LOOK } from "./render.js";
 import { Net } from "./net.js";
+
+// character customization palettes (the start-screen customizer offers these)
+const LOOKS = {
+  skin:      ["#f4d0b0", "#e0b48a", "#c89568", "#a36f44", "#7a5230", "#5a3a22"],
+  hair:      ["#2a1c10", "#5a3a1c", "#8a5a2a", "#caa14a", "#e8c33a", "#d23b32", "#b0b0b0", "#3a4a6a", "#8a3a8a", "#3a8a6a"],
+  hairStyle: ["short", "long", "ponytail", "spiky", "mohawk", "bald"],
+  shirt:     ["#3d6cc0", "#c0392b", "#27ae60", "#8e44ad", "#e67e22", "#16a085", "#2c3e50", "#d4ac0d", "#e84393"],
+  pants:     ["#2e3550", "#4a3a2a", "#2c2c2c", "#3a5a3a", "#5a2a3a", "#6a5a3a", "#34495e"],
+};
+const LOOK_LABELS = { skin: "Skin", hair: "Hair Color", hairStyle: "Hair Style", shirt: "Shirt", pants: "Pants" };
 
 // ---------------- setup ----------------
 const canvas = document.getElementById("game");
@@ -29,7 +39,9 @@ const player = {
   health: 100, maxHealth: 100,
   energy: 100, maxEnergy: 100,
   weaponTier: 0, armorTier: 0,
+  appearance: { ...DEFAULT_LOOK }, // customizable look (skin/hair/hairStyle/shirt/pants)
 };
+renderer.looks = LOOKS; // lets the renderer derive name-seeded looks for remote players
 // gear sold by the trader
 const WEAPONS = [
   { name: "Wooden Sword", price: 80,  dmg: 16, color: "#8a5e34" },
@@ -132,6 +144,11 @@ const MOB_TYPES = {
   boar:    { speed: 2.0, aggro: 5.0, hp: 45, dmg: 10, attackCd: 1.3, meat: 2, label: "Boar",    blood: "#6b4a32" },
   bear:    { speed: 1.7, aggro: 5.5, hp: 75, dmg: 17, attackCd: 1.5, meat: 3, label: "Bear",    blood: "#5a3d28" },
   chicken: { speed: 2.7, aggro: 0,   hp: 8,  dmg: 0,  attackCd: 1,   meat: 1, label: "Chicken", blood: "#f2efe6", passive: true, fleeRange: 5 },
+  cow:     { speed: 1.3, aggro: 0,   hp: 60, dmg: 0,  attackCd: 1,   meat: 4, label: "Cow",     blood: "#efe9dd", passive: true, fleeRange: 3 },
+  sheep:   { speed: 1.5, aggro: 0,   hp: 40, dmg: 0,  attackCd: 1,   meat: 2, label: "Sheep",   blood: "#f1ede2", passive: true, fleeRange: 4 },
+  rabbit:  { speed: 3.3, aggro: 0,   hp: 6,  dmg: 0,  attackCd: 1,   meat: 1, label: "Rabbit",  blood: "#a98a6a", passive: true, fleeRange: 7 },
+  slime:   { speed: 1.4, aggro: 5.0, hp: 25, dmg: 6,  attackCd: 1.2, meat: 0, label: "Slime",   blood: "#5fb84a" },
+  snake:   { speed: 2.6, aggro: 5.5, hp: 18, dmg: 9,  attackCd: 1.0, meat: 1, label: "Snake",   blood: "#6aa83f" },
 };
 function spawnMob(type) {
   const def = MOB_TYPES[type];
@@ -149,6 +166,11 @@ function spawnMobs() {
   for (let i = 0; i < 4; i++) spawnMob("boar");
   for (let i = 0; i < 2; i++) spawnMob("bear");
   for (let i = 0; i < 7; i++) spawnMob("chicken");
+  for (let i = 0; i < 3; i++) spawnMob("cow");
+  for (let i = 0; i < 4; i++) spawnMob("sheep");
+  for (let i = 0; i < 6; i++) spawnMob("rabbit");
+  for (let i = 0; i < 4; i++) spawnMob("slime");
+  for (let i = 0; i < 3; i++) spawnMob("snake");
 }
 function updateMobs(dt) {
   for (const m of mobs) {
@@ -301,6 +323,7 @@ function saveGame() {
       flint: inv.flint, cookedFish: inv.cookedFish, cookedMeat: inv.cookedMeat,
       bank: inv.bank,
       selectedSeed: inv.selectedSeed,
+      appearance: player.appearance,
       ground: Array.from(world.ground), props, crops,
     }));
   } catch { /* private mode / quota — ignore */ }
@@ -336,6 +359,10 @@ function loadGame() {
     inv.wood = d.wood || 0; inv.stone = d.stone || 0; inv.berry = d.berry || 0; inv.meat = d.meat || 0;
     inv.flint = d.flint || 0; inv.cookedFish = d.cookedFish || 0; inv.cookedMeat = d.cookedMeat || 0;
     if (d.selectedSeed && CROPS[d.selectedSeed]) inv.selectedSeed = d.selectedSeed;
+    if (!lookEdited && d.appearance && typeof d.appearance === "object") {
+      for (const k of Object.keys(DEFAULT_LOOK)) if (typeof d.appearance[k] === "string") player.appearance[k] = d.appearance[k];
+      if (typeof refreshCustomSel === "function") refreshCustomSel();
+    }
     updateHud(); updateHotbar(); updateHealth(); updateEnergy();
     return true;
   } catch { return false; }
@@ -1089,6 +1116,54 @@ function updateContextHint() {
 // ---------------- boot ----------------
 function onResize() { renderer.resize(cam); }
 addEventListener("resize", onResize);
+
+// ---- character customizer (start screen) ----
+let lookEdited = false; // true once the player picks a look; then it wins over the save
+const avatarCanvas = document.getElementById("avatar");
+const customOpts = document.getElementById("custom-opts");
+function drawAvatar() {
+  if (!avatarCanvas) return;
+  const g = avatarCanvas.getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, avatarCanvas.width, avatarCanvas.height);
+  const prevCtx = renderer.ctx, prevDpr = renderer.dpr;
+  renderer.ctx = g; renderer.dpr = 1; // borrow the renderer's voxel pipeline for the preview
+  renderer._player(avatarCanvas.width / 2, avatarCanvas.height - 16, 2.5, {
+    facing: 0, moving: false, animT: 0, appearance: player.appearance,
+    swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0,
+  });
+  renderer.ctx = prevCtx; renderer.dpr = prevDpr;
+}
+function refreshCustomSel() {
+  if (!customOpts) return;
+  customOpts.querySelectorAll(".cust-sw").forEach((b) => b.classList.toggle("sel", b.dataset.val === player.appearance[b.dataset.key]));
+}
+function buildCustomizer() {
+  if (!customOpts) return;
+  customOpts.innerHTML = "";
+  for (const key of ["skin", "hair", "hairStyle", "shirt", "pants"]) {
+    const row = document.createElement("div"); row.className = "cust-row";
+    const lbl = document.createElement("div"); lbl.className = "cust-label"; lbl.textContent = LOOK_LABELS[key];
+    const sws = document.createElement("div"); sws.className = "cust-swatches";
+    for (const val of LOOKS[key]) {
+      const b = document.createElement("button");
+      b.className = "cust-sw" + (key === "hairStyle" ? " text" : "");
+      b.dataset.key = key; b.dataset.val = val;
+      if (key === "hairStyle") b.textContent = val; else b.style.background = val;
+      if (player.appearance[key] === val) b.classList.add("sel");
+      b.addEventListener("click", () => {
+        player.appearance[key] = val; lookEdited = true;
+        sws.querySelectorAll(".cust-sw").forEach((e) => e.classList.remove("sel"));
+        b.classList.add("sel");
+        drawAvatar();
+      });
+      sws.appendChild(b);
+    }
+    row.appendChild(lbl); row.appendChild(sws); customOpts.appendChild(row);
+  }
+  drawAvatar();
+}
+buildCustomizer();
 
 // ---- title: AuthMe login (temporary, to onboard existing players) ----
 const usernameEl = document.getElementById("username");

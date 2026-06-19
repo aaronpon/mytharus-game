@@ -106,8 +106,15 @@
       <div id="login-error"></div>
       <button id="start-btn" disabled>Enter World</button>
       <div id="auth-toggle">New here? <a id="auth-switch" href="#">Create an account</a></div>
+      <details id="customize">
+        <summary>🎨 Customize your character</summary>
+        <div id="customize-body">
+          <canvas id="avatar" width="120" height="170"></canvas>
+          <div id="custom-opts"></div>
+        </div>
+      </details>
       <div class="controls">
-        <span><b>Desktop:</b> WASD move · 1–6/scroll tools · click use · E interact · Space sleep · −/= zoom</span>
+        <span><b>Desktop:</b> WASD move · 1–6 tools (shift+scroll) · scroll to zoom · click use · E interact · Space sleep</span>
         <span><b>Mobile:</b> tap to walk · tap a tile near you to use the tool · pinch to zoom · Use button to interact</span>
       </div>
     </div>
