@@ -844,7 +844,31 @@ const usernameEl = document.getElementById("username");
 const passwordEl = document.getElementById("password");
 const startBtn = document.getElementById("start-btn");
 const loginErr = document.getElementById("login-error");
-const AUTH_URL = "https://jailmine.co.uk/mytharus-auth/login";
+const loginNote = document.getElementById("login-note");
+const authToggle = document.getElementById("auth-toggle");
+const AUTH_BASE = "https://jailmine.co.uk/mytharus-auth";
+let authMode = "login"; // or "register"
+
+function applyAuthMode() {
+  loginErr.textContent = "";
+  if (authMode === "register") {
+    startBtn.textContent = "Register & Play";
+    loginNote.textContent = "Create a new account (one per network)";
+    authToggle.innerHTML = 'Have an account? <a id="auth-switch" href="#">Sign in</a>';
+    passwordEl.autocomplete = "new-password";
+  } else {
+    startBtn.textContent = "Enter World";
+    loginNote.textContent = "Sign in with your JailMine (Minecraft) account";
+    authToggle.innerHTML = 'New here? <a id="auth-switch" href="#">Create an account</a>';
+    passwordEl.autocomplete = "current-password";
+  }
+  document.getElementById("auth-switch").addEventListener("click", (e) => {
+    e.preventDefault();
+    authMode = authMode === "login" ? "register" : "login";
+    applyAuthMode();
+  });
+}
+applyAuthMode();
 
 const refreshStart = () => { startBtn.disabled = !(usernameEl.value.trim() && passwordEl.value); };
 usernameEl.addEventListener("input", refreshStart);
@@ -869,17 +893,20 @@ startBtn.addEventListener("click", async () => {
   const u = usernameEl.value.trim(), p = passwordEl.value;
   loginErr.textContent = "";
   startBtn.disabled = true;
-  const label = startBtn.textContent; startBtn.textContent = "Signing in…";
+  const label = startBtn.textContent;
+  startBtn.textContent = authMode === "register" ? "Creating…" : "Signing in…";
   try {
-    const resp = await fetch(AUTH_URL, {
+    const resp = await fetch(`${AUTH_BASE}/${authMode}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: u, password: p }),
     });
     if (resp.ok) { const d = await resp.json(); beginGame(d.name || u); return; }
-    loginErr.textContent = resp.status === 401 ? "Wrong username or password" : "Login failed — try again";
+    let msg = "Something went wrong — try again";
+    try { msg = (await resp.json()).error || msg; } catch { /* keep default */ }
+    loginErr.textContent = msg;
     startBtn.textContent = label; refreshStart();
   } catch {
-    // can't reach the login server -> let them in (single-player / offline)
+    // can't reach the auth server -> let them in (single-player / offline)
     beginGame(u);
   }
 });

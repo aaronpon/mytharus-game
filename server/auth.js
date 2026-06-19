@@ -8,6 +8,21 @@ import { DatabaseSync } from "node:sqlite";
 const DB_PATH = process.env.AUTHME_DB || "/home/ec2-user/authlobby/plugins/AuthMe/authme.db";
 let db = null;
 function getDb() { if (!db) db = new DatabaseSync(DB_PATH, { readOnly: true }); return db; }
+// separate read-write handle for registration (login stays read-only)
+let wdb = null;
+function getWriteDb() {
+  if (!wdb) { wdb = new DatabaseSync(DB_PATH); wdb.exec("PRAGMA busy_timeout = 4000;"); }
+  return wdb;
+}
+
+// build an AuthMe-format password hash: $SHA$<salt>$<sha256(sha256(pw)+salt)>
+function hashAuthme(password) {
+  const salt = crypto.randomBytes(8).toString("hex");
+  const inner = crypto.createHash("sha256").update(String(password), "utf8").digest("hex");
+  const outer = crypto.createHash("sha256").update(inner + salt, "utf8").digest("hex");
+  return `$SHA$${salt}$${outer}`;
+}
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,16}$/;
 
 // AuthMe SHA256: stored = "$SHA$<salt>$<hash>", hash = sha256(sha256(pw)+salt)
 function verifyAuthme(password, stored) {
@@ -67,6 +82,36 @@ export function createAuthServer() {
           return send(res, 200, { ok: true, name: row.realname || username });
         } catch {
           return send(res, 400, { ok: false, error: "Bad request" });
+        }
+      });
+      return;
+    }
+    if (req.method === "POST" && path === "/register") {
+      const ip = clientIp(req);
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: "Too many attempts — wait a minute" });
+      let body = "";
+      req.on("data", (c) => { body += c; if (body.length > 4000) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const { username, password } = JSON.parse(body || "{}");
+          const name = String(username || "").trim();
+          if (!USERNAME_RE.test(name)) return send(res, 400, { ok: false, error: "Username must be 3–16 letters, numbers or _" });
+          if (String(password || "").length < 4) return send(res, 400, { ok: false, error: "Password must be at least 4 characters" });
+          const dbw = getWriteDb();
+          const lower = name.toLowerCase();
+          if (dbw.prepare("SELECT 1 FROM authme WHERE username = ?").get(lower)) {
+            return send(res, 409, { ok: false, error: "That username is taken" });
+          }
+          if (dbw.prepare("SELECT 1 FROM authme WHERE regip = ? LIMIT 1").get(ip)) {
+            return send(res, 403, { ok: false, error: "An account has already been registered from this network" });
+          }
+          dbw.prepare(
+            "INSERT INTO authme (username, realname, password, regip, regdate, world, x, y, z, isLogged, hasSession) " +
+            "VALUES (?, ?, ?, ?, ?, 'world', 0, 0, 0, 0, 0)"
+          ).run(lower, name, hashAuthme(String(password)), ip, Date.now());
+          return send(res, 200, { ok: true, name });
+        } catch (e) {
+          return send(res, 400, { ok: false, error: "Registration failed — try again" });
         }
       });
       return;

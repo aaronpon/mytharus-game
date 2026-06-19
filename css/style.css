@@ -189,6 +189,8 @@ canvas#game {
 #username:focus, #password:focus { border-color: var(--accent); }
 #login-note { color: var(--ui-dim); font-size: 11px; letter-spacing: 1px; margin-bottom: 8px; }
 #login-error { color: #e06b54; font-size: 12px; min-height: 16px; margin-bottom: 8px; }
+#auth-toggle { margin-top: 12px; font-size: 12px; color: var(--ui-dim); }
+#auth-toggle a { color: var(--accent); cursor: pointer; text-decoration: underline; }
 #start-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ---------- Chat ---------- */
