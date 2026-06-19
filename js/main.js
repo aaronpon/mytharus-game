@@ -190,7 +190,7 @@ function attackRemotePlayers(t) {
 // ---------------- fishing ----------------
 function startFishing(t) {
   if (!world.inBounds(t.x, t.y) || world.ground[world.idx(t.x, t.y)] !== T.WATER) { flash("Cast toward the water"); return; }
-  if (player.energy < 4) { flash("Too tired to fish — sleep or eat"); return; }
+  if (player.energy < 4) { toast("😴 Too tired to fish — sleep or eat to restore energy."); return; }
   spendEnergy(4);
   fishing = { state: "wait", tile: { x: t.x, y: t.y }, t: 0, biteAt: 1.5 + Math.random() * 3 };
   swing("rod"); flash("Cast! Wait for a bite…"); updateEnergy();
@@ -481,7 +481,7 @@ function useToolAt(t) {
   }
 
   const cost = ENERGY_COST[tool] || 0;
-  if (cost && player.energy < cost) { flash("Too tired — sleep or eat something"); return; }
+  if (cost && player.energy < cost) { toast("😴 No energy left — sleep in your bed or eat to restore it."); return; }
   let acted = false;
 
   if (tool === "hoe") {
@@ -865,7 +865,7 @@ function spendEnergy(cost) {
   const was = player.energy;
   player.energy = Math.max(0, player.energy - cost);
   updateEnergy();
-  if (player.energy <= 0 && was > 0) flash("😴 Out of energy! Sleep in your bed (or eat) to restore it.");
+  if (player.energy <= 0 && was > 0) toast("😴 Out of energy! Sleep in your bed or eat to restore it.");
   else if (player.energy <= 20 && was > 20) flash("⚠️ Energy low — rest or eat soon.");
 }
 
@@ -914,6 +914,15 @@ function flash(msg) {
   elHint.textContent = msg;
   elHint.classList.add("show");
   hintTimer = performance.now() + 1600;
+}
+// prominent toast for important notices (e.g. running out of energy)
+const elToast = document.getElementById("toast");
+let toastTO = null;
+function toast(msg) {
+  elToast.textContent = msg;
+  elToast.classList.add("show");
+  clearTimeout(toastTO);
+  toastTO = setTimeout(() => elToast.classList.remove("show"), 2800);
 }
 const elBuy = document.getElementById("t-buy");
 const elFire = document.getElementById("t-fire");

@@ -321,6 +321,27 @@ body.touch #touch-zoom, body.touch #touch-actions { display: flex; }
 }
 #hint.show { opacity: 1; }
 
+/* prominent toast (important notices like running out of energy) */
+#toast {
+  position: absolute;
+  top: 76px; left: 50%;
+  transform: translate(-50%, -10px);
+  background: rgba(28, 18, 16, 0.92);
+  border: 1px solid #7a3f33;
+  border-radius: 8px;
+  padding: 10px 18px;
+  font-size: 14px; font-weight: 600;
+  color: #ffd9cf;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  text-shadow: 0 1px 2px #000;
+  opacity: 0;
+  transition: opacity .25s, transform .25s;
+  pointer-events: none;
+  max-width: 86vw; text-align: center;
+  z-index: 9;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
 /* ---------- Title ---------- */
 #title {
   position: absolute;
