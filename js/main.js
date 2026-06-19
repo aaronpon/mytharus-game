@@ -60,44 +60,57 @@ function shakeProp(tx, ty) {
   if (p) { p.shakeT = 0.22; if (!shakingProps.includes(p)) shakingProps.push(p); }
 }
 
-// ---------------- mobs (wolves) ----------------
+// ---------------- mobs ----------------
 const mobs = [];
-const WOLF = { speed: 2.3, aggro: 6.5, hp: 30, dmg: 7, attackCd: 1.1 };
-function spawnWolves(n) {
-  let placed = 0, tries = 0;
-  while (placed < n && tries < 800) {
-    tries++;
+const MOB_TYPES = {
+  wolf:    { speed: 2.3, aggro: 6.5, hp: 30, dmg: 7,  attackCd: 1.1, meat: 1, label: "Wolf",    blood: "#8a8f8c" },
+  boar:    { speed: 2.0, aggro: 5.0, hp: 45, dmg: 10, attackCd: 1.3, meat: 2, label: "Boar",    blood: "#6b4a32" },
+  bear:    { speed: 1.7, aggro: 5.5, hp: 75, dmg: 17, attackCd: 1.5, meat: 3, label: "Bear",    blood: "#5a3d28" },
+  chicken: { speed: 2.7, aggro: 0,   hp: 8,  dmg: 0,  attackCd: 1,   meat: 1, label: "Chicken", blood: "#f2efe6", passive: true, fleeRange: 5 },
+};
+function spawnMob(type) {
+  const def = MOB_TYPES[type];
+  for (let tries = 0; tries < 200; tries++) {
     const x = 8 + (Math.random() * (world.w - 16)) | 0;
     const y = 8 + (Math.random() * (world.h - 16)) | 0;
     if (world.isSolid(x, y)) continue;
-    if (Math.hypot(x - world.spawn.x, y - world.spawn.y) < 12) continue; // keep clear of home
-    mobs.push({ x, y, hp: WOLF.hp, maxHp: WOLF.hp, facing: 0, moving: false, animT: Math.random() * 5, state: "wander", wanderT: 0, wdir: 0, attackT: 0, hurtT: 0 });
-    placed++;
+    if (Math.hypot(x - world.spawn.x, y - world.spawn.y) < 12) continue;
+    mobs.push({ type, x, y, hp: def.hp, maxHp: def.hp, facing: 0, moving: false, animT: Math.random() * 5, wanderT: 0, wdir: 0, attackT: 0, hurtT: 0 });
+    return;
   }
+}
+function spawnMobs() {
+  for (let i = 0; i < 6; i++) spawnMob("wolf");
+  for (let i = 0; i < 4; i++) spawnMob("boar");
+  for (let i = 0; i < 2; i++) spawnMob("bear");
+  for (let i = 0; i < 7; i++) spawnMob("chicken");
 }
 function updateMobs(dt) {
   for (const m of mobs) {
+    const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
     if (m.hurtT > 0) m.hurtT -= dt;
     if (m.attackT > 0) m.attackT -= dt;
-    if (inside) { m.moving = false; continue; }      // wolves pause while you're indoors
+    if (inside) { m.moving = false; continue; }
     const dx = player.gx - m.x, dy = player.gy - m.y, dist = Math.hypot(dx, dy);
-    let mvx = 0, mvy = 0;
-    if (dist < WOLF.aggro) {
-      m.state = "chase";
+    let mvx = 0, mvy = 0, chasing = false;
+    if (def.passive) {
+      // flee the player when close, otherwise wander
+      if (dist < (def.fleeRange || 5)) { chasing = true; if (dist > 0.1) { mvx = -dx / dist; mvy = -dy / dist; } }
+      else { m.wanderT -= dt; if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; } mvx = Math.cos(m.wdir) * 0.5; mvy = Math.sin(m.wdir) * 0.5; }
+    } else if (dist < def.aggro) {
+      chasing = true;
       if (dist > 1.0) { mvx = dx / dist; mvy = dy / dist; }
-      if (dist < 1.35 && m.attackT <= 0) {           // bite
-        m.attackT = WOLF.attackCd;
-        player.health = Math.max(0, player.health - WOLF.dmg);
+      if (dist < 1.4 && m.attackT <= 0) {
+        m.attackT = def.attackCd;
+        player.health = Math.max(0, player.health - def.dmg);
         env.hurt = 0.35; spawnParticles(player.gx, player.gy, "#c0392b", 5, 16);
         if (player.health <= 0) respawnPlayer();
       }
     } else {
-      m.state = "wander";
-      m.wanderT -= dt;
-      if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; }
+      m.wanderT -= dt; if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; }
       mvx = Math.cos(m.wdir) * 0.5; mvy = Math.sin(m.wdir) * 0.5;
     }
-    const sp = WOLF.speed * (m.state === "chase" ? 1 : 0.5) * dt;
+    const sp = def.speed * (chasing ? 1 : 0.5) * dt;
     const nx = m.x + mvx * sp, ny = m.y + mvy * sp;
     if (!world.isSolid(Math.round(nx), Math.round(m.y))) m.x = nx;
     if (!world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
@@ -123,13 +136,14 @@ function attackMobs(t) {
   if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
     best.x += kx / kl * 0.5; best.y += ky / kl * 0.5;
   }
-  spawnParticles(best.x, best.y, "#b3503c", 6, 22);
+  const def = MOB_TYPES[best.type] || MOB_TYPES.wolf;
+  spawnParticles(best.x, best.y, def.blood, 6, 22);
   if (best.hp <= 0) {
     mobs.splice(mobs.indexOf(best), 1);
-    inv.meat = (inv.meat || 0) + 1;
-    flash("Wolf defeated! +1 meat");
-    spawnParticles(best.x, best.y, "#8a8f8c", 12, 30);
-  } else flash("Hit the wolf");
+    inv.meat = (inv.meat || 0) + def.meat;
+    flash(`${def.label} defeated! +${def.meat} meat`);
+    spawnParticles(best.x, best.y, def.blood, 12, 30);
+  } else flash(`Hit the ${def.label.toLowerCase()}`);
   return true;
 }
 function respawnPlayer() {
@@ -1093,7 +1107,7 @@ buildHotbar();
 updateHud();
 updateHealth();
 updateEnergy();
-spawnWolves(8);
+spawnMobs();
 onResize();
 requestAnimationFrame(loop);
 
