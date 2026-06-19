@@ -4,6 +4,7 @@
 import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
+import { createAuthServer } from "./auth.js";
 
 // ---- schema (non-decorator API, since this is plain JS) ----
 class Player extends Schema {}
@@ -90,4 +91,6 @@ if (runDirectly) {
   const port = Number(process.env.PORT) || 2567;
   createServer().listen(port);
   console.log(`Mytharus multiplayer server listening on :${port}`);
+  const authPort = Number(process.env.AUTH_PORT) || 2568;
+  createAuthServer().listen(authPort, () => console.log(`Mytharus auth (AuthMe) listening on :${authPort}`));
 }

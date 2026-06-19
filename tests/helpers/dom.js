@@ -64,6 +64,8 @@ export function setupDom() {
     setItem: (k, v) => _ls.set(k, String(v)),
     removeItem: (k) => _ls.delete(k),
   };
+  // no network in tests: login falls back to the offline path (game still starts)
+  global.fetch = () => Promise.reject(new Error("offline-test"));
 
   const rafQ = [];
   global.requestAnimationFrame = (cb) => { rafQ.push(cb); return rafQ.length; };

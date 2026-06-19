@@ -154,7 +154,7 @@ canvas#game {
 .inv-item.clickable:active { transform: translateY(0); }
 
 /* ---------- Username (title) ---------- */
-#username {
+#username, #password {
   background: #15170f;
   border: 2px solid #5a6150;
   color: var(--ui-text);
@@ -164,11 +164,13 @@ canvas#game {
   text-align: center;
   padding: 10px 14px;
   border-radius: 6px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   width: 240px;
   outline: none;
 }
-#username:focus { border-color: var(--accent); }
+#username:focus, #password:focus { border-color: var(--accent); }
+#login-note { color: var(--ui-dim); font-size: 11px; letter-spacing: 1px; margin-bottom: 8px; }
+#login-error { color: #e06b54; font-size: 12px; min-height: 16px; margin-bottom: 8px; }
 #start-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ---------- Chat ---------- */

@@ -723,24 +723,49 @@ function updateContextHint() {
 function onResize() { renderer.resize(cam); }
 addEventListener("resize", onResize);
 
-// ---- title: username required, then connect ----
+// ---- title: AuthMe login (temporary, to onboard existing players) ----
 const usernameEl = document.getElementById("username");
+const passwordEl = document.getElementById("password");
 const startBtn = document.getElementById("start-btn");
-usernameEl.addEventListener("input", () => { startBtn.disabled = usernameEl.value.trim().length === 0; });
-usernameEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !startBtn.disabled) startBtn.click(); });
+const loginErr = document.getElementById("login-error");
+const AUTH_URL = "https://jailmine.co.uk/mytharus-auth/login";
 
-startBtn.addEventListener("click", () => {
-  if (startBtn.disabled) return;
-  username = usernameEl.value.trim().slice(0, 16) || "farmer";
+const refreshStart = () => { startBtn.disabled = !(usernameEl.value.trim() && passwordEl.value); };
+usernameEl.addEventListener("input", refreshStart);
+passwordEl.addEventListener("input", refreshStart);
+for (const elx of [usernameEl, passwordEl]) {
+  elx.addEventListener("keydown", (e) => { if (e.key === "Enter" && !startBtn.disabled) startBtn.click(); });
+}
+
+function beginGame(name) {
+  username = (name || usernameEl.value.trim() || "farmer").slice(0, 16);
   document.getElementById("title").classList.add("hidden");
   document.getElementById("chat").classList.remove("hidden");
   started = true;
-  // restore a previous save if one exists
   if (loadGame()) flash("Welcome back to the valley");
-  // connect to multiplayer (fails soft to single-player)
-  net.onChat = (name, text) => addChat(name, text);
-  net.onSystem = (text) => addChat(null, text);
+  net.onChat = (n, t) => addChat(n, t);
+  net.onSystem = (t) => addChat(null, t);
   net.connect(username, { x: player.gx, y: player.gy });
+}
+
+startBtn.addEventListener("click", async () => {
+  if (startBtn.disabled) return;
+  const u = usernameEl.value.trim(), p = passwordEl.value;
+  loginErr.textContent = "";
+  startBtn.disabled = true;
+  const label = startBtn.textContent; startBtn.textContent = "Signing in…";
+  try {
+    const resp = await fetch(AUTH_URL, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: u, password: p }),
+    });
+    if (resp.ok) { const d = await resp.json(); beginGame(d.name || u); return; }
+    loginErr.textContent = resp.status === 401 ? "Wrong username or password" : "Login failed — try again";
+    startBtn.textContent = label; refreshStart();
+  } catch {
+    // can't reach the login server -> let them in (single-player / offline)
+    beginGame(u);
+  }
 });
 
 // ---- chat ----

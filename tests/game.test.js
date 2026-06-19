@@ -21,11 +21,13 @@ function stepKeys(keys) {
   settle();
 }
 
-test("boots and starts only after a username is entered", () => {
+test("boots and starts after login (offline fallback when auth is unreachable)", async () => {
   flush(2);
   assert.equal(k.env.day, 1);
   el("username").value = "tester";
+  el("password").value = "secret";
   el("start-btn").dispatch("click");
+  await new Promise((r) => setTimeout(r, 0)); // let the rejected fetch settle -> offline start
   flush(2);
   const before = tile();
   stepKeys(["d"]); // proves started === true
