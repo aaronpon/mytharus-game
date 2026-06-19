@@ -77,8 +77,17 @@ class MytharusRoom extends Room {
 }
 
 // ---- boot ----
-const port = Number(process.env.PORT) || 2567;
-const gameServer = new Server({ transport: new WebSocketTransport({}) });
-gameServer.define("mytharus", MytharusRoom);
-gameServer.listen(port);
-console.log(`Mytharus multiplayer server listening on :${port}`);
+export { MytharusRoom, State, Player };
+export function createServer() {
+  const gameServer = new Server({ transport: new WebSocketTransport({}) });
+  gameServer.define("mytharus", MytharusRoom);
+  return gameServer;
+}
+
+// auto-start only when run directly (so tests can import without listening)
+const runDirectly = process.argv[1] && process.argv[1].replace(/\\/g, "/").endsWith("/index.js");
+if (runDirectly) {
+  const port = Number(process.env.PORT) || 2567;
+  createServer().listen(port);
+  console.log(`Mytharus multiplayer server listening on :${port}`);
+}
