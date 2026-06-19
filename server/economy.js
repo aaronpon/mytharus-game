@@ -19,9 +19,11 @@ const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) |
 
 // normalise/upgrade an account record to the full economy shape
 export function ensureEcon(acct) {
-  acct.coins = typeof acct.coins === "number" ? acct.coins : STARTING_COINS;
+  if (typeof acct.coins !== "number") acct.coins = STARTING_COINS;
   const inv = (acct.inv = acct.inv && typeof acct.inv === "object" ? acct.inv : {});
-  if (!inv.__init) { inv.__init = true; inv.seeds = { ...STARTER_SEEDS }; }
+  // a brand-new account (no __init flag) gets starting coins + seeds. store.getAccount
+  // returns coins:0 for a missing row, so key the grant off __init, not the number.
+  if (!inv.__init) { inv.__init = true; inv.seeds = { ...STARTER_SEEDS }; acct.coins = STARTING_COINS; }
   inv.items = inv.items || {};
   for (const k of MATERIALS) inv.items[k] = inv.items[k] || 0;
   inv.seeds = inv.seeds || {};
@@ -99,6 +101,47 @@ export function equipGear(acct, kind, idx) {
   const owned = acct.inv[ownedField(kind)], tier = idx + 1;
   if (!owned.includes(tier)) return false;
   acct.inv[equipField(kind)] = acct.inv[equipField(kind)] === tier ? 0 : tier; return true;
+}
+
+// ---- generic item movement (gathering, loot, marketplace escrow) ----
+export function give(acct, id, qty) {
+  const n = clampInt(qty, 0, 1_000_000);
+  if (n <= 0) return false;
+  const r = ref(acct.inv, id); r.set(r.get() + n); return true;
+}
+export function take(acct, id, qty) { // all-or-nothing
+  const r = ref(acct.inv, id), have = r.get(), n = Math.floor(Number(qty) || 0);
+  if (n <= 0 || have < n) return false;
+  r.set(have - n); return true;
+}
+export function count(acct, id) { return ref(acct.inv, id).get(); }
+
+// ---- fixed-yield item SOURCES — the server decides the amount, never the client ----
+export function harvest(acct, crop) {
+  if (!CROPS[String(crop)]) return false;
+  acct.inv.produce[crop] = (acct.inv.produce[crop] || 0) + 1; return true;
+}
+export function catchFish(acct, fish) {
+  if (!FISH[String(fish)]) return false;
+  acct.inv.fish[fish] = (acct.inv.fish[fish] || 0) + 1; return true;
+}
+export function plantSeed(acct, crop) { return take(acct, "s_" + crop, 1); } // consumes one seed
+export function cook(acct, id) {
+  id = String(id);
+  if (id.startsWith("f_")) { if (!take(acct, id, 1)) return false; acct.inv.items.cookedFish = (acct.inv.items.cookedFish || 0) + 1; return true; }
+  if (id === "meat") { if (!take(acct, "meat", 1)) return false; acct.inv.items.cookedMeat = (acct.inv.items.cookedMeat || 0) + 1; return true; }
+  return false;
+}
+export function makeFire(acct, flintCost, woodCost) {
+  if ((acct.inv.items.flint || 0) < flintCost || (acct.inv.items.wood || 0) < woodCost) return false;
+  acct.inv.items.flint -= flintCost; acct.inv.items.wood -= woodCost; return true;
+}
+export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable materials
+  let total = 0;
+  for (const c in acct.inv.produce) { const n = acct.inv.produce[c] || 0; if (n > 0) { total += n * ((CROPS[c] || {}).sell || 0); acct.inv.produce[c] = 0; } }
+  for (const f in acct.inv.fish) { const n = acct.inv.fish[f] || 0; if (n > 0) { total += n * ((FISH[f] || {}).value || 0); acct.inv.fish[f] = 0; } }
+  for (const k of MATERIALS) { const n = acct.inv.items[k] || 0; if (n > 0) { total += n * (FLAT_SELL[k] || 0); acct.inv.items[k] = 0; } }
+  acct.coins += total; return total;
 }
 
 // the client-facing view of the authoritative economy

@@ -63,11 +63,11 @@ test("economy is server-authoritative: coins load, buying deducts, persists acro
   const me = () => { let p; r1.state.players.forEach((pl, id) => { if (id === r1.sessionId) p = pl; }); return p; };
   assert.equal(me().coins, 500, "new account starts with 500 coins");
 
-  r1.send("buyseed", { crop: "turnip" }); // turnip seed costs 20
+  r1.send("econ_buyseed", { crop: "turnip" }); // turnip seed costs 20
   await wait(250);
   assert.equal(me().coins, 480, "buying a turnip seed deducts 20 (server-decided)");
 
-  r1.send("buyseed", { crop: "pumpkin" }); r1.send("buyseed", { crop: "pumpkin" }); // 60 each
+  r1.send("econ_buyseed", { crop: "pumpkin" }); r1.send("econ_buyseed", { crop: "pumpkin" }); // 60 each
   await wait(250);
   assert.equal(me().coins, 360, "two pumpkin seeds deduct 120");
 
@@ -85,7 +85,7 @@ test("server refuses a purchase you can't afford", async () => {
   await wait(250);
   const me = () => { let p; r.state.players.forEach((pl, id) => { if (id === r.sessionId) p = pl; }); return p; };
   // drain coins by buying 25 pumpkin seeds (60 each = 1500 > 500) — most refused
-  for (let i = 0; i < 25; i++) r.send("buyseed", { crop: "pumpkin" });
+  for (let i = 0; i < 25; i++) r.send("econ_buyseed", { crop: "pumpkin" });
   await wait(400);
   assert.ok(me().coins >= 0 && me().coins < 60, `coins floored, server refused overspend (got ${me().coins})`);
   await r.leave();
@@ -121,59 +121,91 @@ test("no valid token -> guest: can't impersonate or touch a real account", async
   let p; g.state.players.forEach((pl, id) => { if (id === g.sessionId) p = pl; });
   assert.notEqual(p.name, "victim", "a guest can't claim the account's name");
   assert.equal(p.coins, 0, "guest didn't load the victim's coins");
-  g.send("buyseed", { crop: "turnip" });
+  g.send("econ_buyseed", { crop: "turnip" });
   await wait(200);
   assert.equal(store.getAccount("victim").coins, 999, "guest can't spend/alter the real account");
   await g.leave();
 });
 
-test("marketplace: list -> buy transfers coins + items and updates the listing", async () => {
+test("marketplace: listing escrows server-owned goods; buy transfers coins + items", async () => {
   const a = await join("Seller1");
   const b = await join("Buyer1");
   await wait(300);
   const coins = (room) => { let c; room.state.players.forEach((p, id) => { if (id === room.sessionId) c = p.coins; }); return c; };
-  let listings = [];
+  let listings = [], aEcon = null, bEcon = null;
   b.onMessage("market", (m) => { listings = m.listings; });
-  const bought = new Promise((res) => b.onMessage("market_bought", res));
+  a.onMessage("econ", (s) => { aEcon = s; });
+  b.onMessage("econ", (s) => { bEcon = s; });
+
+  // seller must actually OWN the goods server-side — gather wood first (2 per gather,
+  // spaced past the anti-spam source cooldown)
+  for (let i = 0; i < 3; i++) { a.send("econ_gather", { kind: "wood" }); await wait(300); }
+  assert.ok(aEcon && aEcon.items.wood >= 5, "seller gathered wood server-side");
 
   a.send("market_list", { item: "wood", qty: 5, price: 10 });
   await wait(300);
   const lst = listings.find((l) => l.item === "wood" && l.name === "Seller1");
-  assert.ok(lst, "buyer sees the new listing with the seller's name");
+  assert.ok(lst, "listing visible with seller name");
+  assert.equal(aEcon.items.wood, 1, "listed wood (5 of 6) was escrowed out of the seller's inventory");
 
   const aBefore = coins(a), bBefore = coins(b);
-  b.send("market_buy", { id: lst.id, qty: 1 });
-  const msg = await Promise.race([bought, wait(1000).then(() => null)]);
+  b.send("market_buy", { id: lst.id, qty: 2 }); // 2 * 10 = 20
   await wait(300);
-  assert.ok(msg && msg.item === "wood" && msg.qty === 1, "buyer notified to receive the item");
-  assert.equal(coins(b), bBefore - 10, "buyer charged the price");
-  assert.equal(coins(a), aBefore + 10, "seller paid the price (conserved, not minted)");
+  assert.equal(coins(b), bBefore - 20, "buyer charged");
+  assert.equal(coins(a), aBefore + 20, "seller paid (coins conserved, not minted)");
+  assert.equal(bEcon && bEcon.items.wood, 2, "buyer received the goods server-side");
   const after = listings.find((l) => l.id === lst.id);
-  assert.equal(after && after.qty, 4, "listing quantity decremented");
+  assert.equal(after && after.qty, 3, "listing quantity decremented");
   await a.leave(); await b.leave();
 });
 
-test("marketplace security: no self-buy, no overspend, no cancelling others' listings", async () => {
+test("marketplace security: can't list goods you don't own; no self-buy/overspend/foreign-cancel", async () => {
   const a = await join("Sec1");
   const b = await join("Sec2");
   await wait(300);
-  let listings = [];
-  a.onMessage("market", (m) => { listings = m.listings; });
   const aErr = []; a.onMessage("market_error", (m) => aErr.push(m.error));
   const bErr = []; b.onMessage("market_error", (m) => bErr.push(m.error));
+  let listings = []; a.onMessage("market", (m) => { listings = m.listings; });
 
+  // Sec1 owns no stone -> listing is refused (the fabrication exploit is closed)
+  a.send("market_list", { item: "stone", qty: 5, price: 10 });
+  await wait(250);
+  assert.ok(aErr.includes("no_items"), "can't list items you don't own");
+  assert.equal(listings.length, 0, "no phantom listing created");
+
+  // give Sec1 real stone, then list it pricey to test buy/cancel guards
+  for (let i = 0; i < 2; i++) { a.send("econ_gather", { kind: "stone" }); await wait(300); }
   a.send("market_list", { item: "stone", qty: 1, price: 1000000 });
-  await wait(300);
+  await wait(250);
   const lst = listings.find((l) => l.name === "Sec1");
-  assert.ok(lst, "listing created");
+  assert.ok(lst, "real listing created");
   a.send("market_buy", { id: lst.id, qty: 1 });  // own listing
-  b.send("market_buy", { id: lst.id, qty: 1 });  // only has 500 coins
+  b.send("market_buy", { id: lst.id, qty: 1 });  // only 500 coins
   b.send("market_cancel", { id: lst.id });        // not the owner
   await wait(350);
   assert.ok(aErr.includes("self"), "self-buy refused");
   assert.ok(bErr.includes("coins"), "overspend refused");
   assert.ok(bErr.includes("not_owner"), "cancelling another's listing refused");
   await a.leave(); await b.leave();
+});
+
+test("inventory is server-authoritative: gather/harvest/sell go through the server", async () => {
+  const r = await join("Econo");
+  let s = null; r.onMessage("econ", (snap) => { s = snap; });
+  await wait(300);
+  assert.ok(s, "client receives an econ snapshot on join");
+  const coins0 = s.coins;
+  r.send("econ_gather", { kind: "wood" });  // +2 wood (server-decided)
+  await wait(300);
+  r.send("econ_harvest", { crop: "turnip" }); // +1 turnip produce
+  await wait(300);
+  assert.equal(s.items.wood, 2, "server granted exactly 2 wood");
+  assert.equal(s.produce.turnip, 1, "server granted 1 turnip");
+  r.send("econ_sell", { id: "p_turnip", qty: 1 }); // sell the turnip (not a source -> no cooldown)
+  await wait(250);
+  assert.equal(s.produce.turnip, 0, "turnip sold");
+  assert.ok(s.coins > coins0, "selling credited coins server-side");
+  await r.leave();
 });
 
 test("appearance syncs to other players and persists across reconnect", async () => {

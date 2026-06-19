@@ -11,6 +11,9 @@ import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
 import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
 import { MOB_TYPES, MOB_SPAWN } from "../js/mobtypes.js";
+import * as econ from "./economy.js";
+
+const FIRE_FLINT = 1, FIRE_WOOD = 3; // campfire cost (mirrors client FIRE_COST)
 
 const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (mirrors client WEAPONS)
 const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
@@ -20,16 +23,11 @@ const SPAWN = new World(80, 80, WORLD_SEED).spawn; // same gen as the client -> 
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
 
-const STARTING_COINS = 500;
-const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
-// load (or first-time provision) an account's authoritative coins + inventory
+// load (or first-time provision) an account, normalised to the full server-authoritative
+// economy shape (coins + per-item inventory). Preserves any saved look.
 function loadAccount(name) {
-  const a = store.getAccount(name);
-  if (!a.inv || !a.inv.__init) {
-    a.coins = STARTING_COINS;
-    a.inv = { __init: true, seeds: { ...STARTER_SEEDS } };
-    store.saveAccount(a.name, a.coins, a.inv);
-  }
+  const a = econ.ensureEcon(store.getAccount(name));
+  store.saveAccount(a.name, a.coins, a.inv);
   return a;
 }
 
@@ -82,8 +80,17 @@ class MytharusRoom extends Room {
     this.world = new World(80, 80, WORLD_SEED); // authoritative world for mob collision
     this.mobAI = new Map(); // mob id -> server-only AI state {wt,wd,at}
     this.mobSeq = 1;
-    this.invs = new Map(); // sessionId -> authoritative server inventory
+    this.accts = new Map(); // sessionId -> authoritative account {name, coins, inv} (authed only)
     this.acctKeys = new Map(); // sessionId -> authed account key (lowercased), authed only
+    // apply-after-economy-change: mirror coins + equipped gear to the schema (so other
+    // clients see them), persist the account, and push the snapshot back to the owner
+    this.afterEcon = (client, p, acct) => {
+      p.coins = acct.coins;
+      p.weaponTier = acct.inv.weaponTier | 0;
+      p.armorTier = acct.inv.armorTier | 0;
+      store.saveAccount(acct.name, acct.coins, acct.inv);
+      client.send("econ", econ.snapshot(acct));
+    };
     this.market = createMarket(store.loadMarket()); // global player marketplace
     this.msgWin = new Map(); // per-client message-rate window (anti-flood)
     this._flood = (client) => {
@@ -130,6 +137,8 @@ class MytharusRoom extends Room {
         const type = mob.type;
         this.state.mobs.delete(key);
         this.mobAI.delete(key);
+        const acct = this.accts.get(client.sessionId);
+        if (acct && def.meat > 0) { econ.give(acct, "meat", def.meat); this.afterEcon(client, p, acct); } // loot -> server inventory
         client.send("mobkill", { type, meat: def.meat });
         this.clock.setTimeout(() => this.spawnServerMob(type), 8000); // keep the population stable
       }
@@ -151,20 +160,50 @@ class MytharusRoom extends Room {
       else if (tClient) tClient.send("pvphit", { by: a.name });
     });
 
-    // server-authoritative purchase: the browser asks, the server decides + persists
-    this.onMessage("buyseed", (client, m) => {
+    // ---- server-authoritative inventory & economy intents ----
+    // Every value-bearing action is an intent the browser SENDS; the server validates
+    // + mutates the authoritative account via economy.js, then pushes back the snapshot.
+    // Item amounts are server-decided (clamped) so a tampered client can't inject items.
+    this.onEcon = (handler) => (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
-      const inv = this.invs.get(client.sessionId);
-      if (!p || !inv || !m) return;
-      const crop = String(m.crop || "");
-      const def = CROPS[crop];
-      if (!def) return;
-      if (p.coins < def.seed) return;                 // can't afford -> server refuses
-      p.coins -= def.seed;
-      inv.seeds = inv.seeds || {};
-      inv.seeds[crop] = (inv.seeds[crop] || 0) + 1;
-      store.saveAccount(p.name, p.coins, inv);
+      const acct = this.accts.get(client.sessionId);
+      if (!p || !acct) return; // guests have no economy
+      if (handler(p, acct, m || {}) !== false) this.afterEcon(client, p, acct);
+    };
+    // item SOURCES — server decides the amount (client only names the kind). Until the
+    // world is server-owned (phase 3 can verify a real tree/crop/fish exists), these are
+    // additionally cooldown-limited so they can't be spammed to mint items.
+    this.srcAt = new Map();
+    this.onSource = (handler) => (client, m) => {
+      if (this._flood(client)) return;
+      const now = Date.now(), last = this.srcAt.get(client.sessionId) || 0;
+      if (now - last < 250) return; // ~4 gathers/sec max
+      const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !acct) return;
+      if (handler(p, acct, m || {}) !== false) { this.srcAt.set(client.sessionId, now); this.afterEcon(client, p, acct); }
+    };
+    this.onMessage("econ_gather", this.onSource((p, a, m) => econ.gather(a, m.kind) != null));
+    this.onMessage("econ_harvest", this.onSource((p, a, m) => econ.harvest(a, String(m.crop || ""))));
+    this.onMessage("econ_fish", this.onSource((p, a, m) => econ.catchFish(a, String(m.fish || ""))));
+    // SINKS / transforms
+    this.onMessage("econ_plant", this.onEcon((p, a, m) => econ.plantSeed(a, String(m.crop || ""))));
+    this.onMessage("econ_cook", this.onEcon((p, a, m) => econ.cook(a, String(m.id || ""))));
+    this.onMessage("econ_fire", this.onEcon((p, a) => econ.makeFire(a, FIRE_FLINT, FIRE_WOOD)));
+    this.onMessage("econ_consume", this.onEcon((p, a, m) => econ.take(a, String(m.id || ""), 1))); // eat one
+    // trade with the NPC stall / blacksmith (uses the same server coins as the market)
+    this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));
+    this.onMessage("econ_sellall", this.onEcon((p, a) => econ.sellAll(a) >= 0));
+    this.onMessage("econ_buyseed", this.onEcon((p, a, m) => econ.buySeed(a, String(m.crop || ""))));
+    this.onMessage("econ_buygear", this.onEcon((p, a, m) => econ.buyGear(a, m.kind === "weapon" ? "weapon" : "armor", m.idx | 0)));
+    this.onMessage("econ_sellgear", this.onEcon((p, a, m) => econ.sellGear(a, m.kind === "weapon" ? "weapon" : "armor", m.idx | 0)));
+    this.onMessage("econ_equipgear", this.onEcon((p, a, m) => econ.equipGear(a, m.kind === "weapon" ? "weapon" : "armor", m.idx | 0)));
+    this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
+    this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
+    this.onMessage("econ_query", (client) => {
+      if (this._flood(client)) return;
+      const acct = this.accts.get(client.sessionId);
+      if (acct) client.send("econ", econ.snapshot(acct));
     });
 
     // ---- player marketplace (server-authoritative coins, listings & trades) ----
@@ -175,27 +214,39 @@ class MytharusRoom extends Room {
       for (const [sid, k] of this.acctKeys) if (k === key) return sid;
       return null;
     };
-    // credit coins to a seller whether they're online (live schema) or offline (db),
-    // persisting immediately either way so a crash can't lose the sale proceeds
+    this.clientById = (sid) => this.clients.find((c) => c.sessionId === sid) || null;
+    // credit a seller's coins whether online (live schema + snapshot) or offline (db)
     this.creditSeller = (key, amount) => {
       const sid = this.sessionForAcct(key);
       if (sid) {
-        const sp = this.state.players.get(sid);
-        if (sp) { sp.coins += amount; const sinv = this.invs.get(sid); if (sinv) store.saveAccount(key, sp.coins, sinv); return; }
+        const sp = this.state.players.get(sid), sAcct = this.accts.get(sid);
+        if (sp && sAcct) {
+          sAcct.coins += amount; sp.coins = sAcct.coins;
+          store.saveAccount(key, sAcct.coins, sAcct.inv);
+          const c = this.clientById(sid); if (c) c.send("econ", econ.snapshot(sAcct));
+          return;
+        }
       }
       const a = store.getAccount(key); store.saveAccount(key, (a.coins | 0) + amount, a.inv);
     };
 
+    // LIST: escrow the items out of the seller's SERVER inventory (can't list what you
+    // don't own — closes the consignment edge). Roll back the listing if the take fails.
     this.onMessage("market_list", (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       const key = this.acctKeys.get(client.sessionId);
-      if (!p || !key || !m) return client.send("market_error", { error: "auth" });
+      const acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
       const r = listItem(this.market, key, p.name, m.item, m.qty, m.price);
-      if (r.error) return client.send("market_error", { error: r.error, item: String(m.item || ""), qty: Number(m.qty) || 0 });
-      this.persistMarket();
-      this.broadcastMarket();
-      client.send("market_ok", { kind: "listed", item: r.listing.item, qty: r.listing.qty, price: r.listing.price });
+      if (r.error) return client.send("market_error", { error: r.error });
+      if (!econ.take(acct, r.listing.item, r.listing.qty)) {
+        cancelListing(this.market, key, r.listing.id); // undo the listing — they didn't own the goods
+        return client.send("market_error", { error: "no_items" });
+      }
+      this.afterEcon(client, p, acct); // inventory dropped
+      this.persistMarket(); this.broadcastMarket();
+      client.send("market_note", { kind: "listed", item: r.listing.item, qty: r.listing.qty, price: r.listing.price });
     });
 
     // a client asks for the current listings (sent on opening the market — avoids any
@@ -205,31 +256,36 @@ class MytharusRoom extends Room {
       client.send("market", { listings: viewListings(this.market) });
     });
 
+    // CANCEL: return the escrowed goods to the seller's server inventory
     this.onMessage("market_cancel", (client, m) => {
       if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
       const key = this.acctKeys.get(client.sessionId);
-      if (!key || !m) return client.send("market_error", { error: "auth" });
+      const acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
       const r = cancelListing(this.market, key, m.id);
       if (r.error) return client.send("market_error", { error: r.error });
-      this.persistMarket();
-      this.broadcastMarket();
-      client.send("market_returned", { item: r.item, qty: r.qty }); // client re-adds to backpack
+      econ.give(acct, r.item, r.qty);
+      this.afterEcon(client, p, acct);
+      this.persistMarket(); this.broadcastMarket();
+      client.send("market_note", { kind: "returned", item: r.item, qty: r.qty });
     });
 
+    // BUY: server moves coins buyer->seller and gives the buyer the goods (server inv)
     this.onMessage("market_buy", (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       const key = this.acctKeys.get(client.sessionId);
-      if (!p || !key || !m) return client.send("market_error", { error: "auth" });
-      const r = buyListing(this.market, key, p.coins, m.id, m.qty);
+      const acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
+      const r = buyListing(this.market, key, acct.coins, m.id, m.qty);
       if (r.error) return client.send("market_error", { error: r.error });
-      p.coins -= r.cost;                               // debit buyer (authoritative)
-      this.creditSeller(r.seller, r.cost);             // credit seller (online or offline)
-      const inv = this.invs.get(client.sessionId);
-      if (inv) store.saveAccount(p.name, p.coins, inv); // persist buyer balance now
-      this.persistMarket();
-      this.broadcastMarket();
-      client.send("market_bought", { item: r.item, qty: r.qty, cost: r.cost }); // client adds items
+      acct.coins -= r.cost;                 // debit buyer
+      econ.give(acct, r.item, r.qty);       // buyer receives the goods (server-owned)
+      this.afterEcon(client, p, acct);
+      this.creditSeller(r.seller, r.cost);  // pay the seller (online or offline)
+      this.persistMarket(); this.broadcastMarket();
+      client.send("market_note", { kind: "bought", item: r.item, qty: r.qty, cost: r.cost });
     });
 
     const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : null;
@@ -244,9 +300,8 @@ class MytharusRoom extends Room {
       if (typeof m.moving === "boolean") p.moving = m.moving;
       if (typeof m.inside === "boolean") p.inside = m.inside;
       if (typeof m.equip === "string") p.equip = m.equip.slice(0, 12);
-      const wt = num(m.weaponTier, 0, 3), at = num(m.armorTier, 0, 3);
-      if (wt !== null) p.weaponTier = wt;
-      if (at !== null) p.armorTier = at;
+      // weaponTier/armorTier are server-authoritative (set by the economy on buy/equip)
+      // — never trust them from a move packet, or a tampered client could spoof gear.
     });
 
     // cosmetic appearance: server sanitizes to the allowed palette, then broadcasts
@@ -257,8 +312,8 @@ class MytharusRoom extends Room {
       if (!p) return;
       const look = sanitizeLook(m && m.look);
       p.look = JSON.stringify(look);
-      const inv = this.invs.get(client.sessionId);
-      if (inv) { inv.look = look; store.saveAccount(p.name, p.coins, inv); } // authed only
+      const acct = this.accts.get(client.sessionId);
+      if (acct) { acct.inv.look = look; store.saveAccount(acct.name, acct.coins, acct.inv); } // authed only
     });
 
     // name is set authoritatively from the signed token at join — ignore client-set names
@@ -368,9 +423,12 @@ class MytharusRoom extends Room {
       p.name = display.slice(0, 16);
       const acct = loadAccount(authed); // account is keyed by the TOKEN, not the display name
       p.coins = acct.coins;
-      if (acct.inv && acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
-      this.invs.set(client.sessionId, acct.inv); // only authed players get a server inventory + persistence
+      p.weaponTier = acct.inv.weaponTier | 0;
+      p.armorTier = acct.inv.armorTier | 0;
+      if (acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
+      this.accts.set(client.sessionId, acct); // authed players get the authoritative account + persistence
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
+      client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
       console.log(`+ ${p.name} joined (authed, ${this.state.players.size + 1} online, ${p.coins} coins)`);
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
@@ -383,10 +441,9 @@ class MytharusRoom extends Room {
 
   onLeave(client) {
     // persist this account's balance + inventory
-    const p = this.state.players.get(client.sessionId);
-    const inv = this.invs.get(client.sessionId);
-    if (p && inv) store.saveAccount(p.name, p.coins, inv);
-    this.invs.delete(client.sessionId);
+    const acct = this.accts.get(client.sessionId);
+    if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
+    this.accts.delete(client.sessionId);
     this.acctKeys.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     if (this.chatTimes) this.chatTimes.delete(client.sessionId);

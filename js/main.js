@@ -278,7 +278,7 @@ function pickFish() {
 }
 function catchFish() {
   const f = pickFish();
-  inv.fish[f] = (inv.fish[f] || 0) + 1;
+  econAct("econ_fish", { fish: f }, () => { inv.fish[f] = (inv.fish[f] || 0) + 1; });
   const tile = fishing.tile;
   spawnParticles(tile.x, tile.y, FISH[f].color, 10, 24);
   flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`); floatText(tile.x, tile.y, `+1 ${FISH[f].name}`, FISH[f].color);
@@ -619,7 +619,7 @@ function useToolAt(t) {
   // a ripe crop harvests with ANY tool (just tap it)
   if (ripeCropAt(t)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
+    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
     return;
   }
 
@@ -636,7 +636,7 @@ function useToolAt(t) {
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (activeWorld.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
+    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
       swing("axe"); shakeProp(t.x, t.y); acted = true;
@@ -645,7 +645,7 @@ function useToolAt(t) {
       gainXp("woodcutting", 3);
       if (r === "wood") {
         const bonus = Math.random() < lvl("woodcutting") * 0.01 ? 1 : 0; // higher level -> occasional bonus log
-        inv.wood += 2 + bonus; floatText(t.x, t.y, `+${2 + bonus} wood`, "#d2a96a"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
+        econAct("econ_gather", { kind: "wood" }, () => { inv.wood += 2 + bonus; }); floatText(t.x, t.y, `+${2 + bonus} wood`, "#d2a96a"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
         gainXp("woodcutting", 10);
         const st = activeWorld.props[activeWorld.idx(t.x, t.y)]; // a stump now — regrows later
         if (st && st.type === "stump") st.regrowAt = performance.now() / 1000 + TREE_REGROW;
@@ -661,19 +661,19 @@ function useToolAt(t) {
       gainXp("mining", 3);
       if (r === "stone") {
         const bonus = Math.random() < lvl("mining") * 0.01 ? 1 : 0;
-        inv.stone += 2 + bonus; floatText(t.x, t.y, `+${2 + bonus} stone`, "#cdd2d4"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
+        econAct("econ_gather", { kind: "stone" }, () => { inv.stone += 2 + bonus; }); floatText(t.x, t.y, `+${2 + bonus} stone`, "#cdd2d4"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
         spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
         gainXp("mining", 10);
-        if (Math.random() < 0.4) { inv.flint++; floatText(t.x, t.y - 0.4, "+1 flint", "#aab0b4"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
+        if (Math.random() < 0.4) { econAct("econ_gather", { kind: "flint" }, () => { inv.flint++; }); floatText(t.x, t.y - 0.4, "+1 flint", "#aab0b4"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
         if (questHook) questHook("mine", {});
       }
     }
   } else if (tool === "hand") {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
+    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand");
-      if (activeWorld.hitProp(t.x, t.y) === "berry") { inv.berry++; floatText(t.x, t.y, "+1 berry", "#e0584f"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
+      if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry" }, () => { inv.berry++; }); floatText(t.x, t.y, "+1 berry", "#e0584f"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
     }
   }
 
@@ -701,7 +701,7 @@ function makeFire() {
   const i = world.idx(f.x, f.y);
   if (world.props[i] || world.isSolid(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("No room for a fire there"); return; }
   world.props[i] = { type: "campfire" };
-  inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood;
+  econAct("econ_fire", null, () => { inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood; });
   flash("Made a campfire — cook raw food here"); spawnParticles(f.x, f.y, "#e8902a", 12, 22);
   saveGame();
 }
@@ -762,11 +762,12 @@ function interact() {
   const t = env.target;
   if (t && inRange(t.x, t.y)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); }
+    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); }
   }
 }
 
 function sellAll() {
+  if (net.connected) { net.sendEcon("econ_sellall"); flash("Sold produce"); return; } // server tallies + pays
   let total = 0;
   for (const c of SEED_ORDER) {
     total += inv.produce[c] * CROPS[c].sell;
@@ -785,11 +786,10 @@ function buySeed() {
   if (!nearBin()) return;
   const s = inv.selectedSeed;
   const cost = CROPS[s].seed;
-  if (inv.money >= cost) {
-    inv.money -= cost; inv.seeds[s]++;
-    flash(`Bought ${CROPS[s].name} seed ($${cost})`);
-    updateHud(); updateHotbar();
-  } else flash("Not enough cash");
+  if (inv.money < cost) { flash("Not enough cash"); return; } // precheck vs mirrored balance
+  econAct("econ_buyseed", { crop: s }, () => { inv.money -= cost; inv.seeds[s]++; });
+  flash(`Bought ${CROPS[s].name} seed ($${cost})`);
+  updateHud(); updateHotbar();
 }
 
 function trySleep() {
@@ -1257,7 +1257,7 @@ function beginGame(name, token) {
   net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
   net.onDied = (by) => { placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
   net.connect(username, { x: player.gx, y: player.gy }, token).then((ok) => {
-    if (ok) net.sendAppearance(player.appearance); // sync our custom look to everyone
+    if (ok) { net.sendAppearance(player.appearance); net.econQuery(); } // sync look + pull authoritative inventory
   });
 }
 
@@ -1372,15 +1372,15 @@ function equipInventory(kind, id) {
   // ---- food: raw fish/meat must be cooked at a campfire; veg/berries eat raw ----
   if (kind === "fish" && inv.fish[id] > 0) {
     if (!nearFire()) flash("Raw — cook it at a campfire (press C near flint+wood)");
-    else { inv.fish[id]--; inv.cookedFish++; floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 12); if (questHook) questHook("cook", {}); }
+    else { econAct("econ_cook", { id: "f_" + id }, () => { inv.fish[id]--; inv.cookedFish++; }); floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 12); if (questHook) questHook("cook", {}); }
   } else if (kind === "material" && id === "meat" && inv.meat > 0) {
     if (!nearFire()) flash("Raw meat — cook it at a campfire first");
-    else { inv.meat--; inv.cookedMeat++; floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 14); if (questHook) questHook("cook", {}); }
+    else { econAct("econ_cook", { id: "meat" }, () => { inv.meat--; inv.cookedMeat++; }); floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 14); if (questHook) questHook("cook", {}); }
   } else if (kind === "cooked") {
-    if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) inv.cookedFish--; }
-    else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) inv.cookedMeat--; }
-  } else if (kind === "produce" && inv.produce[id] > 0) { if (eat(22, CROPS[id].name)) inv.produce[id]--; }
-  else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) inv.berry--; }
+    if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) econAct("econ_consume", { id: "cookedFish" }, () => { inv.cookedFish--; }); }
+    else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) econAct("econ_consume", { id: "cookedMeat" }, () => { inv.cookedMeat--; }); }
+  } else if (kind === "produce" && inv.produce[id] > 0) { if (eat(22, CROPS[id].name)) econAct("econ_consume", { id: "p_" + id }, () => { inv.produce[id]--; }); }
+  else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) econAct("econ_consume", { id: "berry" }, () => { inv.berry--; }); }
   renderInventory();
 }
 let invOpenedAt = 0;
@@ -1500,35 +1500,63 @@ marketBody.addEventListener("click", (e) => {
     const price = Math.floor(Number(priceEl && priceEl.value) || 0);
     if (qty < 1) { toast("Enter a quantity"); return; }
     if (price < 1) { toast("Enter a price"); return; }
-    if (!removeItem(id, qty)) { toast("You don't have that many"); return; }
-    net.sendMarketList(id, qty, price); // server validates; on error we re-add (onMarketError)
-    updateHud(); renderMarket();
+    if (itemCount(id) < qty) { toast("You don't have that many"); return; } // UX precheck (server is authoritative)
+    net.sendMarketList(id, qty, price); // server escrows from your server inventory + replies with an econ snapshot
   }
 });
 // market network events
-net.onMobKill = (m) => { // server confirmed a kill -> grant loot client-side (for now) + xp
+// Route an inventory change: ONLINE send a server intent (the authoritative `econ`
+// snapshot updates the mirror); OFFLINE apply the local mutation. Visual feedback at
+// the call site runs either way.
+function econAct(type, payload, localFn) {
+  if (net.connected) net.sendEcon(type, payload || {});
+  else if (localFn) localFn();
+}
+// ONLINE the server owns the inventory — apply its authoritative snapshot into the
+// client mirror (the displayed `inv`) + equipped gear, then refresh any open UI.
+function applyEconSnapshot(s) {
+  if (!s) return;
+  inv.money = s.coins | 0;
+  for (const c in inv.seeds) inv.seeds[c] = (s.seeds && s.seeds[c]) || 0;
+  for (const c in inv.produce) inv.produce[c] = (s.produce && s.produce[c]) || 0;
+  for (const f in inv.fish) inv.fish[f] = (s.fish && s.fish[f]) || 0;
+  const it = s.items || {};
+  inv.wood = it.wood || 0; inv.stone = it.stone || 0; inv.flint = it.flint || 0;
+  inv.berry = it.berry || 0; inv.meat = it.meat || 0;
+  inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
+  inv.bank = s.bank || {};
+  inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || [];
+  player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0;
+  updateHud(); updateHotbar();
+  if (!invEl.classList.contains("hidden")) renderInventory();
+  if (shopEl && !shopEl.classList.contains("hidden")) renderShop();
+  if (traderEl && !traderEl.classList.contains("hidden")) renderTrader();
+  if (marketEl && !marketEl.classList.contains("hidden")) renderMarket();
+}
+net.onEcon = (s) => applyEconSnapshot(s);
+net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arrives via econ snapshot)
   if (!m || !m.type) return;
   const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
-  if (m.meat) { inv.meat = (inv.meat || 0) + m.meat; floatText(player.gx, player.gy, `+${m.meat} meat`, "#e09078"); }
+  if (!net.connected && m.meat) { inv.meat = (inv.meat || 0) + m.meat; } // offline only
+  if (m.meat) floatText(player.gx, player.gy, `+${m.meat} meat`, "#e09078");
   flash(`${def.label} defeated!`);
   gainXp("combat", 12);
   if (questHook) questHook("kill", { mob: m.type });
   updateHud();
 };
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
-net.onMarketBought = (m) => {
-  if (m && m.item) { addItem(m.item, m.qty); const mt = itemMeta(m.item); flash(`Bought ${m.qty}× ${mt.name} for 🪙${m.cost}`); updateHud(); }
-  if (!marketEl.classList.contains("hidden")) renderMarket();
-};
-net.onMarketReturned = (m) => { // a cancelled listing returns its escrowed goods
-  if (m && m.item) { addItem(m.item, m.qty); const mt = itemMeta(m.item); flash(`Listing cancelled — ${m.qty}× ${mt.name} returned`); updateHud(); }
+net.onMarketNote = (m) => { // inventory already updated via the econ snapshot; just toast
+  if (!m) return;
+  const mt = m.item ? itemMeta(m.item) : null;
+  if (m.kind === "bought") flash(`Bought ${m.qty}× ${mt.name} for 🪙${m.cost}`);
+  else if (m.kind === "listed") flash(`Listed ${m.qty}× ${mt.name} at 🪙${m.price} ea`);
+  else if (m.kind === "returned") flash(`Listing cancelled — ${m.qty}× ${mt.name} returned`);
   if (!marketEl.classList.contains("hidden")) renderMarket();
 };
 net.onMarketError = (m) => {
   const err = (m && m.error) || "error";
-  if (m && (err === "too_many" || err === "untradeable" || err === "qty" || err === "price") && m.item && m.qty) addItem(m.item, m.qty); // re-credit a failed listing
-  const msg = { coins: "Not enough 🪙 coins", self: "That's your own listing", not_found: "Listing no longer available", too_many: "You have too many listings (max 12)", auth: "Log in to trade" }[err] || "Market action failed";
-  toast("🏪 " + msg); updateHud();
+  const msg = { coins: "Not enough 🪙 coins", self: "That's your own listing", not_found: "Listing no longer available", too_many: "You have too many listings (max 12)", no_items: "You don't own that many to sell", auth: "Log in to trade", untradeable: "That can't be traded" }[err] || "Market action failed";
+  toast("🏪 " + msg);
   if (!marketEl.classList.contains("hidden")) renderMarket();
 };
 
@@ -1609,21 +1637,30 @@ function sellValue(kind, id) {
   if (kind === "cooked") return id === "fish" ? SELL.cookedFish : SELL.cookedMeat;
   return SELL[id]; // wood/stone/berry/meat/flint
 }
+// map a shop (kind,id) to the server economy item id
+function econId(kind, id) {
+  if (kind === "produce") return "p_" + id;
+  if (kind === "fish") return "f_" + id;
+  if (kind === "cooked") return id === "fish" ? "cookedFish" : "cookedMeat";
+  return id; // material
+}
 function sellOne(kind, id) {
   const have = kind === "produce" ? inv.produce[id] : kind === "fish" ? inv.fish[id]
     : kind === "cooked" ? (id === "fish" ? inv.cookedFish : inv.cookedMeat) : inv[id];
   if (have <= 0) return;
-  if (kind === "produce") inv.produce[id]--;
-  else if (kind === "fish") inv.fish[id]--;
-  else if (kind === "cooked") { if (id === "fish") inv.cookedFish--; else inv.cookedMeat--; }
-  else inv[id]--;
-  inv.money += sellValue(kind, id);
+  econAct("econ_sell", { id: econId(kind, id), qty: 1 }, () => {
+    if (kind === "produce") inv.produce[id]--;
+    else if (kind === "fish") inv.fish[id]--;
+    else if (kind === "cooked") { if (id === "fish") inv.cookedFish--; else inv.cookedMeat--; }
+    else inv[id]--;
+    inv.money += sellValue(kind, id);
+  });
   updateHud(); renderShop();
 }
 function buyOne(crop) {
   const cost = CROPS[crop].seed;
   if (inv.money < cost) { flash("Not enough cash"); return; }
-  inv.money -= cost; inv.seeds[crop]++;
+  econAct("econ_buyseed", { crop }, () => { inv.money -= cost; inv.seeds[crop]++; });
   updateHud(); updateHotbar(); renderShop();
 }
 function renderShop() {
@@ -1689,18 +1726,21 @@ function gearAction(kind, idx) {
   const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1, owned = ownedList(kind);
   if (!owned.includes(tier)) {
     if (inv.money < item.price) { flash("Not enough cash"); return; }
-    inv.money -= item.price; owned.push(tier); setEquipped(kind, tier); flash(`Bought & equipped ${item.name}`);
-  } else if (equippedTier(kind) === tier) { setEquipped(kind, 0); flash(`Unequipped ${item.name}`); }
-  else { setEquipped(kind, tier); flash(`Equipped ${item.name}`); }
+    econAct("econ_buygear", { kind, idx }, () => { inv.money -= item.price; owned.push(tier); setEquipped(kind, tier); });
+    flash(`Bought & equipped ${item.name}`);
+  } else if (equippedTier(kind) === tier) { econAct("econ_equipgear", { kind, idx }, () => setEquipped(kind, 0)); flash(`Unequipped ${item.name}`); }
+  else { econAct("econ_equipgear", { kind, idx }, () => setEquipped(kind, tier)); flash(`Equipped ${item.name}`); }
   updateHud(); renderTrader();
 }
 function sellGear(kind, idx) {
   const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1, owned = ownedList(kind);
   const i = owned.indexOf(tier); if (i < 0) return;
-  owned.splice(i, 1);
-  const refund = Math.floor(item.price * 0.5); inv.money += refund;
-  if (equippedTier(kind) === tier) setEquipped(kind, owned.length ? Math.max(...owned) : 0);
-  flash(`Sold ${item.name} (+$${refund})`); updateHud(); renderTrader();
+  econAct("econ_sellgear", { kind, idx }, () => {
+    owned.splice(i, 1);
+    inv.money += Math.floor(item.price * 0.5);
+    if (equippedTier(kind) === tier) setEquipped(kind, owned.length ? Math.max(...owned) : 0);
+  });
+  flash(`Sold ${item.name} (+$${Math.floor(item.price * 0.5)})`); updateHud(); renderTrader();
 }
 document.getElementById("trader-close").addEventListener("click", closeTrader);
 traderEl.addEventListener("click", (e) => { if (e.target === traderEl && performance.now() - traderOpenedAt > 300) closeTrader(); });

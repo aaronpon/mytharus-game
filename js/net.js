@@ -63,9 +63,9 @@ export class Net {
       this.room.onMessage("chat", (m) => { if (this.onChat) this.onChat(m.name, m.text); });
       this.room.onMessage("died", (m) => { if (this.onDied) this.onDied(m.by); });
       this.room.onMessage("pvphit", (m) => { if (this.onPvpHit) this.onPvpHit(m.by); });
+      this.room.onMessage("econ", (s) => { if (this.onEcon) this.onEcon(s); }); // authoritative inventory snapshot
       this.room.onMessage("market", (m) => { if (this.onMarket) this.onMarket(m.listings || []); });
-      this.room.onMessage("market_bought", (m) => { if (this.onMarketBought) this.onMarketBought(m); });
-      this.room.onMessage("market_returned", (m) => { if (this.onMarketReturned) this.onMarketReturned(m); });
+      this.room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
       this.room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
       this.room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
       this.room.onLeave(() => { this.connected = false; if (this.onSystem) this.onSystem("Disconnected from server"); });
@@ -103,6 +103,12 @@ export class Net {
   sendAttackMob(id) {
     if (this.connected && this.room) this.room.send("attackmob", { id });
   }
+  // generic economy intent: the server validates + mutates the authoritative account
+  // and replies with an `econ` snapshot. type e.g. "econ_gather", payload {kind}.
+  sendEcon(type, payload) {
+    if (this.connected && this.room) this.room.send(type, payload || {});
+  }
+  econQuery() { if (this.connected && this.room) this.room.send("econ_query"); }
   sendMobhit(dmg) {
     if (this.connected && this.room) this.room.send("mobhit", { dmg });
   }
