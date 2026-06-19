@@ -51,6 +51,11 @@ let regrowAccum = 0;
 // transient visual effects
 const particles = [];      // {wx,wy,z,vx,vy,vz,life,max,color,size}
 const shakingProps = [];   // props currently shaking from a hit
+const floaters = [];       // rising "+1 item" texts (FarmVille-style): {wx,wy,z,text,color,life,max}
+function floatText(tx, ty, text, color = "#fff7e6") {
+  const w = gridToWorld(tx, ty);
+  floaters.push({ wx: w.x, wy: w.y, z: 18, text, color, life: 1.2, max: 1.2 });
+}
 const propFx = [];         // transient prop animations: {kind:"fall"|"break", x,y,variant,t,max,dir}
 function spawnPropFx(kind, x, y, variant, dir = 1) {
   propFx.push({ kind, x, y, variant: variant || 0, t: 0, max: kind === "fall" ? 0.7 : 0.4, dir });
@@ -172,7 +177,7 @@ function attackMobs(t) {
   if (best.hp <= 0) {
     mobs.splice(mobs.indexOf(best), 1);
     inv.meat = (inv.meat || 0) + def.meat;
-    flash(`${def.label} defeated! +${def.meat} meat`);
+    flash(`${def.label} defeated!`); floatText(best.x, best.y, `+${def.meat} meat`, "#e09078");
     spawnParticles(best.x, best.y, def.blood, 12, 30);
   } else flash(`Hit the ${def.label.toLowerCase()}`);
   return true;
@@ -225,7 +230,7 @@ function catchFish() {
   inv.fish[f] = (inv.fish[f] || 0) + 1;
   const tile = fishing.tile;
   spawnParticles(tile.x, tile.y, FISH[f].color, 10, 24);
-  flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`);
+  flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`); floatText(tile.x, tile.y, `+1 ${FISH[f].name}`, FISH[f].color);
   fishing = null;
 }
 function updateFishing(dt) {
@@ -336,6 +341,7 @@ const env = {
   ambient: { r: 0, g: 0, b: 0, a: 0 },
   particles, // transient FX list (chips, splashes, harvest)
   propFx,    // falling trees / breaking rocks
+  floaters,  // rising "+1 item" texts
   remotePlayers: [], // other connected players (multiplayer)
 };
 
@@ -493,7 +499,7 @@ function useToolAt(t) {
   // a ripe crop harvests with ANY tool (just tap it)
   if (ripeCropAt(t)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); }
+    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); }
     return;
   }
 
@@ -517,7 +523,7 @@ function useToolAt(t) {
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
       if (r === "wood") {
-        inv.wood += 2; flash("Chopped! +2 wood"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
+        inv.wood += 2; floatText(t.x, t.y, "+2 wood", "#d2a96a"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
         const st = activeWorld.props[activeWorld.idx(t.x, t.y)]; // a stump now — regrows later
         if (st && st.type === "stump") st.regrowAt = performance.now() / 1000 + TREE_REGROW;
         spawnPropFx("fall", t.x, t.y, st ? st.variant : 0, player.gx <= t.x ? 1 : -1); // topple away from you
@@ -529,18 +535,17 @@ function useToolAt(t) {
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
       if (r === "stone") {
-        inv.stone += 2; spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
+        inv.stone += 2; floatText(t.x, t.y, "+2 stone", "#cdd2d4"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
         spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
-        if (Math.random() < 0.4) { inv.flint++; flash("Mined! +2 stone, +1 flint"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
-        else flash("Mined! +2 stone");
+        if (Math.random() < 0.4) { inv.flint++; floatText(t.x, t.y - 0.4, "+1 flint", "#aab0b4"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
       }
     }
   } else if (tool === "hand") {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
+    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand");
-      if (activeWorld.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
+      if (activeWorld.hitProp(t.x, t.y) === "berry") { inv.berry++; floatText(t.x, t.y, "+1 berry", "#e0584f"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
     }
   }
 
@@ -629,7 +634,7 @@ function interact() {
   const t = env.target;
   if (t && inRange(t.x, t.y)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); }
+    if (crop) { inv.produce[crop]++; floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); }
   }
 }
 
@@ -763,6 +768,7 @@ function update(dt) {
     if (p.shakeT <= 0) { p.shakeT = 0; shakingProps.splice(i, 1); }
   }
   for (let i = propFx.length - 1; i >= 0; i--) { propFx[i].t += dt; if (propFx[i].t >= propFx[i].max) propFx.splice(i, 1); }
+  for (let i = floaters.length - 1; i >= 0; i--) { const f = floaters[i]; f.life -= dt; f.z += 22 * dt; if (f.life <= 0) floaters.splice(i, 1); }
   // regrow chopped trees from their stumps after TREE_REGROW seconds (scan ~every 2s)
   regrowAccum += dt;
   if (regrowAccum >= 2) {
@@ -1144,10 +1150,10 @@ function equipInventory(kind, id) {
   // ---- food: raw fish/meat must be cooked at a campfire; veg/berries eat raw ----
   if (kind === "fish" && inv.fish[id] > 0) {
     if (!nearFire()) flash("Raw — cook it at a campfire (press C near flint+wood)");
-    else { inv.fish[id]--; inv.cookedFish++; flash(`Cooked the ${FISH[id].name}`); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
+    else { inv.fish[id]--; inv.cookedFish++; floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
   } else if (kind === "material" && id === "meat" && inv.meat > 0) {
     if (!nearFire()) flash("Raw meat — cook it at a campfire first");
-    else { inv.meat--; inv.cookedMeat++; flash("Cooked the meat"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
+    else { inv.meat--; inv.cookedMeat++; floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); }
   } else if (kind === "cooked") {
     if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) inv.cookedFish--; }
     else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) inv.cookedMeat--; }

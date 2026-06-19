@@ -338,6 +338,21 @@ export class Renderer {
       }
     }
 
+    // ---- floating "+1 item" texts (rising, fading) ----
+    if (env.floaters && env.floaters.length) {
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `bold ${Math.max(11, 12 * z)}px monospace`;
+      ctx.lineWidth = 3 * z;
+      for (const f of env.floaters) {
+        const s = cam.worldToScreen(f.wx, f.wy);
+        const y = s.y - (14 + f.z) * z;
+        ctx.globalAlpha = Math.max(0, Math.min(1, f.life / f.max));
+        ctx.strokeStyle = "#14100c"; ctx.strokeText(f.text, s.x, y);
+        ctx.fillStyle = f.color; ctx.fillText(f.text, s.x, y);
+      }
+      ctx.globalAlpha = 1; ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+    }
+
     // ---- fishing bobber ----
     if (env.fishing) {
       const wp = gridToWorld(env.fishing.tile.x, env.fishing.tile.y);
