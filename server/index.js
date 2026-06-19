@@ -29,7 +29,9 @@ defineTypes(State, { players: { map: Player } });
 // ---- room ----
 class MytharusRoom extends Room {
   onCreate() {
-    this.maxClients = 32;
+    // one shared global world: a high cap so joinOrCreate funnels everyone into the
+    // same room rather than sharding into separate instances
+    this.maxClients = 200;
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
 
