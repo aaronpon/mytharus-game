@@ -58,6 +58,12 @@ export function setupDom() {
   global.devicePixelRatio = 1;
   global.addEventListener = global.window.addEventListener;
   global.performance = { now: () => now };
+  const _ls = new Map();
+  global.localStorage = {
+    getItem: (k) => (_ls.has(k) ? _ls.get(k) : null),
+    setItem: (k, v) => _ls.set(k, String(v)),
+    removeItem: (k) => _ls.delete(k),
+  };
 
   const rafQ = [];
   global.requestAnimationFrame = (cb) => { rafQ.push(cb); return rafQ.length; };

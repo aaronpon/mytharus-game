@@ -136,6 +136,55 @@ function respawnPlayer() {
   flash("You were knocked out — woke up at home");
 }
 
+// ---------------- save / load (localStorage) ----------------
+const SAVE_KEY = "mytharus_save_v1";
+function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
+function hasSave() { return !!lsGet(SAVE_KEY); }
+function saveGame() {
+  if (!started || typeof localStorage === "undefined") return;
+  try {
+    const props = [];
+    for (let i = 0; i < world.props.length; i++) {
+      const p = world.props[i];
+      if (p) props.push([i, p.type, p.variant | 0, p.hp | 0, p.berries ? 1 : 0]);
+    }
+    const crops = [];
+    for (const [i, c] of world.crops) crops.push([i, c.crop, c.stage, c.growth, c.watered ? 1 : 0]);
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1, seed: world.seed, name: username,
+      px: player.gx, py: player.gy, health: player.health,
+      day: env.day, time: env.timeMin,
+      money: inv.money, seeds: inv.seeds, produce: inv.produce,
+      wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
+      selectedSeed: inv.selectedSeed,
+      ground: Array.from(world.ground), props, crops,
+    }));
+  } catch { /* private mode / quota — ignore */ }
+}
+function loadGame() {
+  const raw = lsGet(SAVE_KEY);
+  if (!raw) return false;
+  try {
+    const d = JSON.parse(raw);
+    if (!d || d.seed !== world.seed) return false;
+    if (Array.isArray(d.ground) && d.ground.length === world.ground.length) world.ground.set(d.ground);
+    world.props.fill(null);
+    for (const [i, t, v, hp, b] of d.props || []) world.props[i] = { type: t, variant: v, hp, berries: !!b };
+    world.crops.clear();
+    for (const [i, c, s, g, w] of d.crops || []) if (CROPS[c]) world.crops.set(i, { crop: c, stage: s, growth: g, watered: !!w });
+    if (typeof d.px === "number") placePlayer(d.px, d.py);
+    if (typeof d.health === "number") player.health = d.health;
+    env.day = d.day || env.day; env.timeMin = d.time ?? env.timeMin;
+    inv.money = d.money ?? inv.money;
+    for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
+    for (const c in inv.produce) if (d.produce && c in d.produce) inv.produce[c] = d.produce[c];
+    inv.wood = d.wood || 0; inv.stone = d.stone || 0; inv.berry = d.berry || 0; inv.meat = d.meat || 0;
+    if (d.selectedSeed && CROPS[d.selectedSeed]) inv.selectedSeed = d.selectedSeed;
+    updateHud(); updateHotbar(); updateHealth();
+    return true;
+  } catch { return false; }
+}
+
 // inventory & economy — seeds/produce maps cover every crop type
 const SEED_ORDER = Object.keys(CROPS);
 const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
@@ -429,8 +478,10 @@ function trySleep() {
   env.day++;
   env.timeMin = 6 * 60;
   world.newDay();
+  player.health = player.maxHealth; // a good night's rest
   flash(`You slept. Day ${env.day}.`);
-  updateHud();
+  updateHud(); updateHealth();
+  saveGame();
 }
 
 // ---------------- update ----------------
@@ -684,10 +735,12 @@ startBtn.addEventListener("click", () => {
   document.getElementById("title").classList.add("hidden");
   document.getElementById("chat").classList.remove("hidden");
   started = true;
+  // restore a previous save if one exists
+  if (loadGame()) flash("Welcome back to the valley");
   // connect to multiplayer (fails soft to single-player)
   net.onChat = (name, text) => addChat(name, text);
   net.onSystem = (text) => addChat(null, text);
-  net.connect(username, { x: world.spawn.x, y: world.spawn.y });
+  net.connect(username, { x: player.gx, y: player.gy });
 });
 
 // ---- chat ----
@@ -786,9 +839,15 @@ spawnWolves(8);
 onResize();
 requestAnimationFrame(loop);
 
+// autosave every 20s + on tab close (unref so it never blocks Node test exit)
+const _saveTimer = setInterval(saveGame, 20000);
+if (_saveTimer && _saveTimer.unref) _saveTimer.unref();
+addEventListener("beforeunload", saveGame);
+
 // debug handle (poke state from the browser console: __mytharus.inv.money = 9999)
 window.__mytharus = {
   player, world, env, cam, inv, interior,
+  saveGame, loadGame, hasSave,
   get inside() { return inside; },
   get activeWorld() { return activeWorld; },
 };

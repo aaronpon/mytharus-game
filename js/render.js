@@ -113,6 +113,40 @@ export class Renderer {
     }
   }
 
+  // rectangular voxel cuboid (w × d footprint in tiles, H px tall) — for Minecraft-style mobs
+  boxR(cx, cy, z, w, d, H, hex, edge = false) {
+    const ctx = this.ctx;
+    const HW = (TILE_W / 2) * z, HH = (TILE_H / 2) * z, a = w / 2, b = d / 2, h = H * z;
+    const F = [cx + (a - b) * HW, cy + (a + b) * HH];  // front (nearest)
+    const R = [cx + (a + b) * HW, cy + (a - b) * HH];  // right
+    const L = [cx - (a + b) * HW, cy + (b - a) * HH];  // left
+    const B = [cx + (b - a) * HW, cy - (a + b) * HH];  // back
+    const t = (p) => [p[0], p[1] - h];
+    const Ft = t(F), Rt = t(R), Lt = t(L), Bt = t(B);
+    const quad = (p1, p2, p3, p4, style) => {
+      ctx.fillStyle = style;
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]);
+      ctx.closePath(); ctx.fill();
+    };
+    const lc = face(hex, "left"), rc = face(hex, "right"), tc = face(hex, "top");
+    let g = ctx.createLinearGradient(0, Lt[1], 0, F[1]); g.addColorStop(0, rgbScale(lc, 1.14)); g.addColorStop(1, rgbScale(lc, 0.64));
+    quad(L, F, Ft, Lt, g);
+    g = ctx.createLinearGradient(0, Rt[1], 0, F[1]); g.addColorStop(0, rgbScale(rc, 1.14)); g.addColorStop(1, rgbScale(rc, 0.64));
+    quad(F, R, Rt, Ft, g);
+    g = ctx.createLinearGradient(0, Bt[1], 0, Ft[1]); g.addColorStop(0, rgbScale(tc, 1.07)); g.addColorStop(1, rgbScale(tc, 0.92));
+    quad(Bt, Rt, Ft, Lt, g);
+    ctx.strokeStyle = rgbScale(tc, 1.22); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.stroke();
+    if (edge) {
+      ctx.strokeStyle = "rgba(22,28,20,0.3)";
+      ctx.beginPath();
+      ctx.moveTo(L[0], L[1]); ctx.lineTo(F[0], F[1]); ctx.lineTo(R[0], R[1]);
+      ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Lt[0], Lt[1]);
+      ctx.closePath(); ctx.stroke();
+    }
+  }
+
   flat(cx, cy, z, fill, grid, s = 1, grad = false) {
     const ctx = this.ctx;
     const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s;
@@ -323,28 +357,28 @@ export class Renderer {
     if (p.type === "tree") {
       const v = (p.variant || 0) % 3;
       this._shadow(cx, cy, z, 11);
-      // bigger, clearly-visible trunk; canopy sits on TOP so the log shows
-      const trunkH = [17, 21, 14][v];
-      this.box(cx, cy, z, trunkH, "#6e4a28", 0.26, true);
+      // tall, thick trunk; canopy starts AT the trunk top so the log always shows
+      const trunkH = [18, 22, 16][v];
+      this.box(cx, cy, z, trunkH, "#6b4a2a", 0.3, true);
       const ty = cy - trunkH * z;
       const g1 = ["#54b441", "#46963a", "#5cba48"][v];
       const g2 = ["#63c850", "#54ad44", "#69cf58"][v];
       if (v === 1) { // tall, layered conifer-ish
-        this.box(cx, ty + 2 * z, z, 12, g1, 0.66, true);
-        this.box(cx, ty - 8 * z, z, 11, g2, 0.52, true);
-        this.box(cx, ty - 17 * z, z, 9, g1, 0.38, true);
-        this.box(cx - 1 * z, ty - 24 * z, z, 6, "#6fce58", 0.24, true);
+        this.box(cx, ty, z, 12, g1, 0.62, true);
+        this.box(cx, ty - 9 * z, z, 11, g2, 0.5, true);
+        this.box(cx, ty - 18 * z, z, 9, g1, 0.36, true);
+        this.box(cx - 1 * z, ty - 25 * z, z, 6, "#6fce58", 0.22, true);
       } else if (v === 2) { // wide, spreading canopy
-        this.box(cx, ty + 2 * z, z, 11, g1, 1.0, true);
-        this.box(cx - 8 * z, ty - 3 * z, z, 9, g2, 0.5, true);
-        this.box(cx + 8 * z, ty - 3 * z, z, 9, g1, 0.5, true);
-        this.box(cx, ty - 9 * z, z, 9, g2, 0.7, true);
+        this.box(cx, ty, z, 11, g1, 0.92, true);
+        this.box(cx - 8 * z, ty - 4 * z, z, 9, g2, 0.48, true);
+        this.box(cx + 8 * z, ty - 4 * z, z, 9, g1, 0.48, true);
+        this.box(cx, ty - 10 * z, z, 9, g2, 0.66, true);
       } else { // round broadleaf
-        this.box(cx, ty + 2 * z, z, 13, g1, 0.82, true);
-        this.box(cx - 6 * z, ty - 4 * z, z, 10, g2, 0.5, true);
-        this.box(cx + 6 * z, ty - 4 * z, z, 10, g1, 0.5, true);
-        this.box(cx, ty - 11 * z, z, 10, g2, 0.56, true);
-        this.box(cx - 2 * z, ty - 19 * z, z, 6, "#6fce58", 0.32, true);
+        this.box(cx, ty, z, 13, g1, 0.78, true);
+        this.box(cx - 6 * z, ty - 5 * z, z, 10, g2, 0.48, true);
+        this.box(cx + 6 * z, ty - 5 * z, z, 10, g1, 0.48, true);
+        this.box(cx, ty - 12 * z, z, 10, g2, 0.54, true);
+        this.box(cx - 2 * z, ty - 20 * z, z, 6, "#6fce58", 0.3, true);
       }
     } else if (p.type === "rock") {
       this._shadow(cx, cy, z, 10);
@@ -533,50 +567,53 @@ export class Renderer {
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
+  // Minecraft-style voxel wolf: real iso cuboids (body, head, snout, 4 legs, ears, tail)
   _wolf(cx, cy, z, m) {
     const ctx = this.ctx;
     const hurt = m.hurtT > 0;
-    const fur = hurt ? "#d8694f" : "#7c7e84";
-    const dark = hurt ? "#b3503c" : "#53565b";
-    const gait = m.moving ? Math.sin(m.animT * 12) * 1.4 * z : 0;
-    const dirx = m.facing === 2 ? 1 : m.facing === 1 ? -1 : 0;
-    const diry = m.facing === 0 ? 1 : m.facing === 3 ? -1 : 0;
-    const hx = dirx * 7 * z, hy = diry * 4 * z;
-    this._shadow(cx, cy, z, 10);
-    // legs
-    this.box(cx - 5 * z, cy - 1 * z + gait, z, 4, dark, 0.1, true);
-    this.box(cx + 5 * z, cy - 1 * z - gait, z, 4, dark, 0.1, true);
-    this.box(cx - 3 * z, cy + 1 * z - gait, z, 4, dark, 0.1, true);
-    this.box(cx + 3 * z, cy + 1 * z + gait, z, 4, dark, 0.1, true);
-    // elongated body (two segments)
-    this.box(cx - hx * 0.3, cy - 4 * z - hy * 0.3, z, 7, fur, 0.46, true);
-    this.box(cx + hx * 0.5, cy - 4 * z + hy * 0.5, z, 6, fur, 0.4, true);
-    // tail (behind)
-    this.box(cx - hx * 0.95, cy - 3 * z - hy * 0.95, z, 5, dark, 0.12, true);
-    // head + snout
-    this.box(cx + hx, cy - 6 * z + hy, z, 6, fur, 0.32, true);
-    this.box(cx + hx * 1.4, cy - 4 * z + hy * 1.4, z, 3, dark, 0.16, true);
-    // pointed ears
-    ctx.fillStyle = dark;
-    const ey = cy - 11 * z + hy;
-    for (const sgn of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(cx + hx + sgn * 3 * z, ey);
-      ctx.lineTo(cx + hx + sgn * 1.4 * z, ey - 4.5 * z);
-      ctx.lineTo(cx + hx + sgn * 0.4 * z, ey);
-      ctx.closePath(); ctx.fill();
-    }
-    // eyes (when facing camera)
+    const fur = hurt ? "#cf6a52" : "#9a9c96";
+    const furD = hurt ? "#b35742" : "#6f726c";
+    const head = hurt ? "#d07058" : "#a7a9a3";
+    const muz = hurt ? "#3b2420" : "#3a3b38";
+    const gait = m.moving ? Math.sin(m.animT * 12) : 0;
+    const HW = (TILE_W / 2) * z, HH = (TILE_H / 2) * z;
+    const fwd = m.facing === 0 ? [0, 1] : m.facing === 1 ? [-1, 0] : m.facing === 2 ? [1, 0] : [0, -1];
+    const side = [-fwd[1], fwd[0]];
+    const horiz = fwd[0] !== 0;
+    // screen position of a grid offset (ox,oy) from the mob centre, raised by `lift` px
+    const at = (ox, oy, lift) => ({ x: cx + (ox - oy) * HW, y: cy + (ox + oy) * HH - lift * z });
+    const leg = (f, s, lift) => { const p = at(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift); this.boxR(p.x, p.y, z, 0.16, 0.16, 6, furD, true); };
+
+    this._shadow(cx, cy, z, 12);
+
+    // back-to-front draw order for correct overlap
+    // tail
+    { const p = at(fwd[0] * -0.42, fwd[1] * -0.42, 8); this.boxR(p.x, p.y, z, 0.15, 0.15, 6, furD, true); }
+    // back legs (lift when stepping)
+    leg(-0.3, -0.18, Math.max(0, -gait) * 2);
+    leg(-0.3, 0.18, Math.max(0, gait) * 2);
+    // body
+    { const p = at(0, 0, 6); this.boxR(p.x, p.y, z, horiz ? 0.76 : 0.44, horiz ? 0.44 : 0.76, 6, fur, true); }
+    // front legs
+    leg(0.3, -0.18, Math.max(0, gait) * 2);
+    leg(0.3, 0.18, Math.max(0, -gait) * 2);
+    // head
+    { const p = at(fwd[0] * 0.44, fwd[1] * 0.44, 9); this.boxR(p.x, p.y, z, 0.44, 0.44, 7, head, true); }
+    // snout
+    { const p = at(fwd[0] * 0.68, fwd[1] * 0.68, 9.5); this.boxR(p.x, p.y, z, 0.24, 0.24, 4, muz, true); }
+    // ears
+    for (const s of [-0.13, 0.13]) { const p = at(fwd[0] * 0.36 + side[0] * s, fwd[1] * 0.36 + side[1] * s, 15.5); this.boxR(p.x, p.y, z, 0.1, 0.1, 4, furD, true); }
+    // eyes (only when the head faces the camera)
     if (m.facing === 0 || m.facing === 2) {
       ctx.fillStyle = "#f0d24a";
-      ctx.fillRect(cx + hx - 2.2 * z, cy - 7 * z + hy, 1.4 * z, 1.4 * z);
-      ctx.fillRect(cx + hx + 1 * z, cy - 7 * z + hy, 1.4 * z, 1.4 * z);
+      for (const s of [-0.13, 0.13]) { const e = at(fwd[0] * 0.52 + side[0] * s, fwd[1] * 0.52 + side[1] * s, 12.5); ctx.fillRect(e.x - 1 * z, e.y - 1 * z, 2 * z, 2 * z); }
     }
+
     // health bar when damaged
     if (m.hp < m.maxHp) {
-      const w = 16 * z;
-      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, cy - 21 * z, w, 3 * z);
-      ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, cy - 21 * z, w * (m.hp / m.maxHp), 3 * z);
+      const w = 18 * z;
+      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, cy - 27 * z, w, 3 * z);
+      ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, cy - 27 * z, w * (m.hp / m.maxHp), 3 * z);
     }
   }
 

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setupDom } from "./helpers/dom.js";
+import { T } from "../js/world.js";
 
 // Boot the REAL game (input, loop, inventory, combat, multiplayer client) under a
 // DOM/canvas mock. Tests run sequentially and share this one booted instance.
@@ -93,6 +94,25 @@ test("the economy starts with cash and a mix of seeds (not just turnip)", () => 
   assert.equal(k.inv.money, 500);
   const seedTypes = Object.keys(k.inv.seeds).filter((s) => k.inv.seeds[s] > 0);
   assert.ok(seedTypes.length >= 2, `expected several starter seeds, got ${seedTypes}`);
+});
+
+test("save/load round-trips world, crops and inventory", () => {
+  const w = k.world, fx = w.farmCenter.x, fy = w.farmCenter.y, i = w.idx(fx, fy);
+  // plant a known crop and set a known balance
+  w.props[i] = null; w.ground[i] = T.GRASS; w.crops.delete(i);
+  assert.ok(w.till(fx, fy));
+  assert.ok(w.plant(fx, fy, "potato"));
+  k.inv.money = 1234;
+  k.saveGame();
+
+  // wipe live state, then load
+  k.inv.money = 0;
+  w.crops.clear();
+  w.ground[i] = T.GRASS;
+  assert.ok(k.loadGame(), "load should succeed");
+  assert.equal(k.inv.money, 1234, "money restored");
+  assert.equal(w.ground[i], T.TILLED, "tilled soil restored");
+  assert.ok(w.crops.has(i) && w.crops.get(i).crop === "potato", "planted crop restored");
 });
 
 test("runs many frames with input churn and no runtime errors", () => {
