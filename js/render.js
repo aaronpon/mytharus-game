@@ -2,31 +2,34 @@ import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
 import { T, CROPS } from "./world.js";
 import { hash2 } from "./noise.js";
 
-// ---- bright voxel palette (matches the reference art) ----
+// ---- bright voxel palette ----
 const PAL = {
-  bg: "#1b6f3a",
-  grassTop: ["#5fbf4a", "#58b945", "#63c24e"],
-  grassGrid: "rgba(40,120,40,0.55)",
-  waterTop: "#3f8ed6",
-  waterTop2: "#4a99de",
-  waterGrid: "rgba(30,90,150,0.5)",
-  sandTop: "#d8c98a",
+  bg: "#2b8a4a",
+  grassTop: ["#5cbd47", "#54b441", "#63c451", "#4fae3d"],
+  grassGrid: "rgba(38,110,40,0.45)",
+  tuft: ["#3f9a34", "#6fce58"],
+  flower: ["#e8d24a", "#e87ab0", "#dfe3ec", "#c98ce0"],
+  waterTop: "#3f93dd",
+  waterDeep: "#2f7ec7",
+  waterShore: "#6fb6e8",
+  waterGrid: "rgba(28,86,150,0.4)",
+  sandTop: "#dccd8c",
   dirtTop: "#9a7448",
-  dirtGrid: "rgba(110,80,45,0.5)",
+  dirtGrid: "rgba(110,80,45,0.45)",
   tilledTop: "#7a5634",
-  tilledWet: "#5b3d22",
-  tilledGrid: "rgba(60,40,22,0.7)",
-  // voxel face shading factors
+  tilledWet: "#553a20",
+  tilledGrid: "rgba(60,40,22,0.65)",
 };
 
-// face shade: top brightest, left mid, right darkest
-function shade(hex, f) {
+// face shading with a warm-top / cool-shadow tint for a richer voxel look
+function face(hex, which) {
   const n = parseInt(hex.slice(1), 16);
   let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-  r = Math.min(255, Math.max(0, Math.round(r * f)));
-  g = Math.min(255, Math.max(0, Math.round(g * f)));
-  b = Math.min(255, Math.max(0, Math.round(b * f)));
-  return `rgb(${r},${g},${b})`;
+  if (which === "top") { r += 8; g += 10; }                 // warm, bright
+  else if (which === "left") { r *= 0.8; g *= 0.82; b *= 0.9; }   // cool mid
+  else { r *= 0.6; g *= 0.62; b *= 0.72; }                  // cool dark
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`;
 }
 
 export class Renderer {
@@ -45,39 +48,37 @@ export class Renderer {
   }
 
   // ---------- voxel box ----------
-  // cx,cy = screen pos of the tile-top centre at GROUND level; H = pixel height; s = footprint scale (0..1)
-  box(cx, cy, z, H, baseHex, s = 1) {
+  box(cx, cy, z, H, baseHex, s = 1, edge = false) {
     const ctx = this.ctx;
-    const hw = (TILE_W / 2) * z * s;
-    const hh = (TILE_H / 2) * z * s;
-    const h = H * z;
-    // ground corners
-    const T_ = [cx, cy - hh], R_ = [cx + hw, cy], B_ = [cx, cy + hh], L_ = [cx - hw, cy];
-    // top corners
+    const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z;
     const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
+    const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
 
-    const top = shade(baseHex, 1.0);
-    const left = shade(baseHex, 0.78);
-    const right = shade(baseHex, 0.6);
-
-    // left face
-    ctx.fillStyle = left;
+    ctx.fillStyle = face(baseHex, "left");
     ctx.beginPath();
     ctx.moveTo(L_[0], L_[1]); ctx.lineTo(B_[0], B_[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Lt[0], Lt[1]);
     ctx.closePath(); ctx.fill();
-    // right face
-    ctx.fillStyle = right;
+
+    ctx.fillStyle = face(baseHex, "right");
     ctx.beginPath();
     ctx.moveTo(B_[0], B_[1]); ctx.lineTo(R_[0], R_[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]);
     ctx.closePath(); ctx.fill();
-    // top face
-    ctx.fillStyle = top;
+
+    ctx.fillStyle = face(baseHex, "top");
     ctx.beginPath();
     ctx.moveTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Lt[0], Lt[1]);
     ctx.closePath(); ctx.fill();
+
+    if (edge) { // crisp voxel silhouette
+      ctx.strokeStyle = "rgba(20,40,20,0.22)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(L_[0], L_[1]); ctx.lineTo(B_[0], B_[1]); ctx.lineTo(R_[0], R_[1]);
+      ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Lt[0], Lt[1]);
+      ctx.closePath(); ctx.stroke();
+    }
   }
 
-  // flat ground diamond + grid line
   flat(cx, cy, z, fill, grid, s = 1) {
     const ctx = this.ctx;
     const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s;
@@ -96,8 +97,8 @@ export class Renderer {
     ctx.fillRect(0, 0, cam.vw, cam.vh);
 
     const z = cam.zoom;
+    const shimmer = (env.timeMin || 0) * 0.6;
 
-    // visible grid bounds
     const corners = [
       cam.screenToWorld(0, 0), cam.screenToWorld(cam.vw, 0),
       cam.screenToWorld(0, cam.vh), cam.screenToWorld(cam.vw, cam.vh),
@@ -122,8 +123,11 @@ export class Renderer {
         const cx = Math.round(s.x), cy = Math.round(s.y);
 
         if (t === T.WATER) {
-          const tint = ((gx + gy) & 1) ? PAL.waterTop : PAL.waterTop2;
-          this.flat(cx, cy, z, tint, PAL.waterGrid);
+          // lighter near shore, deeper inland; gentle shimmer
+          const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
+                        !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
+          const lift = Math.sin(shimmer + gx * 0.8 + gy * 0.6) > 0.6;
+          this.flat(cx, cy, z, shore ? PAL.waterShore : (lift ? PAL.waterTop : PAL.waterDeep), PAL.waterGrid);
         } else if (t === T.SAND) {
           this.flat(cx, cy, z, PAL.sandTop, PAL.grassGrid);
         } else if (t === T.DIRT) {
@@ -134,12 +138,13 @@ export class Renderer {
         } else {
           const v = (hash2(gx, gy, 1) * PAL.grassTop.length) | 0;
           this.flat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid);
+          this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
         }
       }
     }
 
-    // ---- highlight targeted tile ----
-    if (env.target && world.inBounds(env.target.x, env.target.y)) {
+    // ---- highlight targeted tile (mouse only) ----
+    if (env.showTarget && env.target && world.inBounds(env.target.x, env.target.y)) {
       const wpt = gridToWorld(env.target.x, env.target.y);
       const s = cam.worldToScreen(wpt.x, wpt.y);
       const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
@@ -169,12 +174,27 @@ export class Renderer {
     for (const e of ents) {
       const wpt = gridToWorld(e.gx, e.gy);
       const s = cam.worldToScreen(wpt.x, wpt.y);
-      const cx = s.x, cy = s.y;
-      if (e.kind === "prop") this._prop(cx, cy, z, e.data, e.gx, e.gy);
+      let cx = s.x; const cy = s.y;
+      if (e.kind === "prop") {
+        if (e.data.shakeT > 0) cx += Math.sin(e.data.shakeT * 60) * 2 * z; // hit shake
+        this._prop(cx, cy, z, e.data, e.gx, e.gy);
+      }
       else if (e.kind === "crop") this._crop(cx, cy, z, e.data);
       else if (e.kind === "bed") this._bed(cx, cy, z);
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "player") this._player(cx, cy, z, player);
+    }
+
+    // ---- particles (wood chips / stone / harvest) ----
+    if (env.particles) {
+      for (const p of env.particles) {
+        const s = cam.worldToScreen(p.wx, p.wy);
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.max));
+        ctx.fillStyle = p.color;
+        const sz = p.size * z;
+        ctx.fillRect(s.x - sz / 2, s.y - p.z * z - sz / 2, sz, sz);
+      }
+      ctx.globalAlpha = 1;
     }
 
     // ---- day/night ambient overlay ----
@@ -185,9 +205,33 @@ export class Renderer {
     }
   }
 
+  _detail(cx, cy, z, gx, gy) {
+    const r = hash2(gx, gy, 555);
+    if (r > 0.82) { // grass tuft
+      const ctx = this.ctx;
+      ctx.strokeStyle = PAL.tuft[(r * 10 | 0) & 1];
+      ctx.lineWidth = Math.max(1, z);
+      for (let k = -1; k <= 1; k++) {
+        const ox = (cx) + k * 3 * z + (hash2(gx, gy, k + 9) - 0.5) * 4 * z;
+        ctx.beginPath();
+        ctx.moveTo(ox, cy + 2 * z);
+        ctx.lineTo(ox + (hash2(gx, gy, k) - 0.5) * 3 * z, cy - 4 * z);
+        ctx.stroke();
+      }
+    } else if (r < 0.05) { // flower
+      const ctx = this.ctx;
+      ctx.fillStyle = PAL.flower[(r * 80 | 0) % PAL.flower.length];
+      ctx.beginPath();
+      ctx.arc(cx, cy - 3 * z, 1.8 * z, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#3f9a34";
+      ctx.fillRect(cx - 0.5 * z, cy - 3 * z, z, 4 * z);
+    }
+  }
+
   _shadow(cx, cy, z, rx) {
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    ctx.fillStyle = "rgba(0,0,0,0.16)";
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx * z, rx * 0.5 * z, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -195,27 +239,31 @@ export class Renderer {
 
   _prop(cx, cy, z, p, gx, gy) {
     if (p.type === "tree") {
-      this._shadow(cx, cy, z, 11);
-      // trunk
-      this.box(cx, cy, z, 12, "#7a5230", 0.22);
-      // stacked foliage cubes (voxel canopy)
-      const greens = ["#57b23f", "#4ea53a"];
-      this.box(cx, cy - 12 * z, z, 16, greens[gy & 1], 0.82);
-      this.box(cx, cy - 26 * z, z, 12, greens[(gy + 1) & 1], 0.6);
+      this._shadow(cx, cy, z, 12);
+      this.box(cx, cy, z, 13, "#6e4a28", 0.2, true); // trunk
+      // fuller rounded canopy from offset cubes + a highlight clump
+      const a = ["#54b441", "#4aa53a"][gy & 1], b = ["#62c850", "#57bd45"][gx & 1];
+      this.box(cx, cy - 11 * z, z, 14, a, 0.86, true);
+      this.box(cx - 6 * z, cy - 16 * z, z, 11, b, 0.5, true);
+      this.box(cx + 6 * z, cy - 15 * z, z, 11, a, 0.5, true);
+      this.box(cx, cy - 24 * z, z, 12, b, 0.62, true);
+      this.box(cx - 2 * z, cy - 33 * z, z, 7, "#6fce58", 0.36, true); // sun highlight
     } else if (p.type === "rock") {
-      this._shadow(cx, cy, z, 9);
-      this.box(cx, cy, z, 8, "#9aa0a2", 0.55);
-      this.box(cx - 5 * z, cy + 2 * z, z, 5, "#868c8e", 0.32);
+      this._shadow(cx, cy, z, 10);
+      this.box(cx, cy, z, 9, "#9aa0a2", 0.58, true);
+      this.box(cx - 5 * z, cy + 2 * z, z, 5, "#868c8e", 0.3, true);
+      this.box(cx + 4 * z, cy + 1 * z, z, 4, "#aeb4b5", 0.26, true);
     } else if (p.type === "bush") {
       this._shadow(cx, cy, z, 8);
-      this.box(cx, cy, z, 7, "#3f9a34", 0.6);
+      this.box(cx, cy, z, 8, "#3f9a34", 0.62, true);
+      this.box(cx - 3 * z, cy - 4 * z, z, 5, "#4fae3d", 0.4, true);
       if (p.berries) {
         const ctx = this.ctx;
         ctx.fillStyle = "#d23b32";
-        for (let b = 0; b < 4; b++) {
-          const a = b * 1.6;
+        for (let bi = 0; bi < 4; bi++) {
+          const ang = bi * 1.6;
           ctx.beginPath();
-          ctx.arc(cx + Math.cos(a) * 5 * z, cy - 6 * z + Math.sin(a) * 3 * z, 1.6 * z, 0, Math.PI * 2);
+          ctx.arc(cx + Math.cos(ang) * 5 * z, cy - 7 * z + Math.sin(ang) * 3 * z, 1.7 * z, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -227,41 +275,68 @@ export class Renderer {
     const frac = c.stage / (def.stages - 1);
     const ripe = c.stage >= def.stages - 1;
     const h = 3 + frac * 12;
-    this.box(cx, cy, z, h, "#4ea53a", 0.34);
-    if (ripe) this.box(cx, cy - h * z, z, 5, def.color, 0.3);
+    this.box(cx, cy, z, h, "#4ea53a", 0.34, true);
+    this.box(cx, cy - h * z, z, 3, "#6fce58", 0.3); // leafy top
+    if (ripe) this.box(cx, cy - (h + 2) * z, z, 5, def.color, 0.34, true);
   }
 
   _bed(cx, cy, z) {
-    this._shadow(cx, cy, z, 14);
-    this.box(cx, cy, z, 5, "#7a4f33", 0.9);        // frame
-    this.box(cx, cy - 5 * z, z, 4, "#c23b3b", 0.78); // red mattress
-    // pillow
-    this.box(cx - 9 * z, cy - 9 * z, z, 4, "#e6e2d2", 0.32);
+    this._shadow(cx, cy, z, 15);
+    this.box(cx, cy, z, 5, "#7a4f33", 0.92, true);
+    this.box(cx, cy - 5 * z, z, 4, "#c23b3b", 0.8);
+    this.box(cx - 9 * z, cy - 9 * z, z, 4, "#e6e2d2", 0.32, true);
   }
 
   _bin(cx, cy, z) {
-    this._shadow(cx, cy, z, 11);
-    this.box(cx, cy, z, 16, "#8a5e34", 0.7);
-    this.box(cx, cy - 16 * z, z, 3, "#a8763f", 0.7); // rim
+    this._shadow(cx, cy, z, 12);
+    this.box(cx, cy, z, 16, "#8a5e34", 0.72, true);
+    this.box(cx, cy - 16 * z, z, 3, "#a8763f", 0.72, true);
   }
 
   _player(cx, cy, z, pl) {
     const bob = pl.moving ? Math.abs(Math.sin(pl.animT * 9)) * 2 * z : 0;
     this._shadow(cx, cy, z, 7);
     const by = cy - bob;
-    // legs/body voxel
-    this.box(cx, by, z, 9, "#2e3550", 0.34);   // dark trousers/body
-    this.box(cx, by - 9 * z, z, 7, "#3d6cc0", 0.34); // blue jacket
-    // head
-    this.box(cx, by - 16 * z, z, 7, "#e0b48a", 0.34); // skin
-    // hair / cap (yellow like reference)
-    this.box(cx, by - 23 * z, z, 3, "#e8c33a", 0.34);
-    // facing tick (eyes) on the top-front of the head
+    this.box(cx, by, z, 9, "#2e3550", 0.34, true);       // trousers
+    this.box(cx, by - 9 * z, z, 7, "#3d6cc0", 0.34, true); // jacket
+    this.box(cx, by - 16 * z, z, 7, "#e0b48a", 0.34, true); // head
+    this.box(cx, by - 23 * z, z, 3, "#e8c33a", 0.34, true); // hair
+
+    // eyes / facing
     const ctx = this.ctx;
     ctx.fillStyle = "rgba(20,20,20,0.85)";
     const ey = by - 14 * z;
     if (pl.facing === 0) { ctx.fillRect(cx - 3 * z, ey, 1.6 * z, 1.6 * z); ctx.fillRect(cx + 1.5 * z, ey, 1.6 * z, 1.6 * z); }
     else if (pl.facing === 1) ctx.fillRect(cx - 4 * z, ey, 1.6 * z, 1.6 * z);
     else if (pl.facing === 2) ctx.fillRect(cx + 2.5 * z, ey, 1.6 * z, 1.6 * z);
+
+    // ---- tool swing animation ----
+    if (pl.swingT > 0 && pl.swingTool) {
+      const prog = 1 - pl.swingT / pl.swingMax;          // 0..1
+      const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0;  // wind-up -> strike
+      const side = pl.facing === 1 ? -1 : 1;
+      ctx.save();
+      ctx.translate(cx + side * 5 * z, by - 9 * z);
+      ctx.rotate(side * ang);
+      const len = 11 * z;
+      // handle
+      ctx.strokeStyle = "#6e4a28";
+      ctx.lineWidth = 2.2 * z;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.stroke();
+      // head
+      if (pl.swingTool === "axe") {
+        ctx.fillStyle = "#cfd3d6";
+        ctx.beginPath();
+        ctx.moveTo(0, -len); ctx.lineTo(5 * z, -len + 1 * z); ctx.lineTo(5 * z, -len + 6 * z); ctx.lineTo(0, -len + 5 * z);
+        ctx.closePath(); ctx.fill();
+      } else if (pl.swingTool === "pick") {
+        ctx.strokeStyle = "#cfd3d6"; ctx.lineWidth = 2.2 * z;
+        ctx.beginPath(); ctx.moveTo(-5 * z, -len + 3 * z); ctx.quadraticCurveTo(0, -len - 1 * z, 5 * z, -len + 3 * z); ctx.stroke();
+      } else { // hoe / generic
+        ctx.fillStyle = "#cfd3d6";
+        ctx.fillRect(-1 * z, -len, 5 * z, 2.4 * z);
+      }
+      ctx.restore();
+    }
   }
 }

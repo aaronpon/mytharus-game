@@ -1,5 +1,5 @@
 import { World, CROPS, T } from "./world.js";
-import { Camera } from "./iso.js";
+import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 
 // ---------------- setup ----------------
@@ -20,8 +20,35 @@ const player = {
   fromx: world.farmCenter.x, fromy: world.farmCenter.y,
   moveT: 0,
   nav: null, // {x,y} tap-to-walk goal
+  swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
 };
-const MOVE_TIME = 0.15; // seconds to glide one tile
+const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
+
+// transient visual effects
+const particles = [];      // {wx,wy,z,vx,vy,vz,life,max,color,size}
+const shakingProps = [];   // props currently shaking from a hit
+
+function swing(tool) { player.swingT = player.swingMax; player.swingTool = tool; }
+
+function spawnParticles(tx, ty, color, n, spread = 26) {
+  const w = gridToWorld(tx, ty);
+  for (let i = 0; i < n; i++) {
+    const a = Math.PI * 2 * (i / n) + (i * 1.7);
+    particles.push({
+      wx: w.x, wy: w.y, z: 8 + Math.random() * 6,
+      vx: Math.cos(a) * spread * (0.4 + Math.random()),
+      vy: Math.sin(a) * spread * 0.5 * (0.4 + Math.random()),
+      vz: 40 + Math.random() * 50,
+      life: 0.5 + Math.random() * 0.25, max: 0.75,
+      color, size: 2 + Math.random() * 2,
+    });
+  }
+}
+
+function shakeProp(tx, ty) {
+  const p = world.props[world.idx(tx, ty)];
+  if (p) { p.shakeT = 0.22; if (!shakingProps.includes(p)) shakingProps.push(p); }
+}
 
 // inventory & economy
 const inv = {
@@ -53,13 +80,16 @@ const env = {
   timeScale: 2.2,        // game-minutes per real second  (~11 min real / day)
   target: null,
   targetValid: false,
+  showTarget: true,
   ambient: { r: 0, g: 0, b: 0, a: 0 },
+  particles, // transient FX list (chips, splashes, harvest)
 };
 
 // ---------------- input ----------------
 const keys = new Set();
 let mouse = { x: 0, y: 0 };
 let started = false;
+let pointerTouch = false; // last input was touch -> hide the floor cursor
 
 addEventListener("keydown", (e) => {
   if (!started) return;
@@ -76,10 +106,11 @@ addEventListener("keydown", (e) => {
   if (k === " " || k === "z") trySleep();
   if (k === "-" || k === "_") cam.zoom = Math.max(0.5, +(cam.zoom - 0.1).toFixed(2));
   if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
+  if (k === "i") toggleInventory();
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
-canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; pointerTouch = false; });
 canvas.addEventListener("mousedown", (e) => { if (started && e.button === 0) useTool(); });
 canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed(); });
 canvas.addEventListener("wheel", (e) => {
@@ -97,6 +128,7 @@ function touchDist(t) {
 }
 canvas.addEventListener("touchstart", (e) => {
   document.body.classList.add("touch");
+  pointerTouch = true;
   if (!started) return;
   if (e.touches.length >= 2) {
     pinchD0 = touchDist(e.touches); pinchZ0 = cam.zoom; touchPt = null;
@@ -170,29 +202,41 @@ function useToolAt(t) {
   const i = world.idx(t.x, t.y);
   const prop = world.props[i];
 
+  // face the tile being worked
+  const dx = Math.round(t.x) - Math.round(player.gx), dy = Math.round(t.y) - Math.round(player.gy);
+  if (Math.abs(dx) >= Math.abs(dy)) player.facing = dx > 0 ? 2 : (dx < 0 ? 1 : player.facing);
+  else player.facing = dy > 0 ? 0 : 3;
+
   if (tool === "hoe") {
-    if (world.till(t.x, t.y)) flash("Tilled soil");
+    swing("hoe");
+    if (world.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); }
   } else if (tool === "can") {
-    if (world.water(t.x, t.y)) flash("Watered");
+    swing("hoe");
+    if (world.water(t.x, t.y)) { flash("Watered"); spawnParticles(t.x, t.y, "#6fb6e8", 6, 14); }
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
     if (world.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); }
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
+      swing("axe"); shakeProp(t.x, t.y);
       const r = world.hitProp(t.x, t.y);
-      if (r === "wood") { inv.wood++; flash("+1 wood"); }
+      spawnParticles(t.x, t.y, "#7a5230", 6, 24);
+      if (r === "wood") { inv.wood += 2; flash("Chopped! +2 wood"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30); }
     }
   } else if (tool === "pick") {
     if (prop && prop.type === "rock") {
+      swing("pick"); shakeProp(t.x, t.y);
       const r = world.hitProp(t.x, t.y);
-      if (r === "stone") { inv.stone++; flash("+1 stone"); }
+      spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
+      if (r === "stone") { inv.stone += 2; flash("Mined! +2 stone"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30); }
     }
   } else if (tool === "hand") {
     const crop = world.harvest(t.x, t.y);
-    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); }
+    if (crop) { inv.produce[crop]++; flash(`Harvested ${CROPS[crop].name}`); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); }
     else if (prop && prop.type === "bush" && prop.berries) {
-      if (world.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); }
+      swing("hand");
+      if (world.hitProp(t.x, t.y) === "berry") { inv.berry++; flash("+1 berry"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); }
     }
   }
 }
@@ -332,6 +376,22 @@ function update(dt) {
 
   cam.follow(player.gx, player.gy);
 
+  // ---- effects: swing, particles, prop-shake ----
+  if (player.swingT > 0) { player.swingT -= dt; if (player.swingT <= 0) player.swingTool = null; }
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    p.wx += p.vx * dt; p.wy += p.vy * dt;
+    p.z += p.vz * dt; p.vz -= 180 * dt;
+    if (p.z < 0) { p.z = 0; p.vz = 0; }
+  }
+  for (let i = shakingProps.length - 1; i >= 0; i--) {
+    const p = shakingProps[i];
+    p.shakeT -= dt;
+    if (p.shakeT <= 0) { p.shakeT = 0; shakingProps.splice(i, 1); }
+  }
+
   // time — timeScale is game-minutes per real second
   env.timeMin += env.timeScale * dt;
   if (env.timeMin >= 1440) {
@@ -341,9 +401,10 @@ function update(dt) {
   }
   computeAmbient();
 
-  // targeting
+  // targeting — only show the floor cursor for mouse input, not touch
   const tt = targetTile();
   env.target = tt;
+  env.showTarget = !pointerTouch;
   const tool = TOOLS[selectedTool].id;
   env.targetValid = inRange(tt.x, tt.y) && world.inBounds(tt.x, tt.y) && validForTool(tool, tt);
 
@@ -460,6 +521,37 @@ document.getElementById("start-btn").addEventListener("click", () => {
 
 // flag touch devices early so the on-screen controls appear
 addEventListener("touchstart", () => document.body.classList.add("touch"), { once: true, passive: true });
+
+// inventory panel
+const invEl = document.getElementById("inventory");
+const invBody = document.getElementById("inv-body");
+const CROP_ICO = { turnip: "🥬", potato: "🥔", carrot: "🥕", pumpkin: "🎃" };
+function invItem(ico, name, qty) {
+  return `<div class="inv-item"><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
+}
+function renderInventory() {
+  const seeds = SEED_ORDER.filter((c) => inv.seeds[c] > 0)
+    .map((c) => invItem("🌱", CROPS[c].name + " seed", inv.seeds[c])).join("");
+  const produce = SEED_ORDER.filter((c) => inv.produce[c] > 0)
+    .map((c) => invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c])).join("");
+  const mats = [];
+  if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood));
+  if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone));
+  if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry));
+  invBody.innerHTML =
+    `<div class="inv-section-title">Wallet</div><div class="inv-grid">${invItem("💰", "Cash", "$" + inv.money)}</div>` +
+    `<div class="inv-section-title">Seeds</div><div class="inv-grid">${seeds || '<div class="inv-empty">— none —</div>'}</div>` +
+    `<div class="inv-section-title">Produce</div><div class="inv-grid">${produce || '<div class="inv-empty">— none —</div>'}</div>` +
+    `<div class="inv-section-title">Materials</div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
+}
+function toggleInventory(force) {
+  const show = force !== undefined ? force : invEl.classList.contains("hidden");
+  if (show) { renderInventory(); invEl.classList.remove("hidden"); }
+  else invEl.classList.add("hidden");
+}
+document.getElementById("inv-btn").addEventListener("click", () => toggleInventory());
+document.getElementById("inv-close").addEventListener("click", () => toggleInventory(false));
+invEl.addEventListener("click", (e) => { if (e.target === invEl) toggleInventory(false); });
 
 // on-screen mobile buttons
 document.getElementById("t-action").addEventListener("click", interact);
