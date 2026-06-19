@@ -5,6 +5,21 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
+import { CROPS } from "../js/world.js";
+import * as store from "./store.js";
+
+const STARTING_COINS = 500;
+const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
+// load (or first-time provision) an account's authoritative coins + inventory
+function loadAccount(name) {
+  const a = store.getAccount(name);
+  if (!a.inv || !a.inv.__init) {
+    a.coins = STARTING_COINS;
+    a.inv = { __init: true, seeds: { ...STARTER_SEEDS } };
+    store.saveAccount(a.name, a.coins, a.inv);
+  }
+  return a;
+}
 
 // ---- schema (non-decorator API, since this is plain JS) ----
 class Player extends Schema {}
@@ -16,6 +31,7 @@ defineTypes(Player, {
   name: "string",
   equip: "string",   // tool/item shown in hand
   inside: "boolean", // indoors vs outdoors (so we only draw co-located players)
+  coins: "number",   // server-authoritative Mytharus Coins balance
 });
 
 class State extends Schema {
@@ -34,6 +50,22 @@ class MytharusRoom extends Room {
     this.maxClients = 200;
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
+    this.invs = new Map(); // sessionId -> authoritative server inventory
+
+    // server-authoritative purchase: the browser asks, the server decides + persists
+    this.onMessage("buyseed", (client, m) => {
+      const p = this.state.players.get(client.sessionId);
+      const inv = this.invs.get(client.sessionId);
+      if (!p || !inv || !m) return;
+      const crop = String(m.crop || "");
+      const def = CROPS[crop];
+      if (!def) return;
+      if (p.coins < def.seed) return;                 // can't afford -> server refuses
+      p.coins -= def.seed;
+      inv.seeds = inv.seeds || {};
+      inv.seeds[crop] = (inv.seeds[crop] || 0) + 1;
+      store.saveAccount(p.name, p.coins, inv);
+    });
 
     const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : null;
     this.onMessage("move", (client, m) => {
@@ -76,11 +108,20 @@ class MytharusRoom extends Room {
     p.inside = false;
     p.name = (options.name || "farmer").slice(0, 16);
     p.equip = "hoe";
+    // load the account's authoritative coins + inventory from the persistent store
+    const acct = loadAccount(p.name);
+    p.coins = acct.coins;
+    this.invs.set(client.sessionId, acct.inv);
     this.state.players.set(client.sessionId, p);
-    console.log(`+ ${client.sessionId} joined (${this.state.players.size} online)`);
+    console.log(`+ ${p.name} joined (${this.state.players.size} online, ${p.coins} coins)`);
   }
 
   onLeave(client) {
+    // persist this account's balance + inventory
+    const p = this.state.players.get(client.sessionId);
+    const inv = this.invs.get(client.sessionId);
+    if (p && inv) store.saveAccount(p.name, p.coins, inv);
+    this.invs.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     if (this.chatTimes) this.chatTimes.delete(client.sessionId);
     console.log(`- ${client.sessionId} left (${this.state.players.size} online)`);

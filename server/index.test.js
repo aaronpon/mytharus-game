@@ -3,7 +3,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "colyseus.js";
-import { createServer } from "./index.js";
+
+// use a throwaway DB for the server-authoritative economy (set before importing)
+process.env.MYTHARUS_DB = "/tmp/mytharus-room-test.db";
+const { createServer } = await import("./index.js");
+const store = await import("./store.js");
+store._reset();
 
 const PORT = 2599;
 const URL = `ws://localhost:${PORT}`;
@@ -44,6 +49,40 @@ test("chat is broadcast to other clients with the sender's name", async () => {
   assert.equal(msg.text, "hello valley");
 
   await r1.leave(); await r2.leave();
+});
+
+test("economy is server-authoritative: coins load, buying deducts, persists across sessions", async () => {
+  const r1 = await new Client(URL).joinOrCreate("mytharus", { name: "Farmer1" });
+  await wait(250);
+  const me = () => { let p; r1.state.players.forEach((pl, id) => { if (id === r1.sessionId) p = pl; }); return p; };
+  assert.equal(me().coins, 500, "new account starts with 500 coins");
+
+  r1.send("buyseed", { crop: "turnip" }); // turnip seed costs 20
+  await wait(250);
+  assert.equal(me().coins, 480, "buying a turnip seed deducts 20 (server-decided)");
+
+  r1.send("buyseed", { crop: "pumpkin" }); r1.send("buyseed", { crop: "pumpkin" }); // 60 each
+  await wait(250);
+  assert.equal(me().coins, 360, "two pumpkin seeds deduct 120");
+
+  await r1.leave(); // persist on leave
+  await wait(300);
+  const r2 = await new Client(URL).joinOrCreate("mytharus", { name: "Farmer1" });
+  await wait(250);
+  let p2; r2.state.players.forEach((pl, id) => { if (id === r2.sessionId) p2 = pl; });
+  assert.equal(p2.coins, 360, "balance persisted across reconnect");
+  await r2.leave();
+});
+
+test("server refuses a purchase you can't afford", async () => {
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Broke" });
+  await wait(250);
+  const me = () => { let p; r.state.players.forEach((pl, id) => { if (id === r.sessionId) p = pl; }); return p; };
+  // drain coins by buying 25 pumpkin seeds (60 each = 1500 > 500) — most refused
+  for (let i = 0; i < 25; i++) r.send("buyseed", { crop: "pumpkin" });
+  await wait(400);
+  assert.ok(me().coins >= 0 && me().coins < 60, `coins floored, server refused overspend (got ${me().coins})`);
+  await r.leave();
 });
 
 test("a leaving player is removed from room state", async () => {
