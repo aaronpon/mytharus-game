@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setupDom } from "./helpers/dom.js";
-import { T } from "../js/world.js";
+import { T, CROPS } from "../js/world.js";
 import { gridToWorld } from "../js/iso.js";
 
 // Boot the REAL game (input, loop, inventory, combat, multiplayer client) under a
@@ -162,8 +162,31 @@ test("eating produce restores energy", () => {
   el("inv-close").dispatch("click");
 });
 
+test("market: opening near the bin, selling produce and buying seeds", () => {
+  const w = k.world, p = k.player;
+  p.gx = p.tx = p.fromx = w.bin.x; p.gy = p.ty = p.fromy = w.bin.y + 1;
+  p.moving = false; p.nav = null;
+  flush(1);
+  k.inv.produce.potato = 3;
+  dispatchWin("keydown", { key: "e" }); dispatchWin("keyup", { key: "e" }); // interact near bin -> open market
+  assert.equal(el("shop").classList.contains("hidden"), false, "market opens near the bin");
+
+  const m0 = k.inv.money;
+  const sellCell = { dataset: { act: "sell", kind: "produce", id: "potato" }, closest: (s) => (s === ".inv-item" ? sellCell : null) };
+  el("shop-body").dispatch("click", { target: sellCell });
+  assert.equal(k.inv.produce.potato, 2, "sold one potato");
+  assert.equal(k.inv.money, m0 + CROPS.potato.sell, "cash increased by the sale price");
+
+  const seeds0 = k.inv.seeds.turnip, m1 = k.inv.money;
+  const buyCell = { dataset: { act: "buy", id: "turnip" }, closest: (s) => (s === ".inv-item" ? buyCell : null) };
+  el("shop-body").dispatch("click", { target: buyCell });
+  assert.equal(k.inv.seeds.turnip, seeds0 + 1, "bought a turnip seed");
+  assert.equal(k.inv.money, m1 - CROPS.turnip.seed, "cash decreased by the seed cost");
+  el("shop-close").dispatch("click");
+});
+
 test("runs many frames with input churn and no runtime errors", () => {
-  for (const key of ["1", "2", "3", "4", "5", "6", "7", "i", "e", "b", " ", "-", "="]) {
+  for (const key of ["1", "2", "3", "4", "5", "6", "7", "i", "e", "b", "c", " ", "-", "="]) {
     dispatchWin("keydown", { key }); flush(1); dispatchWin("keyup", { key });
   }
   el("game").dispatch("mousemove", { clientX: 640, clientY: 360 });

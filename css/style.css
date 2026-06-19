@@ -124,14 +124,22 @@ canvas#game {
 }
 #inv-btn:hover { border-color: #5a6150; }
 
-/* ---------- Inventory panel ---------- */
-#inventory {
+/* ---------- Inventory / Shop panels ---------- */
+#inventory, #shop {
   position: absolute; inset: 0;
   background: rgba(6, 8, 6, 0.55);
   display: flex; align-items: center; justify-content: center;
   z-index: 8;
 }
-#inventory.hidden { display: none; }
+#inventory.hidden, #shop.hidden { display: none; }
+#shop-cash { color: #d8c98a; font-size: 15px; }
+.inv-item .ii-price { font-size: 10px; color: #8fcf6a; margin-top: 2px; }
+.shop-allbtn {
+  background: #2a3a22; border: 1px solid #5a7a40; color: #cfe6b0;
+  font-family: inherit; font-size: 12px; padding: 6px 12px; border-radius: 5px;
+  cursor: pointer; margin-top: 4px;
+}
+.shop-allbtn:hover { background: #35472b; }
 .inv-box {
   width: min(440px, 92vw);
   background: var(--ui-bg);

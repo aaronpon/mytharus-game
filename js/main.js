@@ -513,7 +513,7 @@ function frontTile() {
 }
 
 function interact() {
-  if (nearBin()) { sellAll(); return; }
+  if (nearBin()) { openShop(); return; }
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
@@ -804,7 +804,7 @@ function updateContextHint() {
   elBuy.classList.toggle("hidden", !atBin); // mobile Buy button only by the bin
   if (performance.now() < hintTimer) return; // a flash() message is showing
   if (atBin) {
-    elHint.textContent = `Shipping bin — Use/E: sell · Buy/B: ${CROPS[inv.selectedSeed].name} seed ($${CROPS[inv.selectedSeed].seed})`;
+    elHint.textContent = "Market — Use/E to open (buy & sell)";
     elHint.classList.add("show");
   } else if (nearBed()) {
     elHint.textContent = "Bed — Use/Space: sleep until morning";
@@ -970,6 +970,68 @@ invEl.addEventListener("click", (e) => {
 invBody.addEventListener("click", (e) => {
   const cell = e.target.closest(".inv-item");
   if (cell && cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
+});
+
+// ---------------- shop / market ----------------
+const shopEl = document.getElementById("shop");
+const shopBody = document.getElementById("shop-body");
+const shopCash = document.getElementById("shop-cash");
+let shopOpenedAt = 0;
+function openShop() { renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
+function closeShop() { shopEl.classList.add("hidden"); }
+function shopCell(ico, name, qty, price, attrs) {
+  return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${price}</div></div>`;
+}
+function sellValue(kind, id) {
+  if (kind === "produce") return CROPS[id].sell;
+  if (kind === "fish") return FISH[id].value;
+  if (kind === "cooked") return id === "fish" ? SELL.cookedFish : SELL.cookedMeat;
+  return SELL[id]; // wood/stone/berry/meat/flint
+}
+function sellOne(kind, id) {
+  const have = kind === "produce" ? inv.produce[id] : kind === "fish" ? inv.fish[id]
+    : kind === "cooked" ? (id === "fish" ? inv.cookedFish : inv.cookedMeat) : inv[id];
+  if (have <= 0) return;
+  if (kind === "produce") inv.produce[id]--;
+  else if (kind === "fish") inv.fish[id]--;
+  else if (kind === "cooked") { if (id === "fish") inv.cookedFish--; else inv.cookedMeat--; }
+  else inv[id]--;
+  inv.money += sellValue(kind, id);
+  updateHud(); renderShop();
+}
+function buyOne(crop) {
+  const cost = CROPS[crop].seed;
+  if (inv.money < cost) { flash("Not enough cash"); return; }
+  inv.money -= cost; inv.seeds[crop]++;
+  updateHud(); updateHotbar(); renderShop();
+}
+function renderShop() {
+  shopCash.textContent = "$" + inv.money;
+  const sell = [];
+  for (const c of SEED_ORDER) if (inv.produce[c] > 0) sell.push(shopCell(CROP_ICO[c], CROPS[c].name, inv.produce[c], CROPS[c].sell, ` data-act="sell" data-kind="produce" data-id="${c}"`));
+  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) sell.push(shopCell("🐟", FISH[f].name, inv.fish[f], FISH[f].value, ` data-act="sell" data-kind="fish" data-id="${f}"`));
+  if (inv.cookedFish) sell.push(shopCell("🍢", "Cooked Fish", inv.cookedFish, SELL.cookedFish, ` data-act="sell" data-kind="cooked" data-id="fish"`));
+  if (inv.cookedMeat) sell.push(shopCell("🍖", "Cooked Meat", inv.cookedMeat, SELL.cookedMeat, ` data-act="sell" data-kind="cooked" data-id="meat"`));
+  for (const [id, ico] of [["wood", "🪵"], ["stone", "🪨"], ["flint", "🪨"], ["berry", "🫐"], ["meat", "🥩"]])
+    if (inv[id] > 0) sell.push(shopCell(ico, id[0].toUpperCase() + id.slice(1), inv[id], SELL[id], ` data-act="sell" data-kind="mat" data-id="${id}"`));
+  const buy = SEED_ORDER.map((c) => shopCell("🌱", CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join("");
+  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
+  shopBody.innerHTML =
+    `<div class="inv-section-title">Sell${dim("tap an item to sell one")}</div>` +
+    `<div class="inv-grid">${sell.join("") || '<div class="inv-empty">— nothing to sell —</div>'}</div>` +
+    (sell.length ? `<button class="shop-allbtn" data-act="sellall">Sell everything</button>` : "") +
+    `<div class="inv-section-title">Buy seeds${dim("tap to buy one")}</div>` +
+    `<div class="inv-grid">${buy}</div>`;
+}
+document.getElementById("shop-close").addEventListener("click", closeShop);
+shopEl.addEventListener("click", (e) => { if (e.target === shopEl && performance.now() - shopOpenedAt > 300) closeShop(); });
+shopBody.addEventListener("click", (e) => {
+  const all = e.target.closest(".shop-allbtn");
+  if (all) { sellAll(); renderShop(); return; }
+  const cell = e.target.closest(".inv-item");
+  if (!cell) return;
+  if (cell.dataset.act === "sell") sellOne(cell.dataset.kind, cell.dataset.id);
+  else if (cell.dataset.act === "buy") buyOne(cell.dataset.id);
 });
 
 // on-screen mobile buttons
