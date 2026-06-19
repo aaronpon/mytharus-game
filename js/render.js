@@ -449,29 +449,7 @@ export class Renderer {
     if (p.type === "tree") {
       const v = (p.variant || 0) % 3;
       this._shadow(cx, cy, z, 11);
-      // tall, thick trunk; canopy starts AT the trunk top so the log always shows
-      const trunkH = [18, 22, 16][v];
-      this.box(cx, cy, z, trunkH, "#6b4a2a", 0.3, true);
-      const ty = cy - trunkH * z;
-      const g1 = ["#54b441", "#46963a", "#5cba48"][v];
-      const g2 = ["#63c850", "#54ad44", "#69cf58"][v];
-      if (v === 1) { // tall, layered conifer-ish
-        this.box(cx, ty, z, 12, g1, 0.62, true);
-        this.box(cx, ty - 9 * z, z, 11, g2, 0.5, true);
-        this.box(cx, ty - 18 * z, z, 9, g1, 0.36, true);
-        this.box(cx - 1 * z, ty - 25 * z, z, 6, "#6fce58", 0.22, true);
-      } else if (v === 2) { // wide, spreading canopy
-        this.box(cx, ty, z, 11, g1, 0.92, true);
-        this.box(cx - 8 * z, ty - 4 * z, z, 9, g2, 0.48, true);
-        this.box(cx + 8 * z, ty - 4 * z, z, 9, g1, 0.48, true);
-        this.box(cx, ty - 10 * z, z, 9, g2, 0.66, true);
-      } else { // round broadleaf
-        this.box(cx, ty, z, 13, g1, 0.78, true);
-        this.box(cx - 6 * z, ty - 5 * z, z, 10, g2, 0.48, true);
-        this.box(cx + 6 * z, ty - 5 * z, z, 10, g1, 0.48, true);
-        this.box(cx, ty - 12 * z, z, 10, g2, 0.54, true);
-        this.box(cx - 2 * z, ty - 20 * z, z, 6, "#6fce58", 0.3, true);
-      }
+      this._treeShape(cx, cy, z, v);
     } else if (p.type === "rock") {
       const v = (p.variant || 0) % 4;
       this._shadow(cx, cy, z, 10);
@@ -746,19 +724,62 @@ export class Renderer {
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
-  // a chopped tree toppling over before it becomes a stump
+  // trunk + canopy of a tree (no shadow), shared by the upright prop and the topple FX
+  _treeShape(cx, cy, z, v) {
+    const trunkH = [18, 22, 16][v];
+    this.box(cx, cy, z, trunkH, "#6b4a2a", 0.3, true);
+    const ty = cy - trunkH * z;
+    const g1 = ["#54b441", "#46963a", "#5cba48"][v];
+    const g2 = ["#63c850", "#54ad44", "#69cf58"][v];
+    if (v === 1) {
+      this.box(cx, ty, z, 12, g1, 0.62, true);
+      this.box(cx, ty - 9 * z, z, 11, g2, 0.5, true);
+      this.box(cx, ty - 18 * z, z, 9, g1, 0.36, true);
+      this.box(cx - 1 * z, ty - 25 * z, z, 6, "#6fce58", 0.22, true);
+    } else if (v === 2) {
+      this.box(cx, ty, z, 11, g1, 0.92, true);
+      this.box(cx - 8 * z, ty - 4 * z, z, 9, g2, 0.48, true);
+      this.box(cx + 8 * z, ty - 4 * z, z, 9, g1, 0.48, true);
+      this.box(cx, ty - 10 * z, z, 9, g2, 0.66, true);
+    } else {
+      this.box(cx, ty, z, 13, g1, 0.78, true);
+      this.box(cx - 6 * z, ty - 5 * z, z, 10, g2, 0.48, true);
+      this.box(cx + 6 * z, ty - 5 * z, z, 10, g1, 0.48, true);
+      this.box(cx, ty - 12 * z, z, 10, g2, 0.54, true);
+      this.box(cx - 2 * z, ty - 20 * z, z, 6, "#6fce58", 0.3, true);
+    }
+  }
+
+  // render the actual tree (its variant) once to an offscreen sprite, cached per zoom,
+  // so the topple animation uses the SAME tree rather than a placeholder
+  _treeSprite(variant, z) {
+    const key = `tree|${variant}|${z.toFixed(2)}`;
+    let spr = this._tileCache.get(key);
+    if (spr !== undefined) return spr;
+    const w = Math.ceil(86 * z), h = Math.ceil(108 * z), bx = w / 2, by = h - 6 * z;
+    const off = makeCanvas(w, h);
+    if (off) {
+      const prev = this.ctx;
+      this.ctx = off.getContext("2d");
+      this._treeShape(bx, by, z, variant % 3);
+      this.ctx = prev;
+      spr = { c: off, w, h, bx, by };
+    } else spr = null;
+    if (this._tileCache.size > 220) this._tileCache.clear();
+    this._tileCache.set(key, spr);
+    return spr;
+  }
+
+  // a chopped tree toppling over before it becomes a stump (uses the real tree sprite)
   _fallingTree(cx, cy, z, variant, prog, dir) {
-    const ctx = this.ctx, v = variant % 3;
-    const trunkH = [18, 22, 16][v] * z;
-    const leaf1 = ["#54b441", "#46963a", "#5cba48"][v], leaf2 = ["#63c850", "#54ad44", "#69cf58"][v];
-    const ang = (dir || 1) * prog * prog * 1.45;               // accelerating topple
+    const spr = this._treeSprite(variant, z);
+    const ctx = this.ctx;
+    const ang = (dir || 1) * prog * prog * 1.5; // accelerating topple, ~86°
     ctx.save();
     ctx.globalAlpha = prog > 0.75 ? 1 - (prog - 0.75) / 0.25 : 1;
-    ctx.translate(cx, cy); ctx.rotate(ang);                    // pivot at the stump base
-    ctx.fillStyle = "#6b4a2a"; ctx.fillRect(-3.5 * z, -trunkH, 7 * z, trunkH);
-    ctx.fillStyle = "#553a20"; ctx.fillRect(-3.5 * z, -trunkH, 2.4 * z, trunkH);
-    const top = -trunkH, blob = (ox, oy, s, c) => { ctx.fillStyle = c; ctx.fillRect(ox * z - s * z / 2, top + oy * z - s * z / 2, s * z, s * z); };
-    blob(0, -4, 22, leaf1); blob(-8, 3, 14, leaf2); blob(8, 2, 14, leaf1); blob(0, -14, 13, leaf2);
+    ctx.translate(cx, cy); ctx.rotate(ang); // pivot at the stump base
+    if (spr) ctx.drawImage(spr.c, -spr.bx, -spr.by);
+    else this._treeShape(0, 0, z, variant % 3); // fallback: draw upright tree at the pivot
     ctx.restore(); ctx.globalAlpha = 1;
   }
 
