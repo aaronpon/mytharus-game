@@ -293,7 +293,7 @@ function saveGame() {
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
       weaponTier: player.weaponTier, armorTier: player.armorTier,
       weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
-      skills: player.skills,
+      skills: player.skills, quests,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
@@ -324,6 +324,7 @@ function loadGame() {
     inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
     inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
     if (d.skills) for (const s of SKILLS) if (d.skills[s.id]) player.skills[s.id].xp = d.skills[s.id].xp || 0;
+    if (d.quests) { quests.tutorialStep = d.quests.tutorialStep || 0; quests.daily = Array.isArray(d.quests.daily) ? d.quests.daily : []; quests.dailyDay = d.quests.dailyDay ?? -1; }
     env.day = d.day || env.day; env.timeMin = d.time ?? env.timeMin;
     inv.money = d.money ?? inv.money;
     for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
@@ -351,6 +352,51 @@ const inv = {
   selectedSeed: "turnip",
 };
 const SELL = { wood: 8, stone: 5, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
+
+// ---- quests (B): a tutorial chain + daily quests, driven by questHook() events ----
+const TUTORIAL = [
+  { event: "chop", desc: "Chop down a tree (equip 🪓 Axe, tap a tree)", gold: 30 },
+  { event: "mine", desc: "Mine a rock (equip ⛏️ Pick)", gold: 30 },
+  { event: "plant", desc: "Plant a seed (equip 🌱 Seeds)", gold: 20 },
+  { event: "water", desc: "Water a crop (equip 🪣 Water)", gold: 20 },
+  { event: "harvest", desc: "Harvest a ripe crop", gold: 45 },
+  { event: "fish", desc: "Catch a fish at the dock (equip 🎣 Rod)", gold: 40 },
+  { event: "cook", desc: "Cook food at a campfire (press C near flint+wood)", gold: 45 },
+  { event: "kill", desc: "Defeat a monster", gold: 70 },
+];
+const DAILY_POOL = [
+  { event: "chop", verb: "Chop", noun: "trees", min: 5, max: 12, per: 6, skill: "woodcutting" },
+  { event: "mine", verb: "Mine", noun: "rocks", min: 5, max: 12, per: 6, skill: "mining" },
+  { event: "fish", verb: "Catch", noun: "fish", min: 4, max: 9, per: 9, skill: "fishing" },
+  { event: "harvest", verb: "Harvest", noun: "crops", min: 4, max: 9, per: 8, skill: "farming" },
+  { event: "cook", verb: "Cook", noun: "food", min: 3, max: 7, per: 9, skill: "cooking" },
+  { event: "kill", verb: "Defeat", noun: "monsters", min: 3, max: 7, per: 14, skill: "combat" },
+];
+const quests = { tutorialStep: 0, daily: [], dailyDay: -1 };
+function rollDailies(day) {
+  const pool = DAILY_POOL.slice(), picks = [];
+  for (let i = 0; i < 3 && pool.length; i++) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  quests.daily = picks.map((p) => {
+    const target = p.min + Math.floor(Math.random() * (p.max - p.min + 1));
+    return { event: p.event, target, count: 0, done: false, gold: target * p.per, xp: target * 5, skill: p.skill, label: `${p.verb} ${target} ${p.noun}` };
+  });
+  quests.dailyDay = day;
+}
+questHook = (event) => {
+  const step = TUTORIAL[quests.tutorialStep];
+  if (step && step.event === event) {
+    inv.money += step.gold; quests.tutorialStep++;
+    toast(`✅ ${step.desc.split(" (")[0]} (+$${step.gold})`);
+    floatText(player.gx, player.gy, `+$${step.gold}`, "#ffe14a"); updateHud();
+    if (quests.tutorialStep >= TUTORIAL.length) toast("🏆 Tutorial complete! Daily quests await — press J.");
+  }
+  for (const q of quests.daily) {
+    if (q.done || q.event !== event) continue;
+    if (++q.count >= q.target) { q.done = true; inv.money += q.gold; gainXp(q.skill, q.xp); toast(`🏅 Daily done: ${q.label} (+$${q.gold})`); updateHud(); }
+  }
+  if (typeof renderQuests === "function" && questsEl && !questsEl.classList.contains("hidden")) renderQuests();
+  if (typeof updateTracker === "function") updateTracker();
+};
 
 // tools
 const TOOLS = [
@@ -410,6 +456,7 @@ addEventListener("keydown", (e) => {
   if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
   if (k === "i") toggleInventory();
   if (k === "k") { if (skillsEl.classList.contains("hidden")) openSkills(); else closeSkills(); }
+  if (k === "j") { if (questsEl.classList.contains("hidden")) openQuests(); else closeQuests(); }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
@@ -549,11 +596,11 @@ function useToolAt(t) {
     if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
   } else if (tool === "can") {
     swing("hoe");
-    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnPour(t.x, t.y); acted = true; }
+    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnPour(t.x, t.y); acted = true; if (questHook) questHook("water"); }
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (activeWorld.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); acted = true; }
+    if (activeWorld.plant(t.x, t.y, s)) { inv.seeds[s]--; flash(`Planted ${CROPS[s].name}`); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
       swing("axe"); shakeProp(t.x, t.y); acted = true;
@@ -715,6 +762,7 @@ function trySleep() {
   env.day++;
   env.timeMin = 6 * 60;
   world.newDay();
+  if (env.day !== quests.dailyDay) { rollDailies(env.day); updateTracker(); toast("📜 New daily quests — press J to view."); }
   player.health = player.maxHealth; // a good night's rest
   player.energy = player.maxEnergy;
   fishing = null;
@@ -834,6 +882,7 @@ function update(dt) {
     env.timeMin -= 1440;
     env.day++;
     world.newDay();
+    if (env.day !== quests.dailyDay) { rollDailies(env.day); updateTracker(); }
   }
   computeAmbient();
   env.inside = inside;
@@ -1082,6 +1131,8 @@ function beginGame(name, token) {
   document.getElementById("chat").classList.remove("hidden");
   started = true;
   if (loadGame()) flash("Welcome back to the valley");
+  if (quests.dailyDay !== env.day) rollDailies(env.day); // fresh dailies for today
+  updateTracker();
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);
   net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
@@ -1237,6 +1288,36 @@ function closeSkills() { skillsEl.classList.add("hidden"); }
 document.getElementById("skills-close").addEventListener("click", closeSkills);
 document.getElementById("skills-btn").addEventListener("click", (e) => { e.stopPropagation(); openSkills(); });
 skillsEl.addEventListener("click", (e) => { if (e.target === skillsEl) closeSkills(); });
+
+// ---------------- quests panel + tracker ----------------
+const questsEl = document.getElementById("quests");
+const questsBody = document.getElementById("quests-body");
+const trackerEl = document.getElementById("quest-tracker");
+function renderQuests() {
+  const step = TUTORIAL[quests.tutorialStep];
+  let html = `<div class="q-section">Tutorial</div>`;
+  if (step) {
+    html += `<div class="q-row"><div class="q-check">▶️</div><div class="q-text">${step.desc}</div><div class="q-reward">+$${step.gold}</div></div>`;
+    html += `<div class="q-prog" style="padding-left:4px">Step ${quests.tutorialStep + 1} of ${TUTORIAL.length}</div>`;
+  } else html += `<div class="q-row done"><div class="q-check">✅</div><div class="q-text">Tutorial complete!</div></div>`;
+  html += `<div class="q-section">Daily Quests</div>`;
+  if (quests.daily.length) for (const q of quests.daily) {
+    html += `<div class="q-row ${q.done ? "done" : ""}"><div class="q-check">${q.done ? "✅" : "⬜"}</div><div class="q-text">${q.label}</div><div class="q-prog">${Math.min(q.count, q.target)}/${q.target}</div><div class="q-reward">+$${q.gold}</div></div>`;
+  } else html += `<div class="q-prog">New dailies each morning — sleep in your bed.</div>`;
+  questsBody.innerHTML = html;
+}
+function updateTracker() {
+  const step = TUTORIAL[quests.tutorialStep];
+  if (step) { trackerEl.innerHTML = `<div class="qt-label">Quest</div>${step.desc.split(" (")[0]}`; trackerEl.classList.remove("hidden"); return; }
+  const active = quests.daily.find((q) => !q.done);
+  if (active) { trackerEl.innerHTML = `<div class="qt-label">Daily</div>${active.label} — ${Math.min(active.count, active.target)}/${active.target}`; trackerEl.classList.remove("hidden"); }
+  else trackerEl.classList.add("hidden");
+}
+function openQuests() { renderQuests(); questsEl.classList.remove("hidden"); }
+function closeQuests() { questsEl.classList.add("hidden"); }
+document.getElementById("quests-close").addEventListener("click", closeQuests);
+document.getElementById("quests-btn").addEventListener("click", (e) => { e.stopPropagation(); openQuests(); });
+questsEl.addEventListener("click", (e) => { if (e.target === questsEl) closeQuests(); });
 document.getElementById("inv-close").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(false); });
 invEl.addEventListener("click", (e) => {
   // ignore the tap that opened it (mobile ghost-click) before backdrop-closing
@@ -1394,6 +1475,7 @@ window.__mytharus = {
   get fishing() { return fishing; },
   set fishing(v) { fishing = v; },
   gainXp, skillLevel, lvl, SKILLS,
+  get quests() { return quests; }, rollDailies, fireQuest: (e, d) => questHook && questHook(e, d),
 };
 
 // remembered session -> skip the login screen entirely

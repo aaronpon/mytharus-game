@@ -22,6 +22,7 @@
       <div id="hud-right">
         <div id="online" class="off">offline</div>
         <div id="cash">$500</div>
+        <button id="quests-btn" title="Quests (J)">📜</button>
         <button id="skills-btn" title="Skills (K)">📊</button>
         <button id="inv-btn" title="Inventory (I)">🎒</button>
         <button id="logout-btn" title="Log out">⎋</button>
@@ -59,6 +60,17 @@
         <div id="skills-body"></div>
       </div>
     </div>
+
+    <!-- Quests panel -->
+    <div id="quests" class="hidden">
+      <div class="inv-box">
+        <div class="inv-head"><span>Quests</span><button id="quests-close">✕</button></div>
+        <div id="quests-body"></div>
+      </div>
+    </div>
+
+    <!-- Quest tracker (current objective) -->
+    <div id="quest-tracker" class="hidden"></div>
 
     <!-- Hotbar -->
     <div id="hotbar"></div>

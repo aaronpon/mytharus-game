@@ -138,14 +138,32 @@ canvas#game {
 }
 #logout-btn:hover { border-color: #6a3f35; color: #e0a090; }
 
-/* ---------- Inventory / Shop / Trader / Skills panels ---------- */
-#inventory, #shop, #trader, #skills {
+/* ---------- Inventory / Shop / Trader / Skills / Quests panels ---------- */
+#inventory, #shop, #trader, #skills, #quests {
   position: absolute; inset: 0;
   background: rgba(6, 8, 6, 0.55);
   display: flex; align-items: center; justify-content: center;
   z-index: 8;
 }
-#inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden { display: none; }
+#inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden, #quests.hidden { display: none; }
+#quests-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
+#quests-btn:hover { border-color: #5a6150; }
+#quests-body { display: flex; flex-direction: column; gap: 7px; padding: 2px; max-height: 60vh; overflow-y: auto; }
+.q-section { font-size: 11px; color: var(--ui-dim); text-transform: uppercase; letter-spacing: .5px; margin: 6px 0 2px; }
+.q-row { display: flex; align-items: center; gap: 9px; background: #20251c; border: 1px solid var(--ui-edge); border-radius: 5px; padding: 7px 9px; }
+.q-row.done { opacity: .55; border-color: #3f6a35; }
+.q-check { font-size: 15px; width: 18px; text-align: center; }
+.q-text { flex: 1; font-size: 12px; color: var(--ui-text); }
+.q-reward { font-size: 11px; color: #ffe14a; }
+.q-prog { font-size: 11px; color: var(--ui-dim); }
+#quest-tracker {
+  position: absolute; top: 92px; left: 12px; z-index: 6; pointer-events: none;
+  background: var(--ui-bg); border: 1px solid var(--ui-edge); border-left: 3px solid #ffe14a;
+  border-radius: 4px; padding: 6px 10px; font-size: 12px; color: var(--ui-text);
+  text-shadow: 0 1px 2px #000; max-width: 60vw;
+}
+#quest-tracker.hidden { display: none; }
+#quest-tracker .qt-label { color: #ffe14a; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
 #skills-total { color: #d8c98a; font-size: 14px; }
 #skills-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
 #skills-btn:hover { border-color: #5a6150; }

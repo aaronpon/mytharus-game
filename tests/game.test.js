@@ -212,6 +212,26 @@ test("skills: XP levels a skill up and persists through save/load", () => {
   assert.equal(k.lvl("mining"), leveled, "skill level persists across save/load");
 });
 
+test("quests: tutorial step advances and pays out on the matching action", () => {
+  k.quests.tutorialStep = 0; // first step is 'chop'
+  const before = k.inv.money;
+  k.fireQuest("mine", {}); // wrong event -> no advance
+  assert.equal(k.quests.tutorialStep, 0, "non-matching event does not advance the tutorial");
+  k.fireQuest("chop", {}); // matching event
+  assert.equal(k.quests.tutorialStep, 1, "matching event advances the tutorial step");
+  assert.ok(k.inv.money > before, "tutorial step pays a gold reward");
+});
+
+test("quests: daily quests roll and complete with rewards", () => {
+  k.rollDailies(99);
+  assert.equal(k.quests.daily.length, 3, "three daily quests roll");
+  const q = k.quests.daily[0];
+  const before = k.inv.money;
+  for (let i = 0; i < q.target; i++) k.fireQuest(q.event, {});
+  assert.ok(q.done, "daily completes when its target is reached");
+  assert.ok(k.inv.money > before, "completing a daily pays gold");
+});
+
 test("runs many frames with input churn and no runtime errors", () => {
   for (const key of ["1", "2", "3", "4", "5", "6", "7", "i", "e", "b", "c", " ", "-", "="]) {
     dispatchWin("keydown", { key }); flush(1); dispatchWin("keyup", { key });
