@@ -19,6 +19,7 @@ const player = {
   tx: world.farmCenter.x, ty: world.farmCenter.y,
   fromx: world.farmCenter.x, fromy: world.farmCenter.y,
   moveT: 0,
+  nav: null, // {x,y} tap-to-walk goal
 };
 const MOVE_TIME = 0.15; // seconds to glide one tile
 
@@ -88,6 +89,58 @@ canvas.addEventListener("wheel", (e) => {
   updateHotbar();
 }, { passive: false });
 
+// ---- touch / mobile ----
+let touchPt = null, pinchD0 = 0, pinchZ0 = 1;
+function touchDist(t) {
+  const dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+  return Math.hypot(dx, dy);
+}
+canvas.addEventListener("touchstart", (e) => {
+  document.body.classList.add("touch");
+  if (!started) return;
+  if (e.touches.length >= 2) {
+    pinchD0 = touchDist(e.touches); pinchZ0 = cam.zoom; touchPt = null;
+  } else {
+    const t = e.touches[0];
+    touchPt = { x: t.clientX, y: t.clientY };
+    mouse.x = t.clientX; mouse.y = t.clientY; // move the tile highlight under the finger
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("touchmove", (e) => {
+  if (!started) return;
+  if (e.touches.length >= 2 && pinchD0) {
+    cam.zoom = Math.max(0.5, Math.min(2.5, pinchZ0 * touchDist(e.touches) / pinchD0));
+  } else if (e.touches.length === 1) {
+    mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY;
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("touchend", (e) => {
+  if (!started) { e.preventDefault(); return; }
+  if (touchPt && e.changedTouches.length) {
+    const t = e.changedTouches[0];
+    const moved = Math.hypot(t.clientX - touchPt.x, t.clientY - touchPt.y);
+    if (moved < 16) handleTap(t.clientX, t.clientY); // a tap, not a drag
+  }
+  touchPt = null; pinchD0 = 0;
+  e.preventDefault();
+}, { passive: false });
+
+// Tap a tile: use the current tool if it's adjacent & valid, otherwise walk there.
+function handleTap(sx, sy) {
+  const t = tileAt(sx, sy);
+  if (!world.inBounds(t.x, t.y)) return;
+  mouse.x = sx; mouse.y = sy;
+  const tool = TOOLS[selectedTool].id;
+  if (inRange(t.x, t.y) && validForTool(tool, t)) {
+    player.nav = null;
+    useToolAt(t);
+  } else {
+    player.nav = { x: t.x, y: t.y }; // tap-to-walk
+  }
+}
+
 function cycleSeed() {
   const i = SEED_ORDER.indexOf(inv.selectedSeed);
   inv.selectedSeed = SEED_ORDER[(i + 1) % SEED_ORDER.length];
@@ -97,19 +150,21 @@ function cycleSeed() {
 }
 
 // ---------------- actions ----------------
-function targetTile() {
-  const w = cam.screenToWorld(mouse.x, mouse.y);
+function tileAt(sx, sy) {
+  const w = cam.screenToWorld(sx, sy);
   const a = w.x / 32, b = w.y / 16;
   return { x: Math.round((a + b) / 2), y: Math.round((b - a) / 2) };
 }
+function targetTile() { return tileAt(mouse.x, mouse.y); }
 
 function inRange(tx, ty) {
   const dx = tx - player.gx, dy = ty - player.gy;
   return Math.hypot(dx, dy) <= 1.9;
 }
 
-function useTool() {
-  const t = env.target;
+function useTool() { useToolAt(env.target); }
+
+function useToolAt(t) {
   if (!t || !inRange(t.x, t.y) || !world.inBounds(t.x, t.y)) return;
   const tool = TOOLS[selectedTool].id;
   const i = world.idx(t.x, t.y);
@@ -149,10 +204,25 @@ function nearBed() {
   return Math.hypot(world.bed.x - player.gx, world.bed.y - player.gy) <= 1.8;
 }
 
+// Tile directly in front of the player, based on facing.
+function frontTile() {
+  const px = Math.round(player.gx), py = Math.round(player.gy);
+  if (player.facing === 0) return { x: px, y: py + 1 };
+  if (player.facing === 1) return { x: px - 1, y: py };
+  if (player.facing === 2) return { x: px + 1, y: py };
+  return { x: px, y: py - 1 };
+}
+
 function interact() {
   if (nearBin()) { sellAll(); return; }
   if (nearBed()) { trySleep(); return; }
-  // generic: harvest in front
+  // act with the current tool on the tile in front of the player
+  const f = frontTile();
+  if (world.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f)) {
+    useToolAt(f);
+    return;
+  }
+  // fallback: harvest under the cursor / last tap
   const t = env.target;
   if (t && inRange(t.x, t.y)) {
     const crop = world.harvest(t.x, t.y);
@@ -204,24 +274,47 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
+function stepTile(dx, dy) {
+  // face the chosen direction even if blocked
+  if (dx > 0) player.facing = 2; else if (dx < 0) player.facing = 1;
+  else if (dy > 0) player.facing = 0; else if (dy < 0) player.facing = 3;
+  const ntx = Math.round(player.gx) + dx;
+  const nty = Math.round(player.gy) + dy;
+  if (world.isSolid(ntx, nty)) return false;
+  player.fromx = player.gx; player.fromy = player.gy;
+  player.tx = ntx; player.ty = nty;
+  player.moveT = 0; player.moving = true;
+  return true;
+}
+
 function update(dt) {
-  // grid-locked movement: each WASD press steps exactly one tile along a grid
-  // axis, gliding to the cell centre. The player always lands on the grid.
+  // grid-locked movement. Keyboard steps one tile per axis; a tap sets a nav
+  // goal that the player greedily walks toward, one grid cell at a time.
   if (!player.moving) {
     let dx = 0, dy = 0;
     if (keys.has("d")) dx = 1;
     else if (keys.has("a")) dx = -1;
     else if (keys.has("s")) dy = 1;
     else if (keys.has("w")) dy = -1;
+
     if (dx !== 0 || dy !== 0) {
-      const ntx = Math.round(player.gx) + dx;
-      const nty = Math.round(player.gy) + dy;
-      if (dx > 0) player.facing = 2; else if (dx < 0) player.facing = 1;
-      else if (dy > 0) player.facing = 0; else player.facing = 3;
-      if (!world.isSolid(ntx, nty)) {
-        player.fromx = player.gx; player.fromy = player.gy;
-        player.tx = ntx; player.ty = nty;
-        player.moveT = 0; player.moving = true;
+      player.nav = null;          // manual input cancels tap-navigation
+      stepTile(dx, dy);
+    } else if (player.nav) {
+      const px = Math.round(player.gx), py = Math.round(player.gy);
+      const gdx = player.nav.x - px, gdy = player.nav.y - py;
+      if (gdx === 0 && gdy === 0) {
+        player.nav = null;        // arrived
+      } else {
+        const sdx = Math.sign(gdx), sdy = Math.sign(gdy);
+        // prefer the axis with the greater remaining distance; fall back to the other
+        const order = Math.abs(gdx) >= Math.abs(gdy)
+          ? [[sdx, 0], [0, sdy]] : [[0, sdy], [sdx, 0]];
+        let moved = false;
+        for (const [mx, my] of order) {
+          if ((mx || my) && stepTile(mx, my)) { moved = true; break; }
+        }
+        if (!moved) player.nav = null; // blocked / stuck
       }
     }
   }
@@ -340,13 +433,16 @@ function flash(msg) {
   elHint.classList.add("show");
   hintTimer = performance.now() + 1600;
 }
+const elBuy = document.getElementById("t-buy");
 function updateContextHint() {
+  const atBin = nearBin();
+  elBuy.classList.toggle("hidden", !atBin); // mobile Buy button only by the bin
   if (performance.now() < hintTimer) return; // a flash() message is showing
-  if (nearBin()) {
-    elHint.textContent = `Shipping bin — E: sell produce · B: buy ${CROPS[inv.selectedSeed].name} seed ($${CROPS[inv.selectedSeed].seed})`;
+  if (atBin) {
+    elHint.textContent = `Shipping bin — Use/E: sell · Buy/B: ${CROPS[inv.selectedSeed].name} seed ($${CROPS[inv.selectedSeed].seed})`;
     elHint.classList.add("show");
   } else if (nearBed()) {
-    elHint.textContent = "Bed — Space: sleep until morning";
+    elHint.textContent = "Bed — Use/Space: sleep until morning";
     elHint.classList.add("show");
   } else {
     elHint.classList.remove("show");
@@ -362,7 +458,19 @@ document.getElementById("start-btn").addEventListener("click", () => {
   started = true;
 });
 
+// flag touch devices early so the on-screen controls appear
+addEventListener("touchstart", () => document.body.classList.add("touch"), { once: true, passive: true });
+
+// on-screen mobile buttons
+document.getElementById("t-action").addEventListener("click", interact);
+document.getElementById("t-buy").addEventListener("click", buySeed);
+document.getElementById("tz-out").addEventListener("click", () => { cam.zoom = Math.max(0.5, +(cam.zoom - 0.15).toFixed(2)); });
+document.getElementById("tz-in").addEventListener("click", () => { cam.zoom = Math.min(2.5, +(cam.zoom + 0.15).toFixed(2)); });
+
 buildHotbar();
 updateHud();
 onResize();
 requestAnimationFrame(loop);
+
+// debug handle (poke state from the browser console: __mytharus.inv.money = 9999)
+window.__mytharus = { player, world, env, cam, inv };

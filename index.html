@@ -23,6 +23,16 @@
     <!-- Hotbar -->
     <div id="hotbar"></div>
 
+    <!-- On-screen touch controls (mobile only) -->
+    <div id="touch-zoom">
+      <button id="tz-out" class="tbtn">&minus;</button>
+      <button id="tz-in" class="tbtn">+</button>
+    </div>
+    <div id="touch-actions">
+      <button id="t-buy" class="tbtn round hidden">Buy</button>
+      <button id="t-action" class="tbtn round">Use</button>
+    </div>
+
     <!-- Toast / interaction hint -->
     <div id="hint"></div>
 
@@ -32,10 +42,8 @@
       <p class="tag">a quiet little valley</p>
       <button id="start-btn">New Game</button>
       <div class="controls">
-        <span><b>WASD</b> move</span>
-        <span><b>1–6</b> / scroll — tools</span>
-        <span><b>Left-click</b> use tool</span>
-        <span><b>E</b> interact · <b>Space</b> sleep at bed</span>
+        <span><b>Desktop:</b> WASD move · 1–6/scroll tools · click use · E interact · Space sleep · −/= zoom</span>
+        <span><b>Mobile:</b> tap to walk · tap a tile near you to use the tool · pinch to zoom · Use button to interact</span>
       </div>
     </div>
   </div>
