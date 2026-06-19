@@ -767,94 +767,94 @@ export class Renderer {
     return { hurt, gait, fwd, side, horiz: fwd[0] !== 0, at, cube, eyes };
   }
 
+  // Minecraft-style proportions: tall distinct legs lift a clean box body off the
+  // ground, a separate head cube sits forward with a blocky snout + ears + tail.
   _wolf(cx, cy, z, m) {
-    z *= 0.74;
+    z *= 0.8;
     const { hurt, gait, fwd, side, horiz, cube, eyes } = this._rig(cx, cy, z, m);
-    const back = hurt ? "#b15440" : "#6f716b", fur = hurt ? "#cf6a52" : "#8d8f89";
-    const head = hurt ? "#d77a60" : "#9a9c96", dark = hurt ? "#923f30" : "#52545a", muz = hurt ? "#3b2420" : "#373835";
-    const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.16, 0.16, 8, dark);
-    const bw = horiz ? 0.46 : 0.44, bd = horiz ? 0.44 : 0.46;
-    this._shadow(cx, cy, z, 12); this._shadow(cx, cy, z, 8);
-    cube(fwd[0] * -0.54, fwd[1] * -0.54, 12, 0.14, 0.14, 9, dark);
-    leg(-0.32, -0.17, Math.max(0, -gait) * 2); leg(-0.32, 0.17, Math.max(0, gait) * 2);
-    cube(fwd[0] * -0.18, fwd[1] * -0.18, 8, bw, bd, 11, fur);
-    cube(fwd[0] * -0.18, fwd[1] * -0.18, 18.2, bw - 0.04, bd - 0.04, 1.6, back);
-    cube(fwd[0] * 0.18, fwd[1] * 0.18, 8, bw, bd, 10, fur);
-    cube(fwd[0] * 0.18, fwd[1] * 0.18, 17.2, bw - 0.06, bd - 0.06, 1.4, back);
-    cube(fwd[0] * -0.06 + side[0] * 0.09, fwd[1] * -0.06 + side[1] * 0.09, 18.5, 0.12, 0.12, 2, back);
-    leg(0.3, -0.17, Math.max(0, gait) * 2); leg(0.3, 0.17, Math.max(0, -gait) * 2);
-    cube(fwd[0] * 0.36, fwd[1] * 0.36, 11, 0.34, 0.34, 8, fur);
-    cube(fwd[0] * 0.5, fwd[1] * 0.5, 12, 0.48, 0.48, 12, head);
-    cube(fwd[0] * 0.78, fwd[1] * 0.78, 13, 0.26, 0.26, 5, muz);
-    for (const s of [-0.14, 0.14]) cube(fwd[0] * 0.42 + side[0] * s, fwd[1] * 0.42 + side[1] * s, 23.5, 0.11, 0.11, 4, dark);
-    eyes(0.58, 19, 0.13);
+    const fur = hurt ? "#cf6a52" : "#9a9c96", back = hurt ? "#b15440" : "#6f716b";
+    const head = hurt ? "#d77a60" : "#a6a8a1", dark = hurt ? "#923f30" : "#4d4f54";
+    const muz = hurt ? "#3b2420" : "#34352f", chest = hurt ? "#e0a48a" : "#e6e8e2";
+    const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.12, 0.12, 10, dark);
+    const bw = horiz ? 0.56 : 0.4, bd = horiz ? 0.4 : 0.56;
+    this._shadow(cx, cy, z, 13); this._shadow(cx, cy, z, 9);
+    cube(fwd[0] * -0.5, fwd[1] * -0.5, 12, 0.13, 0.13, 9, fur); // raised tail
+    leg(-0.28, -0.16, Math.max(0, -gait) * 2.2); leg(-0.28, 0.16, Math.max(0, gait) * 2.2);
+    leg(0.3, -0.16, Math.max(0, gait) * 2.2); leg(0.3, 0.16, Math.max(0, -gait) * 2.2);
+    // clean elongated body + darker saddle
+    cube(fwd[0] * -0.02, fwd[1] * -0.02, 10, bw, bd, 8, fur);
+    cube(fwd[0] * -0.02, fwd[1] * -0.02, 17.6, bw - 0.05, bd - 0.05, 1.4, back);
+    cube(fwd[0] * 0.26, fwd[1] * 0.26, 9, bw - 0.12, bd - 0.12, 5, chest); // chest ruff
+    // separate head + snout + pointed ears
+    cube(fwd[0] * 0.46, fwd[1] * 0.46, 12, 0.42, 0.42, 9, head);
+    cube(fwd[0] * 0.72, fwd[1] * 0.72, 12.5, 0.22, 0.26, 4, muz);
+    for (const s of [-0.14, 0.14]) cube(fwd[0] * 0.4 + side[0] * s, fwd[1] * 0.4 + side[1] * s, 20.5, 0.1, 0.1, 5, head); // ears
+    eyes(0.56, 18, 0.13, "#1f1f1f");
   }
 
   _boar(cx, cy, z, m) {
-    z *= 0.82;
+    z *= 0.86;
     const { hurt, gait, fwd, side, horiz, cube, at, eyes } = this._rig(cx, cy, z, m);
-    const fur = hurt ? "#b15a44" : "#6b4a32", dark = hurt ? "#8a4030" : "#4a3220", tusk = "#e8e2cc";
+    const fur = hurt ? "#b15a44" : "#7a5538", dark = hurt ? "#8a4030" : "#4a3220", snout = hurt ? "#9a5848" : "#5c4030", tusk = "#e8e2cc";
     const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.15, 0.15, 6, dark);
-    const bw = horiz ? 0.5 : 0.46, bd = horiz ? 0.46 : 0.5;
-    this._shadow(cx, cy, z, 13); this._shadow(cx, cy, z, 9);
-    cube(fwd[0] * -0.5, fwd[1] * -0.5, 9, 0.1, 0.1, 5, dark); // little tail
-    leg(-0.3, -0.18, Math.max(0, -gait) * 2); leg(-0.3, 0.18, Math.max(0, gait) * 2);
-    // big humped body
-    cube(fwd[0] * -0.14, fwd[1] * -0.14, 6, bw, bd, 11, fur);
-    cube(fwd[0] * -0.14, fwd[1] * -0.14, 16.6, bw - 0.06, bd - 0.06, 1.6, dark); // bristly back
-    cube(fwd[0] * 0.22, fwd[1] * 0.22, 6, bw - 0.04, bd - 0.04, 9, fur);
+    const bw = horiz ? 0.6 : 0.44, bd = horiz ? 0.44 : 0.6;
+    this._shadow(cx, cy, z, 14); this._shadow(cx, cy, z, 9);
+    cube(fwd[0] * -0.54, fwd[1] * -0.54, 8, 0.07, 0.07, 4, dark); // tail stub
+    leg(-0.32, -0.18, Math.max(0, -gait) * 2); leg(-0.32, 0.18, Math.max(0, gait) * 2);
     leg(0.3, -0.18, Math.max(0, gait) * 2); leg(0.3, 0.18, Math.max(0, -gait) * 2);
-    // big low head + snout + tusks
-    cube(fwd[0] * 0.5, fwd[1] * 0.5, 6, 0.46, 0.46, 9, fur);
-    cube(fwd[0] * 0.8, fwd[1] * 0.8, 7, 0.28, 0.28, 4, dark);
-    for (const s of [-0.16, 0.16]) cube(fwd[0] * 0.86 + side[0] * s, fwd[1] * 0.86 + side[1] * s, 6, 0.06, 0.06, 3, tusk);
-    for (const s of [-0.15, 0.15]) cube(fwd[0] * 0.42 + side[0] * s, fwd[1] * 0.42 + side[1] * s, 16, 0.09, 0.09, 3, dark); // ears
-    eyes(0.6, 11, 0.14, "#1a1a1a");
+    // long body + bristly spine
+    cube(fwd[0] * -0.04, fwd[1] * -0.04, 6, bw, bd, 10, fur);
+    cube(fwd[0] * -0.04, fwd[1] * -0.04, 15.6, bw - 0.06, bd - 0.06, 1.6, dark);
+    // head + flat snout + tusks + ears
+    cube(fwd[0] * 0.42, fwd[1] * 0.42, 6, 0.46, 0.46, 9, fur);
+    cube(fwd[0] * 0.68, fwd[1] * 0.68, 7, 0.24, 0.28, 3.5, snout); // flat snout
+    for (const s of [-0.12, 0.12]) cube(fwd[0] * 0.74 + side[0] * s, fwd[1] * 0.74 + side[1] * s, 6.5, 0.05, 0.05, 3, tusk);
+    for (const s of [-0.16, 0.16]) cube(fwd[0] * 0.36 + side[0] * s, fwd[1] * 0.36 + side[1] * s, 14.5, 0.09, 0.09, 3, dark); // ears
+    eyes(0.56, 11, 0.15, "#1a1a1a");
   }
 
   _bear(cx, cy, z, m) {
-    z *= 1.12;
+    z *= 1.15;
     const { hurt, gait, fwd, side, horiz, cube, eyes } = this._rig(cx, cy, z, m);
-    const fur = hurt ? "#9a4a36" : "#5a3d28", dark = hurt ? "#7a3a2a" : "#412b1c", muz = hurt ? "#caa07a" : "#9a7c5a";
-    const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.2, 0.2, 6, dark);
-    const bw = horiz ? 0.56 : 0.52, bd = horiz ? 0.52 : 0.56;
-    this._shadow(cx, cy, z, 15); this._shadow(cx, cy, z, 10);
+    const fur = hurt ? "#9a4a36" : "#5f4029", dark = hurt ? "#7a3a2a" : "#412b1c", muz = hurt ? "#caa07a" : "#9a7c5a";
+    const leg = (f, s, lift) => cube(fwd[0] * f + side[0] * s, fwd[1] * f + side[1] * s, lift, 0.19, 0.19, 8, dark);
+    const bw = horiz ? 0.62 : 0.5, bd = horiz ? 0.5 : 0.62;
+    this._shadow(cx, cy, z, 16); this._shadow(cx, cy, z, 11);
     leg(-0.3, -0.2, Math.max(0, -gait) * 2); leg(-0.3, 0.2, Math.max(0, gait) * 2);
-    cube(fwd[0] * -0.16, fwd[1] * -0.16, 6, bw, bd, 13, fur);
-    cube(fwd[0] * 0.2, fwd[1] * 0.2, 6, bw, bd, 12, fur);
-    cube(fwd[0] * 0.0, fwd[1] * 0.0, 18.5, bw - 0.1, bd - 0.1, 2, dark); // shoulder hump
     leg(0.32, -0.2, Math.max(0, gait) * 2); leg(0.32, 0.2, Math.max(0, -gait) * 2);
-    // big head + round ears + short muzzle
-    cube(fwd[0] * 0.52, fwd[1] * 0.52, 12, 0.54, 0.54, 13, fur);
-    cube(fwd[0] * 0.64, fwd[1] * 0.64, 12, 0.3, 0.3, 4, muz);                 // short snout
-    cube(fwd[0] * 0.8, fwd[1] * 0.8, 12.5, 0.12, 0.12, 2.5, "#241a14");        // nose tip
-    for (const s of [-0.2, 0.2]) cube(fwd[0] * 0.44 + side[0] * s, fwd[1] * 0.44 + side[1] * s, 24, 0.13, 0.13, 4, fur); // round ears
-    eyes(0.6, 17, 0.18, "#f0c84a"); // amber eyes (visible on dark fur)
+    // big body lifted on legs + shoulder hump
+    cube(fwd[0] * -0.04, fwd[1] * -0.04, 8, bw, bd, 12, fur);
+    cube(fwd[0] * 0.12, fwd[1] * 0.12, 19.5, bw - 0.12, bd - 0.12, 2.5, dark); // hump
+    // head + short snout + nose + round ears
+    cube(fwd[0] * 0.5, fwd[1] * 0.5, 11, 0.5, 0.5, 11, fur);
+    cube(fwd[0] * 0.66, fwd[1] * 0.66, 11, 0.3, 0.3, 4, muz);
+    cube(fwd[0] * 0.82, fwd[1] * 0.82, 11.5, 0.12, 0.12, 2.5, "#241a14"); // nose tip
+    for (const s of [-0.19, 0.19]) cube(fwd[0] * 0.42 + side[0] * s, fwd[1] * 0.42 + side[1] * s, 21.5, 0.14, 0.14, 4, fur); // round ears
+    eyes(0.6, 15.5, 0.17, "#f0c84a");
   }
 
   _chicken(cx, cy, z, m) {
-    z *= 0.58;
+    z *= 0.6;
     const { gait, fwd, side, cube, at } = this._rig(cx, cy, z, m);
-    const body = "#f2efe6", wing = "#d8d2c2", beak = "#e8a02a", comb = "#d23b32", leg = "#e8a02a";
+    const body = "#f4f1e8", wing = "#dcd6c6", beak = "#e8a02a", comb = "#d23b32", legc = "#e8a02a";
     this._shadow(cx, cy, z, 9);
-    // legs (thin)
     const ctx = this.ctx;
     for (const s of [-0.12, 0.12]) {
-      const p = at(fwd[0] * 0.05 + side[0] * s, fwd[1] * 0.05 + side[1] * s, Math.max(0, s > 0 ? gait : -gait) * 2);
-      ctx.strokeStyle = leg; ctx.lineWidth = Math.max(1, 1.4 * z);
-      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - 5 * z); ctx.stroke();
+      const p = at(fwd[0] * 0.04 + side[0] * s, fwd[1] * 0.04 + side[1] * s, Math.max(0, s > 0 ? gait : -gait) * 2);
+      ctx.strokeStyle = legc; ctx.lineWidth = Math.max(1, 1.5 * z);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - 5 * z); ctx.stroke();           // shank
+      ctx.beginPath(); ctx.moveTo(p.x - 1.6 * z, p.y); ctx.lineTo(p.x + 1.6 * z, p.y); ctx.stroke(); // foot
     }
-    // plump body + tail + wings
-    cube(0, 0, 5, 0.4, 0.4, 8, body);
-    cube(fwd[0] * -0.28, fwd[1] * -0.28, 11, 0.16, 0.16, 4, wing); // tail
-    for (const s of [-0.22, 0.22]) cube(side[0] * s, side[1] * s, 6, 0.08, 0.34, 5, wing); // wings
-    // head + comb + beak
-    cube(fwd[0] * 0.34, fwd[1] * 0.34, 12, 0.28, 0.28, 6, body);
-    cube(fwd[0] * 0.34, fwd[1] * 0.34, 17.5, 0.1, 0.1, 3, comb); // comb
-    cube(fwd[0] * 0.56, fwd[1] * 0.56, 13.5, 0.1, 0.1, 2, beak); // beak
+    cube(0, 0, 5, 0.38, 0.42, 8, body);                                   // plump body
+    cube(fwd[0] * -0.3, fwd[1] * -0.3, 10, 0.16, 0.16, 5, wing);           // upright tail
+    for (const s of [-0.21, 0.21]) cube(side[0] * s, side[1] * s, 6, 0.07, 0.32, 5, wing); // wings
+    cube(fwd[0] * 0.32, fwd[1] * 0.32, 12, 0.26, 0.26, 6, body);           // head
+    cube(fwd[0] * 0.32, fwd[1] * 0.32, 17.5, 0.09, 0.12, 3, comb);         // comb
+    cube(fwd[0] * 0.54, fwd[1] * 0.54, 13.5, 0.1, 0.08, 2, beak);          // beak
+    cube(fwd[0] * 0.5, fwd[1] * 0.5, 11.5, 0.06, 0.06, 2, comb);           // wattle
     if (m.facing === 0 || m.facing === 2) {
       ctx.fillStyle = "#1a1a1a";
-      for (const s of [-0.1, 0.1]) { const e = at(fwd[0] * 0.42 + side[0] * s, fwd[1] * 0.42 + side[1] * s, 15); ctx.fillRect(e.x - 1 * z, e.y - 1 * z, 2 * z, 2 * z); }
+      for (const s of [-0.1, 0.1]) { const e = at(fwd[0] * 0.4 + side[0] * s, fwd[1] * 0.4 + side[1] * s, 15); ctx.fillRect(e.x - 1 * z, e.y - 1 * z, 2 * z, 2 * z); }
     }
   }
 
