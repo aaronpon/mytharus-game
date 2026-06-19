@@ -1,0 +1,64 @@
+// Unit tests for the server-authoritative economy (pure functions, no Colyseus).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as econ from "./economy.js";
+
+const fresh = () => econ.ensureEcon({});
+
+test("ensureEcon provisions starting coins, seeds, and zeroed materials", () => {
+  const a = fresh();
+  assert.equal(a.coins, econ.STARTING_COINS);
+  assert.equal(a.inv.seeds.turnip, econ.STARTER_SEEDS.turnip);
+  assert.equal(a.inv.items.wood, 0);
+  assert.ok(a.inv.bank && a.inv.weaponsOwned);
+});
+
+test("gather adds a server-fixed amount (client can't dictate it)", () => {
+  const a = fresh();
+  const r = econ.gather(a, "wood");
+  assert.deepEqual(r, { item: "wood", amt: 2 });
+  assert.equal(a.inv.items.wood, 2);
+  assert.equal(econ.gather(a, "nonsense"), null, "unknown gather kind is ignored");
+});
+
+test("sell removes items and pays coins, clamped to what you own", () => {
+  const a = fresh();
+  a.inv.items.wood = 3;
+  const got = econ.sell(a, "wood", 999); // asking for more than owned
+  assert.equal(got, 3 * 8, "paid for only the 3 owned at 8 each");
+  assert.equal(a.inv.items.wood, 0);
+  assert.equal(a.coins, econ.STARTING_COINS + 24);
+});
+
+test("deposit/withdraw move items between backpack and bank, never creating any", () => {
+  const a = fresh();
+  a.inv.items.stone = 10;
+  econ.deposit(a, "stone", 6);
+  assert.equal(a.inv.items.stone, 4);
+  assert.equal(a.inv.bank.stone, 6);
+  econ.withdraw(a, "stone", 100); // clamp to banked
+  assert.equal(a.inv.bank.stone, 0);
+  assert.equal(a.inv.items.stone, 10);
+});
+
+test("buyGear charges coins once and equips; sellGear refunds half", () => {
+  const a = fresh();
+  a.coins = 1000;
+  assert.ok(econ.buyGear(a, "weapon", 0)); // wooden sword, 80
+  assert.equal(a.coins, 920);
+  assert.deepEqual(a.inv.weaponsOwned, [1]);
+  assert.equal(a.inv.weaponTier, 1);
+  assert.ok(!econ.buyGear({ ...a, coins: 10, inv: { ...a.inv, weaponsOwned: [] } }, "weapon", 2), "can't afford -> refused");
+  econ.sellGear(a, "weapon", 0);
+  assert.equal(a.coins, 960, "refunded 40 (half of 80)");
+  assert.equal(a.inv.weaponTier, 0);
+});
+
+test("buySeed refuses when broke", () => {
+  const a = fresh();
+  a.coins = 0;
+  assert.ok(!econ.buySeed(a, "turnip"));
+  a.coins = 100;
+  assert.ok(econ.buySeed(a, "turnip"));
+  assert.equal(a.coins, 80); // turnip seed = 20
+});
