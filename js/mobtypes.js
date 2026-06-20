@@ -14,7 +14,16 @@ export const MOB_TYPES = {
   rabbit:  { speed: 3.3, aggro: 0,   hp: 6,  dmg: 0,  attackCd: 1,   meat: 1, label: "Rabbit",  blood: "#a98a6a", passive: true, fleeRange: 7 },
   slime:   { speed: 1.4, aggro: 5.0, hp: 25, dmg: 6,  attackCd: 1.2, meat: 0, label: "Slime",   blood: "#5fb84a" },
   snake:   { speed: 2.6, aggro: 5.5, hp: 18, dmg: 9,  attackCd: 1.0, meat: 1, label: "Snake",   blood: "#6aa83f" },
+  // ---- tougher monsters ----
+  skeleton:{ speed: 2.4, aggro: 6.5, hp: 35,  dmg: 9,  attackCd: 1.0, meat: 1, label: "Skeleton", blood: "#dcd6c4" },
+  zombie:  { speed: 1.4, aggro: 5.0, hp: 55,  dmg: 12, attackCd: 1.4, meat: 2, label: "Zombie",   blood: "#6a8a4a" },
+  golem:   { speed: 1.0, aggro: 4.5, hp: 160, dmg: 26, attackCd: 1.8, meat: 2, label: "Stone Golem", blood: "#8a8278" },
+  giant:   { speed: 1.3, aggro: 5.5, hp: 220, dmg: 34, attackCd: 1.9, meat: 5, label: "Giant",    blood: "#b08a6a" },
+  dragon:  { speed: 2.6, aggro: 8.0, hp: 320, dmg: 45, attackCd: 1.3, meat: 6, label: "Dragon",   blood: "#a83a2a" },
 };
 
-// how many of each to keep alive in the shared world
-export const MOB_SPAWN = { wolf: 6, boar: 4, bear: 2, chicken: 7, cow: 3, sheep: 4, rabbit: 6, slime: 4, snake: 3 };
+// how many of each to keep alive in the shared world (tough monsters are rarer)
+export const MOB_SPAWN = {
+  wolf: 6, boar: 4, bear: 2, chicken: 7, cow: 3, sheep: 4, rabbit: 6, slime: 4, snake: 3,
+  skeleton: 4, zombie: 4, golem: 2, giant: 1, dragon: 1,
+};
