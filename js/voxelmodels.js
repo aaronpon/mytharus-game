@@ -1,106 +1,140 @@
 // Voxel models for the mobs. Authored as filled boxes over a palette; coords are
 // x = width, y = length (head toward HIGH y / front), z = up. Rendered + cached by
 // voxel.js. `scale` sizes the sprite relative to the camera zoom.
+//
+// Detail technique (see the voxel-art skill): the renderer bakes AO gradients +
+// hue-shifted shading + rim light per cube, so MODELS earn detail through (1) value
+// variation across the form — darker back/legs, lighter belly/underside — and (2)
+// small accent cubes: snouts, noses, ears + inner-ear, paws/claws, eyes, markings,
+// manes, horns. Later boxes overwrite earlier ones, so paint base first, accents last.
 
 export const MOB_MODELS = {
   wolf: {
-    scale: 1.0,
-    palette: { f: "#9aa0a2", d: "#54565c", m: "#34352f", w: "#e8eae4", e: "#1b1b1b", b: "#6f716b" },
+    scale: 0.95,
+    palette: { f: "#9aa0a2", d: "#54565c", l: "#c6cac6", m: "#34352f", n: "#17170f", e: "#0c0c0c", w: "#eceee8", k: "#6f716b" },
     boxes: [
-      [1, 1, 0, 2, 2, 3, "d"], [4, 1, 0, 5, 2, 3, "d"], [1, 8, 0, 2, 9, 3, "d"], [4, 8, 0, 5, 9, 3, "d"], // legs
+      [1, 1, 0, 2, 2, 3, "d"], [4, 1, 0, 5, 2, 3, "d"], [1, 8, 0, 2, 9, 3, "d"], [4, 8, 0, 5, 9, 3, "d"], // legs (dark)
+      [1, 1, 0, 2, 2, 0, "k"], [4, 1, 0, 5, 2, 0, "k"], [1, 8, 0, 2, 9, 0, "k"], [4, 8, 0, 5, 9, 0, "k"], // paws
       [1, 1, 4, 5, 9, 7, "f"],            // body
-      [1, 2, 7, 5, 8, 7, "b"],            // saddle
-      [2, 8, 4, 4, 9, 6, "w"],            // chest ruff
+      [1, 1, 4, 5, 9, 4, "l"],            // light belly underside
+      [1, 2, 7, 5, 8, 7, "d"],            // dark back band (saddle)
+      [3, 3, 7, 3, 6, 7, "k"],            // spine ridge
+      [1, 8, 4, 5, 9, 6, "w"],            // chest ruff
       [1, 9, 5, 5, 13, 10, "f"],          // head
+      [1, 9, 9, 5, 12, 10, "d"],          // dark crown/forehead
       [2, 13, 6, 4, 14, 8, "m"],          // snout
+      [2, 14, 7, 3, 14, 7, "n"],          // nose
       [1, 10, 10, 1, 11, 12, "f"], [5, 10, 10, 5, 11, 12, "f"], // ears
-      [3, 0, 5, 3, 1, 8, "f"],            // tail
+      [1, 10, 11, 1, 10, 11, "d"], [5, 10, 11, 5, 10, 11, "d"], // ear inner
       [1, 12, 8, 1, 12, 8, "e"], [5, 12, 8, 5, 12, 8, "e"],     // eyes
+      [3, 0, 5, 3, 1, 8, "d"], [3, 0, 7, 3, 0, 8, "w"],         // tail + light tip
     ],
   },
   boar: {
     scale: 0.95,
-    palette: { f: "#7a5538", d: "#46301f", s: "#5c4030", t: "#e8e2cc", e: "#1a1a1a" },
+    palette: { f: "#7a5538", d: "#46301f", l: "#9c7a5a", s: "#5c4030", t: "#efe6cc", e: "#140f0a", n: "#241a14", h: "#3a271a" },
     boxes: [
       [1, 1, 0, 2, 2, 2, "d"], [4, 1, 0, 5, 2, 2, "d"], [1, 8, 0, 2, 9, 2, "d"], [4, 8, 0, 5, 9, 2, "d"], // short legs
       [0, 1, 2, 5, 9, 7, "f"],            // stocky body
-      [1, 2, 7, 4, 8, 7, "d"],            // bristly spine
+      [0, 1, 2, 5, 9, 2, "l"],            // lighter belly
+      [1, 2, 7, 4, 8, 7, "h"],            // bristly spine
+      [2, 3, 7, 3, 7, 7, "d"],            // dark mane stripe
       [0, 9, 2, 5, 13, 7, "f"],           // big low head
+      [0, 9, 6, 5, 12, 7, "d"],           // dark brow
       [1, 13, 3, 4, 14, 5, "s"],          // flat snout
+      [1, 14, 4, 4, 14, 4, "n"],          // snout disc
       [1, 13, 3, 1, 13, 3, "t"], [4, 13, 3, 4, 13, 3, "t"],     // tusks
-      [0, 10, 7, 0, 11, 8, "d"], [5, 10, 7, 5, 11, 8, "d"],     // ears
-      [2, 0, 4, 3, 0, 5, "d"],            // tail stub
+      [0, 10, 7, 0, 11, 8, "h"], [5, 10, 7, 5, 11, 8, "h"],     // ears
       [1, 12, 5, 1, 12, 5, "e"], [4, 12, 5, 4, 12, 5, "e"],     // eyes
+      [2, 0, 4, 3, 0, 5, "d"],            // tail stub
     ],
   },
   bear: {
     scale: 1.0,
-    palette: { f: "#5f4029", d: "#3a261a", m: "#9a7c5a", n: "#241a14", e: "#f0c84a" },
+    palette: { f: "#5f4029", d: "#3a261a", l: "#7a5638", m: "#9a7c5a", n: "#171009", e: "#e8c33a", c: "#caa66e" },
     boxes: [
       [1, 1, 0, 3, 3, 3, "d"], [5, 1, 0, 7, 3, 3, "d"], [1, 8, 0, 3, 10, 3, "d"], [5, 8, 0, 7, 10, 3, "d"], // thick legs
+      [1, 1, 0, 3, 3, 0, "n"], [5, 1, 0, 7, 3, 0, "n"], [1, 8, 0, 3, 10, 0, "n"], [5, 8, 0, 7, 10, 0, "n"], // paws
       [0, 1, 3, 7, 10, 9, "f"],           // big body
+      [0, 1, 3, 7, 10, 3, "l"],           // lighter belly
+      [1, 2, 9, 6, 9, 9, "d"],            // dark back
       [1, 8, 9, 6, 10, 10, "d"],          // shoulder hump
       [1, 10, 5, 6, 14, 11, "f"],         // big head
-      [2, 14, 6, 5, 15, 8, "m"],          // snout
-      [3, 14, 8, 4, 14, 8, "n"],          // nose
+      [1, 10, 10, 6, 13, 11, "d"],        // dark crown
+      [2, 14, 6, 5, 15, 8, "m"],          // muzzle (lighter)
+      [3, 15, 7, 4, 15, 8, "n"],          // nose
       [1, 11, 11, 2, 12, 12, "f"], [5, 11, 11, 6, 12, 12, "f"], // round ears
+      [1, 11, 11, 1, 11, 11, "c"], [6, 11, 11, 6, 11, 11, "c"], // ear inner
       [2, 13, 8, 2, 13, 8, "e"], [5, 13, 8, 5, 13, 8, "e"],     // eyes
     ],
   },
   chicken: {
     scale: 0.82,
-    palette: { w: "#f4f1e8", g: "#dcd6c6", b: "#e8a02a", c: "#d23b32", e: "#1a1a1a" },
+    palette: { w: "#f4f1e8", g: "#d6cfbc", b: "#e8a02a", o: "#c87a1a", c: "#d23b32", r: "#a82a24", e: "#141414" },
     boxes: [
-      [1, 2, 0, 1, 2, 2, "b"], [3, 2, 0, 3, 2, 2, "b"], // thin legs
+      [1, 2, 0, 1, 2, 2, "b"], [3, 2, 0, 3, 2, 2, "b"], // legs
+      [1, 1, 0, 1, 3, 0, "o"], [3, 1, 0, 3, 3, 0, "o"], // feet/claws
       [0, 1, 2, 4, 5, 6, "w"],            // body
+      [0, 1, 2, 4, 5, 3, "g"],            // shaded underside
       [0, 2, 3, 0, 4, 5, "g"], [4, 2, 3, 4, 4, 5, "g"], // wings
-      [1, 0, 5, 3, 0, 7, "g"],            // tail
+      [0, 2, 4, 0, 4, 5, "w"], [4, 2, 4, 4, 4, 5, "w"], // wing highlight
+      [1, 0, 5, 3, 0, 8, "g"], [2, 0, 7, 2, 0, 8, "w"], // tail + highlight
       [1, 5, 6, 3, 7, 9, "w"],            // head
-      [2, 6, 9, 2, 7, 10, "c"],           // comb
-      [1, 7, 7, 3, 7, 7, "b"],            // beak
+      [2, 6, 9, 2, 7, 10, "c"], [2, 7, 10, 2, 7, 11, "r"], // comb
+      [1, 7, 7, 3, 7, 7, "b"], [2, 8, 7, 2, 8, 7, "o"], // beak
       [2, 7, 6, 2, 7, 6, "c"],            // wattle
       [1, 6, 8, 1, 6, 8, "e"], [3, 6, 8, 3, 6, 8, "e"], // eyes
     ],
   },
   cow: {
-    scale: 1.12,
-    palette: { f: "#efe9dd", k: "#33271f", m: "#caa090", h: "#d8cba8", u: "#d99a9a", e: "#1a1a1a" },
+    scale: 1.1,
+    palette: { f: "#efe9dd", k: "#33271f", l: "#fbf7ef", m: "#caa090", p: "#e0aab0", h: "#d8cba8", e: "#0f0f0f", u: "#d99a9a" },
     boxes: [
-      [1, 1, 0, 2, 2, 3, "k"], [4, 1, 0, 5, 2, 3, "k"], [1, 8, 0, 2, 9, 3, "k"], [4, 8, 0, 5, 9, 3, "k"], // legs
-      [0, 1, 3, 5, 9, 7, "f"],            // big barrel body
+      [1, 1, 0, 2, 2, 3, "k"], [4, 1, 0, 5, 2, 3, "k"], [1, 8, 0, 2, 9, 3, "k"], [4, 8, 0, 5, 9, 3, "k"], // legs (hooves)
+      [0, 1, 3, 5, 9, 7, "f"],            // barrel body
+      [0, 1, 3, 5, 9, 3, "l"],            // light belly
       [1, 2, 5, 3, 4, 7, "k"], [3, 6, 5, 4, 8, 7, "k"], // black patches
+      [0, 3, 7, 1, 5, 7, "k"],            // top patch
       [2, 2, 2, 3, 3, 2, "u"],            // udder
       [1, 9, 4, 4, 13, 8, "f"],           // head
+      [1, 12, 7, 4, 13, 8, "k"],          // forehead patch
       [1, 13, 4, 4, 14, 6, "m"],          // muzzle
+      [2, 14, 5, 3, 14, 5, "p"],          // nostrils/snout
       [1, 12, 8, 1, 12, 9, "h"], [4, 12, 8, 4, 12, 9, "h"], // horns
       [0, 11, 6, 0, 12, 7, "f"], [5, 11, 6, 5, 12, 7, "f"], // ears
       [1, 12, 7, 1, 12, 7, "e"], [4, 12, 7, 4, 12, 7, "e"], // eyes
-      [2, 0, 4, 2, 0, 6, "k"],            // tail
+      [2, 0, 4, 2, 0, 6, "k"], [2, 0, 4, 2, 0, 4, "f"],     // tail + tuft
     ],
   },
   sheep: {
     scale: 0.96,
-    palette: { w: "#f1ede2", d: "#3b352f", e: "#1a1a1a" },
+    palette: { w: "#f1ede2", c: "#fbf8f1", d: "#3b352f", g: "#5a544c", e: "#0f0f0f" },
     boxes: [
       [1, 1, 0, 2, 2, 2, "d"], [4, 1, 0, 5, 2, 2, "d"], [1, 7, 0, 2, 8, 2, "d"], [4, 7, 0, 5, 8, 2, "d"], // legs
       [0, 1, 2, 5, 8, 8, "w"],            // fluffy body
-      [0, 2, 8, 2, 4, 9, "w"], [3, 2, 8, 5, 4, 9, "w"], [1, 5, 8, 4, 7, 9, "w"], // wool bumps
+      [0, 1, 2, 5, 8, 2, "g"],            // shaded underside
+      [0, 2, 8, 2, 4, 9, "c"], [3, 2, 8, 5, 4, 9, "c"], [1, 5, 8, 4, 7, 9, "c"], // wool bumps (highlight)
+      [0, 5, 7, 1, 7, 8, "w"], [4, 5, 7, 5, 7, 8, "w"], // side wool
       [1, 8, 3, 4, 11, 7, "d"],           // dark face
-      [1, 10, 7, 4, 11, 8, "w"],          // wool forelock
+      [1, 10, 7, 4, 11, 8, "c"],          // wool forelock
       [0, 9, 5, 0, 9, 6, "d"], [5, 9, 5, 5, 9, 6, "d"], // ears
       [1, 9, 5, 1, 9, 5, "e"], [4, 9, 5, 4, 9, 5, "e"], // eyes
-      [2, 0, 4, 3, 0, 5, "w"],            // wool tail
+      [2, 11, 4, 3, 11, 4, "g"],          // muzzle
+      [2, 0, 4, 3, 0, 5, "c"],            // wool tail
     ],
   },
   rabbit: {
     scale: 0.66,
-    palette: { f: "#a98a6a", b: "#efe9dd", p: "#d8889a", e: "#1a1a1a" },
+    palette: { f: "#a98a6a", d: "#7a5e42", b: "#efe9dd", p: "#d8889a", e: "#120f0a", n: "#caa07c" },
     boxes: [
       [1, 1, 0, 1, 3, 1, "f"], [3, 1, 0, 3, 3, 1, "f"], // hind feet
       [1, 5, 0, 1, 5, 1, "f"], [3, 5, 0, 3, 5, 1, "f"], // front paws
       [1, 1, 1, 3, 5, 4, "f"],            // body
+      [1, 1, 1, 3, 5, 1, "b"],            // light belly
+      [1, 1, 4, 3, 4, 4, "d"],            // darker back
       [1, 5, 1, 3, 5, 3, "b"],            // chest
       [1, 5, 3, 3, 8, 6, "f"],            // head
+      [1, 7, 5, 3, 8, 6, "n"],            // light cheeks/brow
       [1, 6, 6, 1, 7, 9, "f"], [3, 6, 6, 3, 7, 9, "f"], // tall ears
       [1, 6, 7, 1, 6, 8, "p"], [3, 6, 7, 3, 6, 8, "p"], // ear inner
       [2, 8, 4, 2, 8, 4, "p"],            // nose
@@ -110,96 +144,134 @@ export const MOB_MODELS = {
   },
   slime: {
     scale: 0.82,
-    palette: { g: "#5fb84a", d: "#3a8a30", e: "#102018", m: "#1c3a26" },
+    palette: { g: "#5fb84a", d: "#3a8a30", l: "#8fe070", e: "#102018", m: "#1c3a26", s: "#d8ffd0" },
     boxes: [
       [0, 0, 0, 4, 4, 3, "g"],            // big blob base
+      [0, 0, 0, 4, 4, 0, "d"],            // darker bottom
       [1, 1, 3, 3, 3, 4, "g"],            // rounded top
+      [1, 1, 4, 2, 2, 4, "l"],            // top highlight
+      [1, 3, 3, 1, 3, 3, "s"],            // glossy spot
       [2, 2, 1, 2, 2, 2, "d"],            // inner core
       [1, 3, 2, 1, 3, 2, "e"], [3, 3, 2, 3, 3, 2, "e"], // eyes
+      [1, 4, 2, 1, 4, 2, "s"], [3, 4, 2, 3, 4, 2, "s"], // eye shine
       [2, 4, 1, 2, 4, 1, "m"],            // mouth
     ],
   },
   snake: {
     scale: 0.85,
-    palette: { g: "#6aa83f", d: "#3f6b28", b: "#d8d0a0", e: "#e8c33a", t: "#d23b32" },
+    palette: { g: "#6aa83f", d: "#3f6b28", l: "#a8d070", b: "#d8d0a0", e: "#e8c33a", t: "#d23b32" },
     boxes: [
       [0, 1, 0, 5, 2, 1, "g"],            // coil — bottom
       [0, 2, 0, 1, 4, 1, "g"], [4, 2, 0, 5, 4, 1, "g"], // coil — sides
       [1, 4, 0, 4, 5, 1, "g"],            // coil — top
+      [2, 1, 1, 3, 1, 1, "l"], [0, 2, 1, 0, 4, 1, "l"], // belly scales (light)
       [2, 2, 0, 3, 3, 1, "d"],            // inner coil
+      [1, 1, 1, 4, 4, 1, "d"],            // scale pattern band
       [2, 5, 0, 3, 6, 3, "g"],            // neck rising
+      [2, 5, 3, 3, 6, 3, "d"],            // neck band
       [1, 6, 2, 4, 7, 4, "g"],            // head
+      [1, 6, 4, 4, 7, 4, "d"],            // head top
       [1, 6, 4, 1, 6, 4, "e"], [4, 6, 4, 4, 6, 4, "e"], // eyes
       [2, 7, 3, 3, 7, 3, "t"],            // tongue
     ],
   },
   skeleton: {
     scale: 1.0,
-    palette: { b: "#dcd6c4", d: "#a8a290", e: "#101010" },
+    palette: { b: "#dcd6c4", d: "#a8a290", w: "#efeae0", e: "#0a0a0a", s: "#86806e" },
     boxes: [
       [1, 2, 0, 1, 3, 3, "b"], [3, 2, 0, 3, 3, 3, "b"],   // leg bones
+      [1, 2, 0, 1, 3, 0, "w"], [3, 2, 0, 3, 3, 0, "w"],   // foot bones
       [1, 2, 3, 3, 3, 5, "b"],                            // pelvis
-      [2, 2, 5, 2, 3, 8, "d"],                            // spine
-      [1, 2, 6, 3, 3, 6, "b"], [1, 2, 8, 3, 3, 8, "b"],   // ribs
+      [1, 2, 4, 3, 3, 4, "s"],                            // pelvis shadow
+      [2, 2, 5, 2, 3, 8, "b"],                            // spine
+      [1, 2, 5, 3, 3, 5, "w"], [1, 2, 6, 3, 3, 6, "w"], [1, 2, 7, 3, 3, 7, "w"], // ribs (light)
+      [1, 3, 5, 3, 3, 7, "s"],                            // rib gaps shadow
       [0, 2, 5, 0, 3, 8, "b"], [4, 2, 5, 4, 3, 8, "b"],   // arm bones
+      [0, 2, 4, 0, 3, 5, "d"], [4, 2, 4, 4, 3, 5, "d"],   // hand bones
       [1, 2, 8, 3, 4, 11, "b"],                           // skull
-      [1, 3, 8, 3, 3, 9, "d"],                            // jaw shadow
+      [1, 2, 8, 3, 4, 8, "s"],                            // skull base shadow
+      [1, 3, 8, 3, 3, 9, "d"],                            // jaw line
       [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"],   // eye sockets
+      [2, 4, 8, 2, 4, 8, "e"],                            // nasal cavity
     ],
   },
   zombie: {
     scale: 1.0,
-    palette: { g: "#6a8a4a", d: "#4a6a32", c: "#46566a", e: "#1a140a" },
+    palette: { g: "#6a8a4a", d: "#4a6a32", l: "#85a35e", c: "#46566a", k: "#33405a", e: "#caf03a", b: "#2a1a12" },
     boxes: [
-      [1, 2, 0, 1, 3, 3, "d"], [3, 2, 0, 3, 3, 3, "d"],   // legs
+      [1, 2, 0, 1, 3, 3, "k"], [3, 2, 0, 3, 3, 3, "k"],   // trouser legs
+      [1, 2, 0, 1, 3, 0, "b"], [3, 2, 0, 3, 3, 0, "b"],   // shoes
       [1, 2, 3, 3, 4, 8, "c"],                            // tattered shirt torso
+      [1, 2, 3, 3, 4, 8, "c"], [2, 2, 4, 2, 2, 6, "k"],   // torn rip (dark)
+      [1, 2, 7, 3, 4, 8, "g"],            // exposed chest/neck
       [0, 2, 5, 0, 5, 7, "g"], [4, 2, 5, 4, 5, 7, "g"],   // arms reaching forward
-      [1, 2, 8, 3, 4, 11, "g"],                           // head
-      [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"],   // eyes
-      [2, 4, 8, 2, 4, 8, "d"],                            // mouth
+      [0, 5, 6, 0, 5, 6, "l"], [4, 5, 6, 4, 5, 6, "l"],   // hands (lighter)
+      [1, 2, 8, 3, 4, 11, "g"],           // head
+      [1, 2, 10, 3, 4, 11, "d"],          // dark hair/scalp
+      [1, 4, 9, 3, 4, 10, "l"],           // lit brow/cheek
+      [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"],   // glowing eyes
+      [2, 4, 8, 2, 4, 8, "b"],            // mouth
     ],
   },
   golem: {
     scale: 1.18,
-    palette: { s: "#8a8278", d: "#5e574e", g: "#5a7a4a", e: "#e8c33a" },
+    palette: { s: "#8a8278", d: "#5e574e", t: "#9aa0a4", g: "#5a7a4a", g2: "#6f9a52", e: "#ffd84a" },
     boxes: [
       [1, 1, 0, 2, 3, 4, "s"], [4, 1, 0, 5, 3, 4, "s"],   // thick legs
-      [1, 1, 4, 5, 4, 10, "s"],                           // big torso
+      [1, 1, 0, 2, 3, 0, "d"], [4, 1, 0, 5, 3, 0, "d"],   // feet shadow
+      [1, 1, 4, 5, 4, 10, "s"],           // big torso
+      [1, 1, 4, 5, 4, 4, "d"],            // under-torso shadow
+      [1, 1, 9, 5, 4, 10, "t"],           // lit top of torso
+      [3, 1, 5, 3, 1, 9, "d"], [1, 1, 6, 5, 1, 6, "d"],   // body cracks
       [0, 1, 5, 0, 3, 9, "s"], [5, 1, 5, 5, 3, 9, "s"],   // arms
-      [2, 1, 10, 4, 3, 13, "s"],                          // head
+      [0, 1, 5, 0, 3, 5, "d"], [5, 1, 5, 5, 3, 5, "d"],   // fists shadow
+      [2, 1, 10, 4, 3, 13, "s"],          // head
+      [2, 1, 12, 4, 3, 13, "t"],          // lit brow
       [2, 3, 11, 2, 3, 11, "e"], [4, 3, 11, 4, 3, 11, "e"], // glowing eyes
-      [1, 2, 7, 1, 3, 8, "g"], [5, 2, 6, 5, 3, 7, "g"],   // moss
-      [3, 1, 5, 3, 1, 9, "d"],                            // body crack
+      [1, 2, 7, 1, 3, 8, "g"], [5, 2, 6, 5, 3, 7, "g2"], [2, 4, 11, 3, 4, 12, "g"], // moss patches
     ],
   },
   giant: {
     scale: 1.4,
-    palette: { f: "#b08a6a", c: "#6a4a3a", h: "#3a2a1a", e: "#1a140a" },
+    palette: { f: "#b08a6a", d: "#8a6648", l: "#c6a484", c: "#6a4a3a", c2: "#553a2c", h: "#3a2a1a", e: "#120d08" },
     boxes: [
       [1, 2, 0, 2, 4, 6, "f"], [4, 2, 0, 5, 4, 6, "f"],   // legs
-      [1, 2, 6, 5, 4, 8, "c"],                            // loincloth
-      [1, 2, 8, 5, 4, 13, "f"],                           // torso
+      [1, 2, 0, 2, 4, 0, "d"], [4, 2, 0, 5, 4, 0, "d"],   // feet
+      [1, 2, 6, 5, 4, 8, "c"], [1, 2, 6, 5, 4, 6, "c2"],  // loincloth + shaded hem
+      [1, 2, 8, 5, 4, 13, "f"],           // torso
+      [1, 2, 8, 5, 4, 8, "d"],            // under-pec shadow
+      [2, 4, 9, 4, 4, 11, "l"],           // lit chest
+      [3, 2, 9, 3, 3, 12, "d"],           // ab/centre shadow
       [0, 2, 8, 0, 4, 13, "f"], [6, 2, 8, 6, 4, 13, "f"], // arms
-      [2, 2, 13, 4, 5, 16, "f"],                          // head
-      [2, 2, 16, 4, 4, 17, "h"],                          // hair
+      [0, 2, 8, 0, 4, 9, "d"], [6, 2, 8, 6, 4, 9, "d"],   // fists shadow
+      [2, 2, 13, 4, 5, 16, "f"],          // head
+      [2, 2, 16, 4, 4, 17, "h"], [2, 2, 15, 4, 2, 16, "h"], // hair + brow tuft
+      [2, 5, 15, 4, 5, 15, "l"],          // lit forehead
       [2, 5, 14, 2, 5, 14, "e"], [4, 5, 14, 4, 5, 14, "e"], // eyes
+      [3, 5, 13, 3, 5, 13, "d"],          // mouth/beard shadow
     ],
   },
   dragon: {
     scale: 1.3,
-    palette: { r: "#a83a2a", d: "#7a2a1e", w: "#c8643a", t: "#e8a84a", e: "#f0d020" },
+    palette: { r: "#a83a2a", d: "#7a2a1e", l: "#c85a3a", w: "#c8643a", wl: "#e08a52", t: "#e8a84a", e: "#f0d020", k: "#5a1d14" },
     boxes: [
       [1, 1, 0, 1, 2, 2, "d"], [4, 1, 0, 4, 2, 2, "d"], [1, 6, 0, 1, 7, 2, "d"], [4, 6, 0, 4, 7, 2, "d"], // 4 legs
-      [1, 1, 2, 4, 8, 6, "r"],                            // body
-      [2, 2, 2, 3, 7, 2, "t"],                            // belly
-      [2, 1, 6, 2, 2, 6, "d"], [2, 3, 6, 2, 4, 6, "d"], [2, 5, 6, 2, 6, 6, "d"], // back spikes
+      [1, 1, 0, 1, 2, 0, "k"], [4, 1, 0, 4, 2, 0, "k"], [1, 6, 0, 1, 7, 0, "k"], [4, 6, 0, 4, 7, 0, "k"], // claws
+      [1, 1, 2, 4, 8, 6, "r"],            // body
+      [1, 1, 2, 4, 8, 2, "k"],            // dark underbelly base
+      [2, 2, 2, 3, 7, 2, "t"],            // belly scales (gold)
+      [1, 1, 5, 4, 8, 6, "l"],            // lit upper back
+      [2, 1, 6, 2, 2, 6, "d"], [2, 3, 6, 2, 4, 6, "d"], [2, 5, 6, 2, 6, 6, "d"], [2, 7, 6, 2, 8, 6, "d"], // back spikes
       [0, 3, 6, 0, 6, 9, "w"], [5, 3, 6, 5, 6, 9, "w"],   // wings (raised)
-      [2, 8, 4, 3, 10, 7, "r"],                           // neck
-      [1, 10, 5, 4, 13, 8, "r"],                          // head
-      [2, 13, 5, 3, 14, 7, "d"],                          // snout
-      [1, 12, 8, 1, 12, 9, "d"], [4, 12, 8, 4, 12, 9, "d"], // horns
+      [0, 5, 8, 0, 6, 9, "wl"], [5, 5, 8, 5, 6, 9, "wl"], // wing highlight
+      [2, 8, 4, 3, 10, 7, "r"], [2, 8, 4, 3, 10, 4, "d"], // neck + underside
+      [1, 10, 5, 4, 13, 8, "r"],          // head
+      [1, 10, 7, 4, 12, 8, "l"],          // lit brow
+      [2, 13, 5, 3, 14, 7, "d"],          // snout
+      [2, 14, 6, 3, 14, 6, "t"],          // nostril ridge
+      [1, 12, 8, 1, 12, 9, "k"], [4, 12, 8, 4, 12, 9, "k"], // horns
       [1, 12, 7, 1, 12, 7, "e"], [4, 12, 7, 4, 12, 7, "e"], // eyes
-      [2, 0, 2, 3, 0, 4, "r"],                            // tail base
+      [2, 0, 2, 3, 0, 4, "r"], [2, 0, 4, 3, 0, 4, "d"],   // tail base + spike
     ],
   },
 };
