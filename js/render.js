@@ -1,6 +1,6 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
 import { T, CROPS, inPvpZone } from "./world.js";
-import { voxelSprite } from "./voxel.js";
+import { voxelSprite, voxelSprite8 } from "./voxel.js";
 import { MOB_MODELS } from "./voxelmodels.js";
 import { BUILDING_MODELS } from "./buildingmodels.js";
 import { hash2 } from "./noise.js";
@@ -974,8 +974,16 @@ export class Renderer {
     const t = m.type || "wolf";
     const model = MOB_MODELS[t] || MOB_MODELS.wolf;
     const E = Math.max(2, Math.round(z * 1.6 * (model.scale || 1)));
-    const spr = voxelSprite(t, model, (m.facing | 0) & 3, E);
+    const spr = voxelSprite8(t, model, m.facing | 0, E); // 8-direction facing
     this._shadow(cx, cy, z, t === "bear" ? 15 : t === "chicken" ? 8 : 11);
+    // attack lunge: body jabs toward the target (shadow stays put)
+    let lx = 0, ly = 0;
+    if (m.lungeT > 0 && m.lungeMax) {
+      const amt = Math.sin(Math.max(0, Math.min(1, m.lungeT / m.lungeMax)) * Math.PI) * 0.55;
+      lx = (m.lungeDX - m.lungeDY) * (TILE_W / 2) * z * amt;
+      ly = (m.lungeDX + m.lungeDY) * (TILE_H / 2) * z * amt;
+    }
+    cx += lx; cy += ly;
     if (spr) {
       const bob = m.moving ? Math.abs(Math.sin((m.animT || 0) * 9)) * 2 * z : 0;
       const dx = Math.round(cx - spr.ax), dy = Math.round(cy - spr.ay - bob);

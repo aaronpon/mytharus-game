@@ -166,6 +166,7 @@ function updateMobs(dt) {
     const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
     if (m.hurtT > 0) m.hurtT -= dt;
     if (m.attackT > 0) m.attackT -= dt;
+    if (m.lungeT > 0) m.lungeT -= dt;
     if (inside) { m.moving = false; continue; }
     const dx = player.gx - m.x, dy = player.gy - m.y, dist = Math.hypot(dx, dy);
     let mvx = 0, mvy = 0, chasing = false;
@@ -179,9 +180,9 @@ function updateMobs(dt) {
       if (dist < 1.4 && m.attackT <= 0) {
         m.attackT = def.attackCd;
         const dmg = def.dmg * (1 - armorReduce());
-        env.hurt = 0.35; spawnParticles(player.gx, player.gy, "#c0392b", 5, 16);
-        if (net.connected) net.sendMobhit(dmg);        // server owns health when online
-        else { player.health = Math.max(0, player.health - dmg); if (player.health <= 0) respawnPlayer(); }
+        env.hurt = 0.5; spawnParticles(player.gx, player.gy, "#c0392b", 12, 28); // blood burst
+        const dl = dist || 1; m.lungeT = 0.28; m.lungeMax = 0.28; m.lungeDX = dx / dl; m.lungeDY = dy / dl; // lunge at the player
+        player.health = Math.max(0, player.health - dmg); if (player.health <= 0) respawnPlayer();
       }
     } else {
       m.wanderT -= dt; if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; }
@@ -194,10 +195,9 @@ function updateMobs(dt) {
     m.moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
     if (m.moving) {
       m.animT += dt;
-      // facing here indexes voxel.js's rotate() (NOT the player's grid facing): the
-      // head points where the mob walks. face 0=+y(SW) 1=+x(SE) 2=-y(NE) 3=-x(NW).
-      if (Math.abs(mvx) >= Math.abs(mvy)) m.facing = mvx > 0 ? 1 : 3;
-      else m.facing = mvy > 0 ? 0 : 2;
+      // 8-direction facing: front screen-angle = 135° + d*45° (matches voxelSprite8)
+      const sdx = mvx - mvy, sdy = mvx + mvy;
+      m.facing = ((Math.round((Math.atan2(sdy, sdx) - 3 * Math.PI / 4) / (Math.PI / 4)) % 8) + 8) % 8;
     }
   }
 }
@@ -1008,8 +1008,10 @@ function update(dt) {
       if (Math.hypot(m.x - s.x, m.y - s.y) > 3) { s.x = m.x; s.y = m.y; }
       else { s.x += (m.x - s.x) * km; s.y += (m.y - s.y) * km; }
       if (s.hurtT > 0) s.hurtT -= dt;
+      if (s.lungeT > 0) s.lungeT -= dt;
       if (m.moving) s.animT += dt;
       m.x = s.x; m.y = s.y; m.hurtT = s.hurtT; m.animT = s.animT; // render reads these
+      m.lungeT = s.lungeT; m.lungeMax = s.lungeMax; m.lungeDX = s.lungeDX; m.lungeDY = s.lungeDY;
     }
     for (const id of mobSmooth.keys()) if (!seenM.has(id)) mobSmooth.delete(id);
     env.mobs = inside ? [] : sm;
@@ -1582,6 +1584,16 @@ function applyEconSnapshot(s) {
   if (marketEl && !marketEl.classList.contains("hidden")) renderMarket();
 }
 net.onEcon = (s) => applyEconSnapshot(s);
+net.onMobAttack = (m) => { // a mob struck a player: lunge it + spray blood (+ flash if it's me)
+  if (!m) return;
+  spawnParticles(m.x, m.y, m.blood || "#c0392b", 12, 28);
+  const s = mobSmooth.get(m.id);
+  if (s) {
+    const dx = m.x - s.x, dy = m.y - s.y, dl = Math.hypot(dx, dy) || 1;
+    s.lungeT = 0.28; s.lungeMax = 0.28; s.lungeDX = dx / dl; s.lungeDY = dy / dl;
+  }
+  if (m.victim && m.victim === net.self) env.hurt = 0.5;
+};
 net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arrives via econ snapshot)
   if (!m || !m.type) return;
   const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;

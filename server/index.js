@@ -389,7 +389,10 @@ class MytharusRoom extends Room {
           ai.at = def.attackCd;
           const red = near.armorTier > 0 ? ARMOR_REDUCE[near.armorTier - 1] : 0;
           near.health = Math.max(0, near.health - def.dmg * (1 - red));
-          if (near.health <= 0) this.respawn(near, this.clientForPlayer(near), def.label);
+          const vc = this.clientForPlayer(near);
+          // tell everyone: lunge this mob + spray blood at the victim (and flash the victim)
+          this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood });
+          if (near.health <= 0) this.respawn(near, vc, def.label);
         }
       } else wander();
       const sp = def.speed * (chasing ? 1 : 0.5) * dt;
@@ -398,9 +401,9 @@ class MytharusRoom extends Room {
       if (!this.world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
       const moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
       m.moving = moving;
-      if (moving) { // facing indexes voxel.js rotate(): 0=+y 1=+x 2=-y 3=-x
-        if (Math.abs(mvx) >= Math.abs(mvy)) m.facing = mvx > 0 ? 1 : 3;
-        else m.facing = mvy > 0 ? 0 : 2;
+      if (moving) { // 8-direction facing: front screen-angle = 135° + d*45° (voxelSprite8)
+        const sdx = mvx - mvy, sdy = mvx + mvy;
+        m.facing = ((Math.round((Math.atan2(sdy, sdx) - 3 * Math.PI / 4) / (Math.PI / 4)) % 8) + 8) % 8;
       }
     });
   }

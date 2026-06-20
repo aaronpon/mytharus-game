@@ -104,3 +104,53 @@ export function voxelSprite(name, model, face, E) {
   cache.set(key, sprite);
   return sprite;
 }
+
+// 8-direction sprite: rotates the voxels about the vertical axis in 45° steps so mobs
+// can face the 4 screen-diagonals AND the 4 screen-cardinals. d = 0..7 (× 45°). Cubes
+// keep the iso look; after a non-90° turn they don't share grid neighbours so all faces
+// are drawn (no culling) — fine for small mob models, and cached per (model,d,E).
+export function voxelSprite8(name, model, d, E) {
+  d = ((d % 8) + 8) % 8;
+  const key = `${name}|8_${d}|${E}`;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+
+  const built = buildVoxels(model);
+  const cx = (built.sx - 1) / 2, cy = (built.sy - 1) / 2;
+  const ang = d * (Math.PI / 4);
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const E2 = E / 2;
+  const P = (X, Y, Z) => ({ x: (X - Y) * E, y: (X + Y) * E2 - Z * E });
+
+  const list = [];
+  for (const [k, hex] of built.vox) {
+    const [x, y, z] = k.split(",").map(Number);
+    list.push({ rx: cx + (x - cx) * ca - (y - cy) * sa, ry: cy + (x - cx) * sa + (y - cy) * ca, z, hex });
+  }
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for (const v of list) for (const [dx, dy, dz] of [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1], [1, 1, 0], [0, 1, 0], [1, 0, 0], [0, 0, 0]]) {
+    const p = P(v.rx + dx, v.ry + dy, v.z + dz);
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+  }
+  const pad = 2, w = Math.ceil(maxX - minX) + pad * 2, h = Math.ceil(maxY - minY) + pad * 2;
+  const off = makeOffscreen(w, h);
+  if (!off) { cache.set(key, null); return null; }
+  const ctx = off.getContext("2d");
+  const ox = -minX + pad, oy = -minY + pad;
+  const sp = (X, Y, Z) => { const p = P(X, Y, Z); return { x: p.x + ox, y: p.y + oy }; };
+  const face4 = (a, bb, c, dd, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(c.x, c.y); ctx.lineTo(dd.x, dd.y); ctx.closePath(); ctx.fill(); };
+
+  list.sort((a, b) => (a.rx + a.ry) - (b.rx + b.ry) || a.z - b.z);
+  for (const v of list) {
+    const { rx, ry, z, hex } = v;
+    face4(sp(rx, ry, z + 1), sp(rx + 1, ry, z + 1), sp(rx + 1, ry + 1, z + 1), sp(rx, ry + 1, z + 1), shade(hex, "top"));
+    face4(sp(rx + 1, ry, z), sp(rx + 1, ry + 1, z), sp(rx + 1, ry + 1, z + 1), sp(rx + 1, ry, z + 1), shade(hex, "right"));
+    face4(sp(rx, ry + 1, z), sp(rx + 1, ry + 1, z), sp(rx + 1, ry + 1, z + 1), sp(rx, ry + 1, z + 1), shade(hex, "left"));
+  }
+
+  const base = sp(cx + 0.5, cy + 0.5, 0); // ground-centre (rotation pivot)
+  const sprite = { canvas: off, ax: base.x, ay: base.y };
+  cache.set(key, sprite);
+  return sprite;
+}
