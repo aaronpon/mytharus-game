@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, inPvpZone, pvpZoneAt, PVP_ZONES } from "./world.js";
+import { World, CROPS, FISH, T, makeInterior, inPvpZone, pvpZoneAt, PVP_ZONES, MAP_SPLIT, mapIdAt, mapBounds } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 import { Net } from "./net.js";
@@ -13,21 +13,17 @@ const world = new World(80, 80, 1337);
 const interior = makeInterior();
 let activeWorld = world;   // swaps to `interior` while indoors
 let inside = false;
-// ---- map sharding: the 80×80 world is split into 40×40 quadrant "maps", each its own
-// server room (fewer mobs/players per map). Crossing a quadrant edge loads the next map. ----
-const MAP_SIZE = 40;
-const MAP_EDGE = 6;    // hysteresis: you must walk this far PAST the 40-line to load the next map
-const mapIdFor = (gx, gy) => `${Math.max(0, Math.min(1, Math.floor(gx / MAP_SIZE)))}_${Math.max(0, Math.min(1, Math.floor(gy / MAP_SIZE)))}`;
-// hysteresis version: keep the current map until the player is clearly into the next one,
-// so walking around near a border (incl. the central hub) doesn't thrash/flash.
+// ---- map sharding: world cut into 4 pieces (split at MAP_SPLIT). You only see/sync the
+// current piece; walking to its edge loads the next. Hysteresis avoids border thrash. ----
+const MAP_EDGE = 3;    // walk this far past the split line before the next piece loads
 function nextMap(gx, gy) {
-  if (clientMap === null) return mapIdFor(gx, gy);
-  let [qx, qy] = clientMap.split("_").map(Number);
-  if (qx === 0 && gx >= MAP_SIZE + MAP_EDGE) qx = 1; else if (qx === 1 && gx < MAP_SIZE - MAP_EDGE) qx = 0;
-  if (qy === 0 && gy >= MAP_SIZE + MAP_EDGE) qy = 1; else if (qy === 1 && gy < MAP_SIZE - MAP_EDGE) qy = 0;
-  return `${qx}_${qy}`;
+  if (clientMap === null) return mapIdAt(gx, gy);
+  let [bx, by] = clientMap.split("_").map(Number);
+  if (bx === 0 && gx >= MAP_SPLIT + MAP_EDGE) bx = 1; else if (bx === 1 && gx < MAP_SPLIT - MAP_EDGE) bx = 0;
+  if (by === 0 && gy >= MAP_SPLIT + MAP_EDGE) by = 1; else if (by === 1 && gy < MAP_SPLIT - MAP_EDGE) by = 0;
+  return `${bx}_${by}`;
 }
-let clientMap = null;  // the quadrant map we're currently joined to / standing in
+let clientMap = null;  // the piece we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 const renderer = new Renderer(canvas);
 
@@ -904,17 +900,20 @@ function update(dt) {
   // the quadrant you're in (not the whole map). Crossing into a new quadrant loads it.
   cam.follow(player.gx, player.gy);
   env.exits = null;
-  if (!inside) {
-    const mid = nextMap(player.gx, player.gy); // hysteresis: only changes when clearly in the next quadrant
+  if (inside) {
+    env.clip = null; // interiors fill the screen
+  } else {
+    const mid = nextMap(player.gx, player.gy); // hysteresis: only changes when clearly in the next piece
     if (clientMap !== null && mid !== clientMap) {
       env.secFlash = 0.6;                                   // load transition
       if (net.connected) net.switchMap(mid, player.gx, player.gy);
     }
     clientMap = mid;
-    // bound the view to this piece (+ a small margin matching the load deadzone)
-    const [qx, qy] = clientMap.split("_").map(Number);
-    const gx0 = qx * MAP_SIZE - MAP_EDGE, gx1 = qx * MAP_SIZE + MAP_SIZE + MAP_EDGE;
-    const gy0 = qy * MAP_SIZE - MAP_EDGE, gy1 = qy * MAP_SIZE + MAP_SIZE + MAP_EDGE;
+    // bound the view + rendering to this piece (+ a small margin for the load deadzone),
+    // so you only ever see the current piece — not the whole map.
+    const b = mapBounds(clientMap);
+    const gx0 = b.x0 - MAP_EDGE, gx1 = b.x1 + MAP_EDGE, gy0 = b.y0 - MAP_EDGE, gy1 = b.y1 + MAP_EDGE;
+    env.clip = { x0: gx0, y0: gy0, x1: gx1 - 1, y1: gy1 - 1 }; // tile range the renderer may draw
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);

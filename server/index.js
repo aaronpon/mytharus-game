@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World } from "../js/world.js";
+import { CROPS, inPvpZone, World, mapBounds } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -23,7 +23,6 @@ const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision);
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
-const MAP_SIZE = 40;       // the world (80x80) is sharded into 40x40 quadrant rooms (2x2)
 
 // ---- process-wide shared state across all map rooms (one Node process) ----
 // The world is sharded into separate rooms for optimisation, but the economy is GLOBAL:
@@ -40,7 +39,6 @@ function creditSellerG(key, amount) {
   if (e) { e.acct.coins += amount; e.p.coins = e.acct.coins; store.saveAccount(key, e.acct.coins, e.acct.inv); e.client.send("econ", econ.snapshot(e.acct)); return; }
   const a = store.getAccount(key); store.saveAccount(key, (a.coins | 0) + amount, a.inv);
 }
-const mapIdFor = (gx, gy) => `${Math.max(0, Math.min(1, Math.floor(gx / MAP_SIZE)))}_${Math.max(0, Math.min(1, Math.floor(gy / MAP_SIZE)))}`;
 
 // load (or first-time provision) an account, normalised to the full server-authoritative
 // economy shape (coins + per-item inventory). Preserves any saved look.
@@ -98,9 +96,8 @@ class MytharusRoom extends Room {
     this.world = WORLD;    // shared authoritative world (collision)
     // this room owns one 40x40 quadrant of the world (sharding for optimisation)
     this.mapId = /^[01]_[01]$/.test(options.map || "") ? options.map : "0_0";
-    const [qx, qy] = this.mapId.split("_").map(Number);
-    this.bx0 = qx * MAP_SIZE; this.by0 = qy * MAP_SIZE;
-    this.bx1 = this.bx0 + MAP_SIZE; this.by1 = this.by0 + MAP_SIZE;
+    const b = mapBounds(this.mapId);
+    this.bx0 = b.x0; this.by0 = b.y0; this.bx1 = b.x1; this.by1 = b.y1;
     ROOMS.add(this);
     this.mobAI = new Map(); // mob id -> server-only AI state {wt,wd,at}
     this.mobSeq = 1;
@@ -337,8 +334,9 @@ class MytharusRoom extends Room {
     // ---- spawn THIS quadrant's mobs (a quarter of the population) + run its AI loop ----
     // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
     if (!process.env.MYTHARUS_NO_MOBS) {
+      const areaFrac = ((this.bx1 - this.bx0) * (this.by1 - this.by0)) / (80 * 80);
       for (const type in MOB_SPAWN) {
-        const n = Math.max(1, Math.round(MOB_SPAWN[type] / 4)); // per-quadrant share
+        const n = Math.round(MOB_SPAWN[type] * areaFrac); // share of the population by area
         for (let i = 0; i < n; i++) this.spawnServerMob(type);
       }
       this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
@@ -350,8 +348,8 @@ class MytharusRoom extends Room {
     const def = MOB_TYPES[type];
     if (!def) return;
     for (let tries = 0; tries < 200; tries++) {
-      const x = this.bx0 + 1 + Math.floor(Math.random() * (MAP_SIZE - 2));
-      const y = this.by0 + 1 + Math.floor(Math.random() * (MAP_SIZE - 2));
+      const x = this.bx0 + 1 + Math.floor(Math.random() * (this.bx1 - this.bx0 - 2));
+      const y = this.by0 + 1 + Math.floor(Math.random() * (this.by1 - this.by0 - 2));
       if (this.world.isSolid(x, y)) continue;
       if (Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue;
       const mob = new Mob();

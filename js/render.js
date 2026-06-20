@@ -247,8 +247,13 @@ export class Renderer {
       minGx = Math.min(minGx, gx); maxGx = Math.max(maxGx, gx);
       minGy = Math.min(minGy, gy); maxGy = Math.max(maxGy, gy);
     }
-    const x0 = Math.max(0, (minGx | 0) - 2), x1 = Math.min(world.w - 1, (maxGx | 0) + 2);
-    const y0 = Math.max(0, (minGy | 0) - 2), y1 = Math.min(world.h - 1, (maxGy | 0) + 8);
+    let x0 = Math.max(0, (minGx | 0) - 2), x1 = Math.min(world.w - 1, (maxGx | 0) + 2);
+    let y0 = Math.max(0, (minGy | 0) - 2), y1 = Math.min(world.h - 1, (maxGy | 0) + 8);
+    // map sharding: never draw tiles outside the current piece (beyond its edge = void)
+    if (env.clip) {
+      x0 = Math.max(x0, env.clip.x0); x1 = Math.min(x1, env.clip.x1);
+      y0 = Math.max(y0, env.clip.y0); y1 = Math.min(y1, env.clip.y1);
+    }
 
     // ---- ground pass ----
     for (let gy = y0; gy <= y1; gy++) {

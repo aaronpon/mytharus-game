@@ -12,6 +12,17 @@ export const T = {
   DOCK:   7,  // wooden plank dock over water (walkable)
 };
 
+// Map sharding: the 80×80 world is cut into 4 pieces, each its own server room and the
+// only piece you see/sync at a time. The split is at 54 (not 40) so the central town
+// (farm/shops/bank/pond/village) sits WHOLE inside the NW piece "0_0"; the other three
+// pieces are the eastern/southern wilderness.
+export const MAP_SPLIT = 54;
+export function mapIdAt(gx, gy) { return `${gx < MAP_SPLIT ? 0 : 1}_${gy < MAP_SPLIT ? 0 : 1}`; }
+export function mapBounds(id) {
+  const [bx, by] = String(id).split("_").map(Number);
+  return { x0: bx ? MAP_SPLIT : 0, x1: bx ? 80 : MAP_SPLIT, y0: by ? MAP_SPLIT : 0, y1: by ? 80 : MAP_SPLIT };
+}
+
 // PvP zones — players can damage each other only inside these tile rectangles. The
 // Wilderness is a whole map section (20x20) east of spawn; the Arena is the small pen.
 export const PVP_ZONES = [
