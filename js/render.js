@@ -38,6 +38,22 @@ const PAL = {
   woodGrid: "rgba(70,48,26,0.5)",
 };
 
+// Minecraft-style baked tile textures: a base + a deterministic speck/feature pattern,
+// rendered once per (type,zoom) into a cached diamond sprite (see _texTile).
+const TEX = {
+  grass:    { base: "#56b042", grid: "rgba(38,100,40,0.4)", specks: [["#4a9a39", 20], ["#67c455", 16], ["#3e8632", 9]], blades: true },
+  dirt:     { base: "#8a6a44", grid: "rgba(60,42,26,0.5)", specks: [["#735639", 18], ["#9c7c54", 12], ["#5d4530", 9], ["#b0ada0", 3]] },
+  stone:    { base: "#b2ada0", grid: "rgba(80,76,68,0.5)", specks: [["#9a948a", 16], ["#c6c2b6", 12]], cracks: true },
+  sand:     { base: "#e3d293", grid: "rgba(180,160,110,0.4)", specks: [["#d6c184", 24], ["#f0e4b4", 16], ["#c4ad6e", 6]] },
+  snow:     { base: "#eef3f7", grid: "rgba(150,170,190,0.4)", specks: [["#dde6ee", 14], ["#ffffff", 12]] },
+  dgrass:   { base: "#2f4a2c", grid: "rgba(18,30,16,0.5)", specks: [["#274023", 18], ["#3a5a34", 13], ["#1f3520", 8]], blades: true },
+  charcoal: { base: "#3a322e", grid: "rgba(18,14,12,0.5)", specks: [["#2c2622", 16], ["#4a423c", 11], ["#ff7a2a", 3]] },
+  wood:     { base: "#9c7142", grid: "rgba(70,48,26,0.55)", planks: true },
+  dock:     { base: "#9c763f", grid: "rgba(60,40,22,0.7)", planks: true },
+  tilled:   { base: "#7a5634", grid: "rgba(60,40,22,0.6)", furrows: true },
+  tilledWet:{ base: "#553a20", grid: "rgba(40,28,16,0.6)", furrows: true },
+};
+
 // face shading with a warm-top / cool-shadow tint for a richer voxel look
 function face(hex, which) {
   const n = parseInt(hex.slice(1), 16);
@@ -225,6 +241,40 @@ export class Renderer {
     else this.flat(cx, cy, z, fill, grid, s, grad);
   }
 
+  // Minecraft-style textured ground tile: a gradient base + a baked pixel pattern
+  // (specks / blades / cracks / planks / furrows), cached once per (type, zoom).
+  _texTile(cx, cy, z, type) {
+    const key = `tex|${type}|${z.toFixed(3)}`;
+    let spr = this._tileCache.get(key);
+    if (spr === undefined) {
+      const T = TEX[type], w = Math.ceil(TILE_W * z) + 2, h = Math.ceil(TILE_H * z) + 2;
+      const off = T && makeCanvas(w, h);
+      if (off) {
+        const g = off.getContext("2d");
+        const ox = w / 2, oy = h / 2, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+        const dia = () => { g.beginPath(); g.moveTo(ox, oy - hh); g.lineTo(ox + hw, oy); g.lineTo(ox, oy + hh); g.lineTo(ox - hw, oy); g.closePath(); };
+        dia(); const lg = g.createLinearGradient(0, oy - hh, 0, oy + hh); lg.addColorStop(0, hexScale(T.base, 1.07)); lg.addColorStop(1, hexScale(T.base, 0.9)); g.fillStyle = lg; g.fill();
+        g.save(); dia(); g.clip(); this._paintTex(g, T, w, h, z); g.restore();
+        if (T.grid) { dia(); g.strokeStyle = T.grid; g.lineWidth = 1; g.stroke(); }
+        spr = { c: off, w, h };
+      } else spr = null;
+      if (this._tileCache.size > 260) this._tileCache.clear();
+      this._tileCache.set(key, spr);
+    }
+    if (spr) this.ctx.drawImage(spr.c, Math.round(cx - spr.w / 2), Math.round(cy - spr.h / 2));
+    else this.flat(cx, cy, z, (TEX[type] || {}).base || "#56b042", null, 1, true);
+  }
+  // deterministic baked pattern for one tile type (seeded so the cache is stable)
+  _paintTex(g, T, w, h, z) {
+    let s = (T.base.length * 2654435761) >>> 0; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    const px = Math.max(1, Math.round(z * 0.9));
+    if (T.specks) for (const [col, n] of T.specks) { g.fillStyle = col; for (let i = 0; i < n; i++) g.fillRect((rnd() * w) | 0, (rnd() * h) | 0, px, px); }
+    if (T.blades) { g.strokeStyle = hexScale(T.base, 0.78); g.lineWidth = Math.max(1, px * 0.7); for (let i = 0; i < 11; i++) { const x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - px * 2.2); g.stroke(); } }
+    if (T.cracks) { g.strokeStyle = "rgba(64,68,72,0.55)"; g.lineWidth = Math.max(1, px * 0.5); for (let i = 0; i < 4; i++) { let x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 3; j++) { x += (rnd() - 0.5) * 12 * z; y += (rnd() - 0.5) * 7 * z; g.lineTo(x, y); } g.stroke(); } }
+    if (T.planks) { g.strokeStyle = T.grid; g.lineWidth = Math.max(1, px * 0.6); for (let k = -2; k <= 2; k++) { const o = k * 4 * z; g.beginPath(); g.moveTo(0, h / 2 + o); g.lineTo(w, h / 2 + o); g.stroke(); } }
+    if (T.furrows) { g.strokeStyle = "rgba(40,28,16,0.5)"; g.lineWidth = Math.max(1, px); for (let k = -2; k <= 2; k++) { const o = k * 4 * z; g.beginPath(); g.moveTo(0, h / 2 + o + 1.5 * z); g.lineTo(w, h / 2 + o + 1.5 * z); g.stroke(); } }
+  }
+
   // ---------- main frame ----------
   draw(world, cam, player, env) {
     const ctx = this.ctx;
@@ -274,34 +324,32 @@ export class Renderer {
           const bob = Math.sin(wave * 1.6 + gx * 0.9 + gy * 0.7) * 2.4 * z;
           this.flat(cx, cy + 2.5 * z + bob, z, shore ? PAL.waterShore : PAL.waterTop, null, 1);
         } else if (t === T.SAND) {
-          // sandy bank with a little voxel thickness
-          this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
-          this._sandDetail(cx, cy, z, gx, gy); // pebbles / ripples
+          this._texTile(cx, cy, z, "sand");
+          this._sandDetail(cx, cy, z, gx, gy); // extra pebbles / ripples
         } else if (t === T.DIRT) {
-          this._cachedFlat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid, 1, true);
+          this._texTile(cx, cy, z, "dirt");
         } else if (t === T.STONE) {
-          this._cachedFlat(cx, cy, z, PAL.stoneTop, PAL.stoneGrid, 1, true);
+          this._texTile(cx, cy, z, "stone");
         } else if (t === T.WOOD) {
-          this._cachedFlat(cx, cy, z, PAL.woodTop, PAL.woodGrid, 1, true);
+          this._texTile(cx, cy, z, "wood");
         } else if (t === T.DOCK) {
-          this._cachedFlat(cx, cy, z, "#9c763f", "rgba(60,40,22,0.7)", 1, true);
+          this._texTile(cx, cy, z, "dock");
         } else if (t === T.TILLED) {
           const c = world.crops.get(i);
-          this._cachedFlat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid, 1, true);
+          this._texTile(cx, cy, z, c && c.watered ? "tilledWet" : "tilled");
         } else if (t === T.SNOW) {
-          this._cachedFlat(cx, cy, z, "#eef3f7", "rgba(150,170,190,0.5)", 1, true);
+          this._texTile(cx, cy, z, "snow");
           this._snowDetail(cx, cy, z, gx, gy);
         } else if (t === T.DGRASS) {
-          this._cachedFlat(cx, cy, z, "#2f4a2c", "rgba(20,34,18,0.6)", 1, true);
+          this._texTile(cx, cy, z, "dgrass");
           this._wildDetail(cx, cy, z, gx, gy);
         } else if (t === T.CHARCOAL) {
-          this._cachedFlat(cx, cy, z, "#3a322e", "rgba(20,16,14,0.6)", 1, true);
+          this._texTile(cx, cy, z, "charcoal");
           this._emberDetail(cx, cy, z, gx, gy);
         } else if (t === T.LAVA) {
           this._lavaTile(cx, cy, z, gx, gy, wave);
         } else {
-          const v = (hash2(gx, gy, 1) * PAL.grassTop.length) | 0;
-          this._cachedFlat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid, 1, true);
+          this._texTile(cx, cy, z, "grass");
           this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
         }
         if (inPvpZone(gx, gy)) this.flat(cx, cy, z, "rgba(196,52,40,0.18)", "rgba(196,52,40,0.55)"); // PvP arena tint
