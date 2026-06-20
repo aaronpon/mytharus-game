@@ -834,12 +834,46 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
+// find a non-solid tile near (tx,ty) to land on after a teleport
+function freeNear(tx, ty) {
+  if (!world.isSolid(tx, ty)) return [tx, ty];
+  for (let r = 1; r <= 8; r++) for (const [ox, oy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r]]) {
+    const x = tx + ox, y = ty + oy;
+    if (world.inBounds(x, y) && !world.isSolid(x, y)) return [x, y];
+  }
+  return [tx, ty];
+}
+function teleportTo(tx, ty) {
+  [tx, ty] = freeNear(Math.max(1, Math.min(78, tx)), Math.max(1, Math.min(78, ty)));
+  player.gx = player.tx = player.fromx = tx;
+  player.gy = player.ty = player.fromy = ty;
+  player.moveT = 0; player.moving = false; player.nav = null;
+  clientMap = mapIdAt(tx, ty);
+  if (net.connected) net.switchMap(clientMap, tx, ty);
+  env.secFlash = 0.6; // load transition
+}
+// crossing a connecting edge teleports into the next piece; a world edge is a wall.
+// returns "tp" (teleported), "block" (wall), or null (not at an edge).
+function edgeCross(ntx, nty) {
+  const b = mapBounds(clientMap);
+  if (ntx >= b.x1) { if (b.x1 >= 80) return "block"; teleportTo(b.x1 + 2, Math.round(player.gy)); return "tp"; }
+  if (ntx < b.x0)  { if (b.x0 <= 0) return "block"; teleportTo(b.x0 - 3, Math.round(player.gy)); return "tp"; }
+  if (nty >= b.y1) { if (b.y1 >= 80) return "block"; teleportTo(Math.round(player.gx), b.y1 + 2); return "tp"; }
+  if (nty < b.y0)  { if (b.y0 <= 0) return "block"; teleportTo(Math.round(player.gx), b.y0 - 3); return "tp"; }
+  return null;
+}
+
 function stepTile(dx, dy) {
   // face the chosen direction even if blocked
   if (dx > 0) player.facing = 2; else if (dx < 0) player.facing = 1;
   else if (dy > 0) player.facing = 0; else if (dy < 0) player.facing = 3;
   const ntx = Math.round(player.gx) + dx;
   const nty = Math.round(player.gy) + dy;
+  if (activeWorld === world && clientMap) { // map-piece edge: teleport across or wall off
+    const edge = edgeCross(ntx, nty);
+    if (edge === "tp") return true;
+    if (edge === "block") return false;
+  }
   if (activeWorld.isSolid(ntx, nty)) return false;
   player.fromx = player.gx; player.fromy = player.gy;
   player.tx = ntx; player.ty = nty;
@@ -914,13 +948,15 @@ function update(dt) {
     const b = mapBounds(clientMap);
     const gx0 = b.x0 - MAP_EDGE, gx1 = b.x1 + MAP_EDGE, gy0 = b.y0 - MAP_EDGE, gy1 = b.y1 + MAP_EDGE;
     env.clip = { x0: gx0, y0: gy0, x1: gx1 - 1, y1: gy1 - 1 }; // tile range the renderer may draw
-    // floor arrows at the edges that connect to a neighbouring piece (2x2 -> 2 per piece)
-    const [bx, by] = clientMap.split("_").map(Number);
-    const midX = Math.round((b.x0 + b.x1) / 2), midY = Math.round((b.y0 + b.y1) / 2);
-    env.mapExits = [
-      bx === 0 ? { gx: b.x1 - 2, gy: midY, dir: "e" } : { gx: b.x0 + 1, gy: midY, dir: "w" },
-      by === 0 ? { gx: midX, gy: b.y1 - 2, dir: "s" } : { gx: midX, gy: b.y0 + 1, dir: "n" },
-    ];
+    // floor arrows ALONG each connecting edge (the tiles you walk onto to teleport)
+    env.mapExits = [];
+    const along = (axis, fixed, dir, lo, hi) => {
+      for (let v = lo + 5; v < hi - 4; v += 9) env.mapExits.push(axis === "x" ? { gx: fixed, gy: v, dir } : { gx: v, gy: fixed, dir });
+    };
+    if (b.x1 < 80) along("x", b.x1 - 1, "e", b.y0, b.y1); // east edge connects
+    if (b.x0 > 0) along("x", b.x0, "w", b.y0, b.y1);      // west edge connects
+    if (b.y1 < 80) along("y", b.y1 - 1, "s", b.x0, b.x1); // south edge connects
+    if (b.y0 > 0) along("y", b.y0, "n", b.x0, b.x1);      // north edge connects
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
