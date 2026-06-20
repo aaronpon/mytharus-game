@@ -42,18 +42,19 @@ const PAL = {
 // of texels drawn from a per-type colour `ramp` (like a 16px MC texture), then structured
 // features are layered (cobble stones+mortar, plank seams+knots, grass blades, furrows…),
 // then a baked AO gradient. Rendered once per (type,zoom) into a cached diamond (see _texTile).
+// muted, tight colour ramps (low contrast = calmer ground). Stone is a tidy brick road.
 const TEX = {
-  grass:    { base: "#56b042", grid: "rgba(34,92,36,0.45)", ramp: ["#62c150", "#57b043", "#4d9f3b", "#69c95a", "#459033", "#5bb84a"], feat: "grass", texel: 1.55 },
-  dirt:     { base: "#8a6a44", grid: "rgba(56,40,24,0.5)",  ramp: ["#9a7a52", "#8c6c46", "#7c5e3c", "#6c4f33", "#a2875e", "#5e472e"], feat: "dirt", texel: 1.6 },
-  stone:    { base: "#aca596", grid: "rgba(70,66,58,0.55)", ramp: ["#bcb7aa", "#aca596", "#9c9588", "#c6c2b6", "#8c867a", "#b4afa2"], feat: "cobble", texel: 1.7 },
-  sand:     { base: "#e3d293", grid: "rgba(176,156,108,0.4)", ramp: ["#ecdc9e", "#e3d293", "#d8c585", "#f2e7b6", "#cdb877", "#e8d99a"], feat: "sand", texel: 1.15 },
-  snow:     { base: "#eef3f7", grid: "rgba(150,170,190,0.4)", ramp: ["#f4f8fb", "#eaf0f5", "#dfe8ef", "#ffffff", "#e2ebf1", "#f0f5f9"], feat: "snow", texel: 1.4 },
-  dgrass:   { base: "#2f4a2c", grid: "rgba(16,28,14,0.55)", ramp: ["#37562f", "#2f4a2c", "#284023", "#3c5e35", "#21381e", "#33502c"], feat: "grass", texel: 1.55 },
-  charcoal: { base: "#3a322e", grid: "rgba(16,12,10,0.55)", ramp: ["#443c36", "#3a322e", "#2f2824", "#4c443e", "#241f1c", "#3e352f"], feat: "charcoal", texel: 1.6 },
-  wood:     { base: "#9c7142", grid: "rgba(64,44,24,0.6)",  ramp: ["#a87a48", "#9c7142", "#8c6238", "#b0824e"], feat: "planks", texel: 1.6 },
-  dock:     { base: "#9c763f", grid: "rgba(60,40,22,0.7)",  ramp: ["#a87f48", "#9c763f", "#8a6636", "#b08850"], feat: "planks", texel: 1.6 },
-  tilled:   { base: "#7a5634", grid: "rgba(56,38,22,0.6)",  ramp: ["#84613a", "#76502e", "#6a4828", "#8a6840"], feat: "furrows", texel: 1.6 },
-  tilledWet:{ base: "#553a20", grid: "rgba(36,24,12,0.6)",  ramp: ["#5e4226", "#523820", "#46301c", "#624a2c"], feat: "furrows", texel: 1.6 },
+  grass:    { base: "#54a542", grid: "rgba(40,92,42,0.35)", ramp: ["#57a845", "#52a340", "#5aac49", "#4f9d3b"], feat: "grass", texel: 1.7 },
+  dirt:     { base: "#876a46", grid: "rgba(58,42,26,0.4)",  ramp: ["#8a6d49", "#836544", "#8f7250", "#7d5f3f"], feat: "dirt", texel: 1.7 },
+  stone:    { base: "#9a9082", grid: "rgba(80,74,66,0.4)",  ramp: ["#a39a8b", "#988e7f", "#aaa192", "#918776"], mortar: "#6f685d", feat: "brick" },
+  sand:     { base: "#ddcd92", grid: "rgba(180,160,112,0.32)", ramp: ["#e0d196", "#d9c98c", "#e5d79c", "#d3c285"], feat: "sand", texel: 1.4 },
+  snow:     { base: "#edf2f6", grid: "rgba(160,178,196,0.32)", ramp: ["#f0f4f8", "#e9eef3", "#f3f6fa", "#e4ebf0"], feat: "snow", texel: 1.6 },
+  dgrass:   { base: "#2f4a2c", grid: "rgba(18,30,16,0.42)", ramp: ["#324e2f", "#2d4629", "#355230", "#2a4226"], feat: "grass", texel: 1.7 },
+  charcoal: { base: "#3a322e", grid: "rgba(16,12,10,0.42)", ramp: ["#3e362f", "#362e2a", "#423a33", "#322b27"], feat: "charcoal", texel: 1.7 },
+  wood:     { base: "#9c7142", grid: "rgba(64,44,24,0.5)",  ramp: ["#a07748", "#977040", "#a67e4e", "#8e6539"], feat: "planks", texel: 1.7 },
+  dock:     { base: "#9c763f", grid: "rgba(60,40,22,0.6)",  ramp: ["#a07a48", "#977240", "#a8804e", "#8c6838"], feat: "planks", texel: 1.7 },
+  tilled:   { base: "#74502e", grid: "rgba(52,36,20,0.5)",  ramp: ["#7a5634", "#6e4c2c", "#7f5d3a", "#684626"], feat: "furrows", texel: 1.7 },
+  tilledWet:{ base: "#523820", grid: "rgba(34,22,12,0.5)",  ramp: ["#563c22", "#4e361e", "#5c4126", "#48321c"], feat: "furrows", texel: 1.7 },
 };
 
 // face shading with a warm-top / cool-shadow tint for a richer voxel look
@@ -257,9 +258,9 @@ export class Renderer {
         const dia = () => { g.beginPath(); g.moveTo(ox, oy - hh); g.lineTo(ox + hw, oy); g.lineTo(ox, oy + hh); g.lineTo(ox - hw, oy); g.closePath(); };
         g.save(); dia(); g.clip();
         this._paintTex(g, T, w, h, z);
-        // baked AO: warm sheen at the top, soft shadow pooling toward the bottom
+        // gentle baked AO: faint sheen top, soft shadow toward the bottom
         const ao = g.createLinearGradient(0, oy - hh, 0, oy + hh);
-        ao.addColorStop(0, "rgba(255,250,235,0.10)"); ao.addColorStop(0.5, "rgba(0,0,0,0)"); ao.addColorStop(1, "rgba(0,0,0,0.20)");
+        ao.addColorStop(0, "rgba(255,250,235,0.06)"); ao.addColorStop(0.5, "rgba(0,0,0,0)"); ao.addColorStop(1, "rgba(0,0,0,0.13)");
         g.fillStyle = ao; g.fillRect(0, 0, w, h);
         g.restore();
         if (T.grid) { dia(); g.strokeStyle = T.grid; g.lineWidth = 1; g.stroke(); }
@@ -271,46 +272,62 @@ export class Renderer {
     if (spr) this.ctx.drawImage(spr.c, Math.round(cx - spr.w / 2), Math.round(cy - spr.h / 2));
     else this.flat(cx, cy, z, (TEX[type] || {}).base || "#56b042", null, 1, true);
   }
-  // dense baked pattern for one tile type (seeded so the cache is stable)
+  // baked pattern for one tile type (seeded so the cache is stable)
   _paintTex(g, T, w, h, z) {
     let s = ((T.base.charCodeAt(1) + T.feat.length * 131) * 2654435761) >>> 0;
     const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
     const ramp = T.ramp, RN = ramp.length;
+    if (T.feat === "brick") { this._paintBrick(g, T, w, h, z); return; } // tidy road, no noise base
     const c = Math.max(2, Math.round(z * (T.texel || 1.6)));     // texel size px
-    // 1) dense value-noise base — every texel a varied shade (the MC "pixel" look)
+    // 1) dense value-noise base — every texel a varied shade (the muted MC "pixel" look)
     for (let y = -c; y < h; y += c) for (let x = -c; x < w; x += c) {
       s = (s * 1664525 + 1013904223) >>> 0;
       g.fillStyle = ramp[(s >>> 11) % RN];
       g.fillRect(x, y, c + 1, c + 1);
     }
-    const dark = hexScale(T.base, 0.6), light = hexScale(T.base, 1.22);
-    // 2) structured features per material
-    if (T.feat === "grass") { // clustered blades
-      g.lineWidth = Math.max(1, c * 0.7);
-      for (let i = 0; i < 26; i++) { g.strokeStyle = ramp[(rnd() * RN) | 0]; const x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * c, y - c * (1.4 + rnd())); g.stroke(); }
-    } else if (T.feat === "cobble") { // rounded stones separated by dark mortar
-      g.strokeStyle = "rgba(50,48,42,0.6)"; g.lineWidth = Math.max(1, c * 0.6);
-      const cells = [[0.3, 0.32], [0.66, 0.3], [0.28, 0.64], [0.64, 0.66], [0.48, 0.48]];
-      for (const [fx, fy] of cells) { const x = fx * w, y = fy * h, rw = w * 0.2, rh = h * 0.2; g.fillStyle = ramp[(rnd() * RN) | 0]; g.beginPath(); g.ellipse(x, y, rw, rh, 0, 0, 7); g.fill(); g.stroke(); g.fillStyle = light; g.beginPath(); g.ellipse(x - rw * 0.3, y - rh * 0.3, rw * 0.35, rh * 0.35, 0, 0, 7); g.fill(); }
-    } else if (T.feat === "dirt") { // pebbles + a couple grey stones
-      for (let i = 0; i < 14; i++) { g.fillStyle = rnd() > 0.8 ? "#b4b0a4" : dark; const x = rnd() * w, y = rnd() * h, r = c * (0.5 + rnd()); g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0, 0, 7); g.fill(); }
-    } else if (T.feat === "sand") { // wind ripple lines
-      g.strokeStyle = "rgba(180,158,108,0.4)"; g.lineWidth = Math.max(1, c * 0.5);
-      for (let k = 0; k < 5; k++) { const y = (k / 5) * h + rnd() * 4; g.beginPath(); for (let x = 0; x <= w; x += 4) g.lineTo(x, y + Math.sin(x * 0.25 + k) * c); g.stroke(); }
-    } else if (T.feat === "snow") { // sparkles
-      for (let i = 0; i < 10; i++) { g.fillStyle = "rgba(255,255,255,0.95)"; const x = rnd() * w, y = rnd() * h; g.fillRect(x, y, c, c); }
-    } else if (T.feat === "charcoal") { // ash + glowing embers
-      for (let i = 0; i < 6; i++) { g.fillStyle = rnd() > 0.6 ? "rgba(255,120,40,0.7)" : "#564c44"; const x = rnd() * w, y = rnd() * h; g.fillRect(x, y, c, c); }
-    } else if (T.feat === "planks") { // 3 boards: dark seams, grain lines, a knot
-      const bh = h / 3; g.strokeStyle = "rgba(50,32,16,0.7)"; g.lineWidth = Math.max(1, c * 0.7);
+    const dark = hexScale(T.base, 0.74), light = hexScale(T.base, 1.12);
+    // 2) softened structured features per material
+    if (T.feat === "grass") { // a few clustered blades
+      g.lineWidth = Math.max(1, c * 0.6);
+      for (let i = 0; i < 12; i++) { g.strokeStyle = ramp[(rnd() * RN) | 0]; const x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * c, y - c * (1.2 + rnd())); g.stroke(); }
+    } else if (T.feat === "dirt") { // sparse pebbles
+      for (let i = 0; i < 7; i++) { g.fillStyle = rnd() > 0.85 ? "#a09a8e" : dark; const x = rnd() * w, y = rnd() * h, r = c * (0.5 + rnd() * 0.7); g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0, 0, 7); g.fill(); }
+    } else if (T.feat === "sand") { // faint wind ripples
+      g.strokeStyle = "rgba(176,156,108,0.28)"; g.lineWidth = Math.max(1, c * 0.5);
+      for (let k = 0; k < 4; k++) { const y = (k / 4) * h + rnd() * 4; g.beginPath(); for (let x = 0; x <= w; x += 4) g.lineTo(x, y + Math.sin(x * 0.25 + k) * c * 0.8); g.stroke(); }
+    } else if (T.feat === "snow") { // a couple of sparkles
+      for (let i = 0; i < 5; i++) { g.fillStyle = "rgba(255,255,255,0.85)"; g.fillRect(rnd() * w, rnd() * h, c, c); }
+    } else if (T.feat === "charcoal") { // ash + a few embers
+      for (let i = 0; i < 5; i++) { g.fillStyle = rnd() > 0.65 ? "rgba(255,120,40,0.6)" : "#4a423c"; g.fillRect(rnd() * w, rnd() * h, c, c); }
+    } else if (T.feat === "planks") { // 3 boards: seams, light grain, a knot
+      const bh = h / 3; g.strokeStyle = "rgba(50,32,16,0.55)"; g.lineWidth = Math.max(1, c * 0.6);
       for (let b = 1; b < 3; b++) { g.beginPath(); g.moveTo(0, b * bh); g.lineTo(w, b * bh); g.stroke(); }
-      g.strokeStyle = hexScale(T.base, 0.82); g.lineWidth = 1;
-      for (let i = 0; i < 8; i++) { const y = rnd() * h; g.beginPath(); g.moveTo(rnd() * w * 0.5, y); g.lineTo(rnd() * w * 0.5 + w * 0.5, y); g.stroke(); }
-      g.fillStyle = dark; g.beginPath(); g.ellipse(w * 0.62, bh * 0.5, c * 0.9, c * 0.6, 0, 0, 7); g.fill();
+      g.strokeStyle = hexScale(T.base, 0.86); g.lineWidth = 1;
+      for (let i = 0; i < 6; i++) { const y = rnd() * h; g.beginPath(); g.moveTo(rnd() * w * 0.5, y); g.lineTo(rnd() * w * 0.5 + w * 0.5, y); g.stroke(); }
+      g.fillStyle = dark; g.beginPath(); g.ellipse(w * 0.62, bh * 0.5, c * 0.8, c * 0.55, 0, 0, 7); g.fill();
     } else if (T.feat === "furrows") { // raised ridges: light crest, dark trough
       const rows = 5;
-      for (let r = 0; r < rows; r++) { const y = (r / rows) * h; g.fillStyle = light; g.fillRect(0, y, w, c); g.fillStyle = "rgba(30,20,10,0.5)"; g.fillRect(0, y + h / rows - c, w, c); }
+      for (let r = 0; r < rows; r++) { const y = (r / rows) * h; g.fillStyle = light; g.fillRect(0, y, w, c); g.fillStyle = "rgba(30,20,10,0.4)"; g.fillRect(0, y + h / rows - c, w, c); }
     }
+  }
+  // tidy running-bond brick aligned to the iso ground plane (for paths / plaza)
+  _paintBrick(g, T, w, h, z) {
+    const ramp = T.ramp, RN = ramp.length;
+    let s = 0x9e3779b9 >>> 0; const ox = w / 2, oy = h / 2, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+    g.save();
+    g.translate(ox, oy);
+    g.transform(hw, hh, -hw, hh, 0, 0); // unit tile-space: diamond top face = [-0.5,0.5]^2, bricks lie flat
+    g.fillStyle = T.mortar; g.fillRect(-0.5, -0.5, 1, 1); // mortar bed
+    const NR = 4, NC = 4, bh = 1 / NR, bw = 1 / NC, gap = 0.018;
+    for (let r = 0; r < NR; r++) {
+      const ty = -0.5 + r * bh, off = (r % 2) * bw * 0.5;
+      for (let tx = -0.5 - bw + off; tx < 0.5; tx += bw) {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        g.fillStyle = ramp[(s >>> 11) % RN];
+        g.fillRect(tx + gap, ty + gap, bw - gap * 2, bh - gap * 2);
+      }
+    }
+    g.restore();
   }
 
   // ---------- main frame ----------
