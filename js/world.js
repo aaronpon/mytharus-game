@@ -330,10 +330,8 @@ export class World {
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree")) return true;
     if (this.fountain && Math.abs(x - this.fountain.x) <= 1 && Math.abs(y - this.fountain.y) <= 1) return true; // fountain basin
-    // the shop stall + trader are solid (interact from an adjacent tile)
-    if (this.bin && x === this.bin.x && y === this.bin.y) return true;
-    if (this.trader && x === this.trader.x && y === this.trader.y) return true;
-    if (this.bank && x === this.bank.x && y === this.bank.y) return true;
+    // (bin/trader/bank interaction tiles are walkable now — no floating stalls; you trade
+    //  by standing near each shop's door, proximity-checked client-side)
     // the house body is solid except its doorway
     if (this.house) {
       const ho = this.house;

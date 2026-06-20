@@ -426,9 +426,8 @@ export class Renderer {
       }
     }
     if (world.bed) ents.push({ d: world.bed.x + world.bed.y, gx: world.bed.x, gy: world.bed.y, kind: "bed" });
-    if (world.bin) ents.push({ d: world.bin.x + world.bin.y, gx: world.bin.x, gy: world.bin.y, kind: "bin" });
-    if (world.trader) ents.push({ d: world.trader.x + world.trader.y, gx: world.trader.x, gy: world.trader.y, kind: "trader" });
-    if (world.bank) ents.push({ d: world.bank.x + world.bank.y, gx: world.bank.x, gy: world.bank.y, kind: "bank" });
+    // (bin/trader/bank stalls are no longer drawn — the shop BUILDINGS are the shops now;
+    //  you still trade by standing near each shop's door. Interaction is proximity-based.)
     if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
