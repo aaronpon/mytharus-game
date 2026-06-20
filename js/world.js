@@ -304,14 +304,11 @@ export class World {
     lane(cc.x0 - 2, cc.x0 + 2, my - 3, my + 3); // west opening
     lane(cc.x1 - 3, cc.x1 + 1, my - 3, my + 3); // east opening
 
-    // ---- a stone water fountain in the town square (south of the spawn house) ----
+    // ---- a stone water fountain in the centre of the spawn plaza ----
     const fx = fc.x - 1, fy = fc.y + 6;
     for (let y = fy - 2; y <= fy + 2; y++) for (let x = fx - 2; x <= fx + 2; x++)
-      if (this.inBounds(x, y)) { this.props[this.idx(x, y)] = null; if (this.ground[this.idx(x, y)] === T.WATER) this.ground[this.idx(x, y)] = T.GRASS; }
-    for (let y = fy - 1; y <= fy + 1; y++) for (let x = fx - 1; x <= fx + 1; x++)
-      if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE; // rim
-    this.ground[this.idx(fx, fy)] = T.WATER;       // fountain pool
-    this.fountain = { x: fx, y: fy };
+      if (this.inBounds(x, y)) { const i = this.idx(x, y); this.props[i] = null; this.ground[i] = T.STONE; } // paved plaza
+    this.fountain = { x: fx, y: fy }; // the 3x3 basin is rendered as a voxel structure (see render._fountain)
 
     this.bed = null; // the bed lives inside the house now
   }
@@ -325,6 +322,7 @@ export class World {
     if (this.ground[this.idx(x, y)] === T.LAVA) return true; // can't walk on lava
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree")) return true;
+    if (this.fountain && Math.abs(x - this.fountain.x) <= 1 && Math.abs(y - this.fountain.y) <= 1) return true; // fountain basin
     // the shop stall + trader are solid (interact from an adjacent tile)
     if (this.bin && x === this.bin.x && y === this.bin.y) return true;
     if (this.trader && x === this.trader.x && y === this.trader.y) return true;

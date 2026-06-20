@@ -326,6 +326,7 @@ export class Renderer {
     if (world.bin) ents.push({ d: world.bin.x + world.bin.y, gx: world.bin.x, gy: world.bin.y, kind: "bin" });
     if (world.trader) ents.push({ d: world.trader.x + world.trader.y, gx: world.trader.x, gy: world.trader.y, kind: "trader" });
     if (world.bank) ents.push({ d: world.bank.x + world.bank.y, gx: world.bank.x, gy: world.bank.y, kind: "bank" });
+    if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
       // the porch / front-left (lower x+y than the door) still draws in front of the
@@ -373,6 +374,7 @@ export class Renderer {
       else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
       else if (e.kind === "building") this._building(cx, cy, z, e.data);
+      else if (e.kind === "fountain") this._fountain(cx, cy, z);
     }
 
     // ---- particles (wood chips / stone / harvest) ----
@@ -1184,6 +1186,55 @@ export class Renderer {
   }
 
   // decorative voxel building (cottage/cabin/townhouse). Rendered at face 2 so the
+  // Detailed town fountain: round stepped stone basin + voxel pedestal/bowl + an animated
+  // central jet with droplets arcing OUT into the pool. cx,cy = the basin centre.
+  _fountain(cx, cy, z) {
+    const ctx = this.ctx, t = this._now || 0;
+    const rx = 30 * z, ry = 16 * z;            // outer basin radii (iso ellipse)
+    const el = (ex, ey, erx, ery, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(ex, ey, erx, ery, 0, 0, 7); ctx.fill(); };
+    // contact shadow
+    el(cx, cy + 4 * z, rx + 4 * z, ry + 3 * z, "rgba(0,0,0,0.18)");
+    // stepped stone rim (outer base -> mid -> top lip) with a little height
+    el(cx, cy + 4 * z, rx + 3 * z, ry + 2 * z, "#6f7477");      // base shadow side
+    el(cx, cy + 1.5 * z, rx + 3 * z, ry + 2 * z, "#9aa0a2");    // base top
+    el(cx, cy, rx, ry, "#b2b8ba");                              // rim top (lighter)
+    el(cx, cy - 1.5 * z, rx, ry, "#c2c8ca");                    // rim highlight lip
+    // water pool
+    const wr = rx - 4 * z, wry = ry - 2.5 * z;
+    el(cx, cy - 1 * z, wr, wry, "#2b7fc0");                     // deep water
+    el(cx, cy - 1.5 * z, wr * 0.92, wry * 0.92, "#3a9ad8");     // mid
+    // animated concentric ripples
+    for (let i = 0; i < 3; i++) {
+      const rp = (t * 0.5 + i / 3) % 1;
+      ctx.strokeStyle = `rgba(190,230,250,${(0.45 * (1 - rp)).toFixed(2)})`; ctx.lineWidth = Math.max(1, 1.2 * z);
+      ctx.beginPath(); ctx.ellipse(cx, cy - 1.5 * z, wr * (0.2 + rp * 0.8), wry * (0.2 + rp * 0.8), 0, 0, 7); ctx.stroke();
+    }
+    el(cx, cy - 2.5 * z, wr * 0.42, wry * 0.42, "rgba(150,210,245,0.55)"); // bright centre
+    // central voxel pedestal + tiered bowls
+    this.box(cx, cy - 2 * z, z, 10, "#9aa0a2", 0.3, true);      // column
+    this.box(cx, cy - 12 * z, z, 2, "#b2b8ba", 0.52, true);     // lower bowl rim
+    el(cx, cy - 13.5 * z, 8 * z, 4 * z, "#3a9ad8");             // lower bowl water
+    el(cx, cy - 14 * z, 8 * z, 4 * z, "rgba(160,215,245,0.5)");
+    this.box(cx, cy - 14 * z, z, 6, "#9aa0a2", 0.16, true);     // upper stem
+    this.box(cx, cy - 20 * z, z, 2, "#b2b8ba", 0.3, true);      // top bowl
+    // ---- water spraying OUT of the top (animated) ----
+    const topY = cy - 22 * z;
+    const jetH = (9 + Math.sin(t * 5) * 1.5) * z;
+    const grad = ctx.createLinearGradient(cx, topY - jetH, cx, topY);
+    grad.addColorStop(0, "rgba(225,245,255,0.15)"); grad.addColorStop(1, "rgba(170,222,246,0.85)");
+    ctx.fillStyle = grad; ctx.fillRect(cx - 1.7 * z, topY - jetH, 3.4 * z, jetH);
+    const N = 11;
+    for (let i = 0; i < N; i++) {
+      const ang = (i / N) * Math.PI * 2;
+      const ph = (t * 1.3 + i * 0.37) % 1;                      // droplet lifetime 0..1
+      const out = (3 + ph * 24) * z;
+      const px = cx + Math.cos(ang) * out;
+      const py = topY - Math.sin(ph * Math.PI) * 10 * z + ph * ph * 22 * z + Math.sin(ang) * out * 0.5 * ph; // up then fall, iso-skewed
+      ctx.fillStyle = `rgba(195,232,250,${(0.85 * (1 - ph * 0.6)).toFixed(2)})`;
+      ctx.beginPath(); ctx.arc(px, py, Math.max(0.6, (1.7 - ph) * z), 0, 7); ctx.fill();
+    }
+  }
+
   // authored front (door + windows) faces the camera (down-left).
   _building(cx, cy, z, b) {
     const model = BUILDING_MODELS[b.model] || BUILDING_MODELS.cottage;
