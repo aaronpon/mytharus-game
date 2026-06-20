@@ -97,15 +97,15 @@ test("PvP only lands inside the arena (server-validated)", async () => {
   const b = await join("Def");
   await wait(250);
   const defHp = () => { let h; b.state.players.forEach((p, id) => { if (id === b.sessionId) h = p.health; }); return h; };
-  // both inside the arena (zone x54..66, y30..42), adjacent
-  a.send("move", { x: 58, y: 34 }); b.send("move", { x: 59, y: 34 });
+  // both inside the Wilderness PvP zone (N arm: x22..58, y0..22), adjacent
+  a.send("move", { x: 40, y: 10 }); b.send("move", { x: 41, y: 10 });
   await wait(250);
   assert.equal(defHp(), 100);
   a.send("attackPlayer", { target: b.sessionId });
   await wait(250);
-  assert.ok(defHp() < 100, "PvP hit landed in the arena");
+  assert.ok(defHp() < 100, "PvP hit landed in the wilderness");
 
-  // defender leaves the zone -> further hits do nothing
+  // defender leaves the zone (to the safe centre) -> further hits do nothing
   b.send("move", { x: 40, y: 40 });
   await wait(300);
   const h1 = defHp();

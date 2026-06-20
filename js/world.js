@@ -16,36 +16,41 @@ export const T = {
   CHARCOAL: 11, // scorched rock around the lava pit
 };
 
-// Map sharding: the 80×80 world is cut into 4 pieces, each its own server room and the
-// only piece you see/sync at a time. The split is at 54 (not 40) so the central town
-// (farm/shops/bank/pond/village) sits WHOLE inside the NW piece "0_0"; the other three
-// pieces are the eastern/southern wilderness.
-export const MAP_SPLIT = 54;
-export function mapIdAt(gx, gy) { return `${gx < MAP_SPLIT ? 0 : 1}_${gy < MAP_SPLIT ? 0 : 1}`; }
+// Map sharding — a CROSS: a 3×3 grid of cells where only the centre + 4 arms are real
+// pieces (the corners are open water/void). Each piece is its own server room and the
+// only piece you see/sync at a time; you cross between them at the edges.
+//   [ ][N][ ]   centre 1_1 = peaceful spawn town; N 1_0 = wilderness (lava up top);
+//   [W][C][E]   S 1_2 = desert; W 0_1 = snow; E 2_1 = grass.
+//   [ ][S][ ]
+export const MAP_BANDS = [0, 22, 58, 80]; // 3 bands per axis: arms ~22 wide, centre 36
+const bandOf = (v) => (v < MAP_BANDS[1] ? 0 : v < MAP_BANDS[2] ? 1 : 2);
+export function isCrossCell(c, r) { return c >= 0 && c <= 2 && r >= 0 && r <= 2 && (c === 1 || r === 1); }
+export function mapIdAt(gx, gy) { return `${bandOf(gx)}_${bandOf(gy)}`; }
 export function mapBounds(id) {
-  const [bx, by] = String(id).split("_").map(Number);
-  return { x0: bx ? MAP_SPLIT : 0, x1: bx ? 80 : MAP_SPLIT, y0: by ? MAP_SPLIT : 0, y1: by ? 80 : MAP_SPLIT };
+  const [c, r] = String(id).split("_").map(Number);
+  return { x0: MAP_BANDS[c], x1: MAP_BANDS[c + 1], y0: MAP_BANDS[r], y1: MAP_BANDS[r + 1] };
 }
 
-// Biomes (RuneScape-flavoured): NW town/grass · SW snow · SE desert · NE dark forest,
-// with a lava pit along the NE north edge (demons + giants).
-export const LAVA_DEPTH = 16; // how far south the lava pit reaches into the NE piece
+// Biomes: centre Town · N Wilderness (lava pit up top) · S Desert · W Snow · E Grass.
+export const LAVA_DEPTH = 9; // lava reaches this many tiles down from the top of the N arm
 export function biomeAt(x, y) {
-  const east = x >= MAP_SPLIT, south = y >= MAP_SPLIT;
-  if (!east && !south) return "town";   // NW
-  if (!east && south) return "snow";    // SW
-  if (east && south) return "desert";   // SE
-  return y < LAVA_DEPTH ? "lava" : "forest"; // NE = dark forest + lava pit up north
+  const c = bandOf(x), r = bandOf(y);
+  if (!isCrossCell(c, r)) return "void";        // corner -> open water
+  if (c === 1 && r === 1) return "town";        // centre
+  if (c === 1 && r === 0) return y < LAVA_DEPTH ? "lava" : "wilderness"; // N arm
+  if (c === 1 && r === 2) return "desert";      // S arm
+  if (c === 0 && r === 1) return "snow";        // W arm
+  return "grass";                               // E arm (2,1)
 }
-export function pieceBiome(mapId) {     // a piece's primary biome (for mob spawns)
+export function pieceBiome(mapId) {             // a piece's primary biome (for mob spawns)
   const m = String(mapId);
-  return m === "0_0" ? "town" : m === "0_1" ? "snow" : m === "1_1" ? "desert" : "forest";
+  return m === "1_1" ? "town" : m === "1_0" ? "wilderness" : m === "1_2" ? "desert" : m === "0_1" ? "snow" : "grass";
 }
 
-// PvP zones — players can damage each other only inside these tile rectangles. The whole
-// NE piece (the Dark Forest + Lava Pit) is the PvP wilderness.
+// PvP zones — players can damage each other only inside these rectangles. The whole
+// North arm (the Wilderness + Lava Pit) is PvP.
 export const PVP_ZONES = [
-  { x: MAP_SPLIT, y: 0, w: 80 - MAP_SPLIT, h: MAP_SPLIT, name: "Dark Forest" },
+  { x: MAP_BANDS[1], y: 0, w: MAP_BANDS[2] - MAP_BANDS[1], h: MAP_BANDS[1], name: "Wilderness" },
 ];
 export function inPvpZone(x, y) {
   for (const z of PVP_ZONES) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return true;
@@ -248,17 +253,35 @@ export class World {
       if (this.inBounds(fx, fy)) this.ground[this.idx(fx, fy)] = T.DIRT;
     }
 
-    // ---- paint biomes over the wilderness pieces (NW town keeps its grass) ----
+    // ---- carve the world into a CROSS: corners = open water, arms = biome land ----
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
-      const bio = biomeAt(x, y);
-      if (bio === "town") continue;
-      const i = this.idx(x, y), g = this.ground[i];
-      if (g === T.WATER || g === T.STONE || g === T.WOOD || g === T.DOCK) continue;
+      const i = this.idx(x, y), bio = biomeAt(x, y);
+      if (bio === "void") { this.ground[i] = T.WATER; this.props[i] = null; continue; } // corners
+      if (bio === "town") continue;                       // centre keeps its terrain + structures
+      const g = this.ground[i];
+      if (g === T.STONE || g === T.WOOD || g === T.DOCK) continue;
       if (bio === "snow") this.ground[i] = T.SNOW;
-      else if (bio === "desert") this.ground[i] = T.SAND;
-      else if (bio === "forest") this.ground[i] = T.DGRASS;
-      else if (bio === "lava") { this.ground[i] = hash2(x, y, 7) > 0.6 ? T.LAVA : T.CHARCOAL; this.props[i] = null; } // scorched
+      else if (bio === "desert") { this.ground[i] = T.SAND; this.props[i] = null; } // sparse dunes
+      else if (bio === "grass") this.ground[i] = T.GRASS;
+      else if (bio === "wilderness") this.ground[i] = T.DGRASS;
+      else if (bio === "lava") { this.ground[i] = hash2(x, y, 7) > 0.6 ? T.LAVA : T.CHARCOAL; this.props[i] = null; }
     }
+    // land bridges so you can walk from the centre out into each arm (no water blocking)
+    const cc = mapBounds("1_1"), mx = (cc.x0 + cc.x1) >> 1, my = (cc.y0 + cc.y1) >> 1;
+    const lane = (x0, x1, y0, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS; this.props[i] = null; } };
+    lane(mx - 3, mx + 3, cc.y0 - 2, cc.y0 + 2); // north opening
+    lane(mx - 3, mx + 3, cc.y1 - 3, cc.y1 + 1); // south opening
+    lane(cc.x0 - 2, cc.x0 + 2, my - 3, my + 3); // west opening
+    lane(cc.x1 - 3, cc.x1 + 1, my - 3, my + 3); // east opening
+
+    // ---- a stone water fountain in the town square (south of the spawn house) ----
+    const fx = fc.x - 1, fy = fc.y + 6;
+    for (let y = fy - 2; y <= fy + 2; y++) for (let x = fx - 2; x <= fx + 2; x++)
+      if (this.inBounds(x, y)) { this.props[this.idx(x, y)] = null; if (this.ground[this.idx(x, y)] === T.WATER) this.ground[this.idx(x, y)] = T.GRASS; }
+    for (let y = fy - 1; y <= fy + 1; y++) for (let x = fx - 1; x <= fx + 1; x++)
+      if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE; // rim
+    this.ground[this.idx(fx, fy)] = T.WATER;       // fountain pool
+    this.fountain = { x: fx, y: fy };
 
     this.bed = null; // the bed lives inside the house now
   }

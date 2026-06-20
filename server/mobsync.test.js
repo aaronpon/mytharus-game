@@ -16,14 +16,14 @@ before(async () => { gameServer = createServer(); await gameServer.listen(PORT);
 after(async () => { await gameServer.gracefullyShutdown(false); });
 
 test("mobs are server-spawned and synced to clients", async () => {
-  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Hunter", token: sign("Hunter") });
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Hunter", token: sign("Hunter"), map: "1_0" });
   await wait(500);
   assert.ok(r.state.mobs.size > 0, "client sees the shared server mobs");
   await r.leave();
 });
 
 test("attacking a mob: in-range damages (server-decided), out-of-range is ignored", async () => {
-  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Hunter2", token: sign("Hunter2") });
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Hunter2", token: sign("Hunter2"), map: "1_0" });
   await wait(500);
   // pick a hostile mob (passive ones flee, complicating range)
   let id, mob;
@@ -49,7 +49,7 @@ test("attacking a mob: in-range damages (server-decided), out-of-range is ignore
 });
 
 test("a hostile mob bites a player in range (server applies the damage)", async () => {
-  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Victim", token: sign("Victim") });
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Victim", token: sign("Victim"), map: "1_0" });
   await wait(400);
   let mob;
   r.state.mobs.forEach((m) => { if (!mob && ["wolf", "boar", "bear", "slime", "snake"].includes(m.type)) mob = m; });

@@ -95,7 +95,7 @@ class MytharusRoom extends Room {
     this.setPatchRate(50); // 20 Hz state patches
     this.world = WORLD;    // shared authoritative world (collision)
     // this room owns one 40x40 quadrant of the world (sharding for optimisation)
-    this.mapId = /^[01]_[01]$/.test(options.map || "") ? options.map : "0_0";
+    this.mapId = /^[0-2]_[0-2]$/.test(options.map || "") ? options.map : "1_1"; // cross cells; default centre
     const b = mapBounds(this.mapId);
     this.bx0 = b.x0; this.by0 = b.y0; this.bx1 = b.x1; this.by1 = b.y1;
     ROOMS.add(this);
@@ -337,8 +337,8 @@ class MytharusRoom extends Room {
       const biome = pieceBiome(this.mapId);
       const table = BIOME_SPAWN[biome] || {};
       for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
-      // the dark-forest piece also has a lava pit along its north edge: demons + giants
-      if (biome === "forest") {
+      // the wilderness (N arm) has a lava pit along its top: demons + giants
+      if (biome === "wilderness") {
         const lava = BIOME_SPAWN.lava || {};
         for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type, this.by0, LAVA_DEPTH);
       }

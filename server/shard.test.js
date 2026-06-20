@@ -21,8 +21,8 @@ after(async () => { await gs.gracefullyShutdown(false); });
 const join = (name, map) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), map, x: 5, y: 5 });
 
 test("different maps are isolated rooms; the marketplace is global across them", async () => {
-  const a = await join("Trader", "0_0");
-  const b = await join("Buyer", "1_1");
+  const a = await join("Trader", "1_0");
+  const b = await join("Buyer", "0_1");
   await wait(400);
   assert.equal(a.state.players.size, 1, "Trader's map only contains Trader");
   assert.equal(b.state.players.size, 1, "Buyer's map only contains Buyer (isolated)");

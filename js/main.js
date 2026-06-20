@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, inPvpZone, pvpZoneAt, PVP_ZONES, MAP_SPLIT, mapIdAt, mapBounds } from "./world.js";
+import { World, CROPS, FISH, T, makeInterior, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 import { Net } from "./net.js";
@@ -13,16 +13,9 @@ const world = new World(80, 80, 1337);
 const interior = makeInterior();
 let activeWorld = world;   // swaps to `interior` while indoors
 let inside = false;
-// ---- map sharding: world cut into 4 pieces (split at MAP_SPLIT). You only see/sync the
-// current piece; walking to its edge loads the next. Hysteresis avoids border thrash. ----
-const MAP_EDGE = 3;    // walk this far past the split line before the next piece loads
-function nextMap(gx, gy) {
-  if (clientMap === null) return mapIdAt(gx, gy);
-  let [bx, by] = clientMap.split("_").map(Number);
-  if (bx === 0 && gx >= MAP_SPLIT + MAP_EDGE) bx = 1; else if (bx === 1 && gx < MAP_SPLIT - MAP_EDGE) bx = 0;
-  if (by === 0 && gy >= MAP_SPLIT + MAP_EDGE) by = 1; else if (by === 1 && gy < MAP_SPLIT - MAP_EDGE) by = 0;
-  return `${bx}_${by}`;
-}
+// ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
+// edges (handled in stepTile). The current piece = the cell you're standing in. ----
+const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 const renderer = new Renderer(canvas);
@@ -349,7 +342,9 @@ function loadGame() {
     }
     world.crops.clear();
     for (const [i, c, s, g, w] of d.crops || []) if (CROPS[c]) world.crops.set(i, { crop: c, stage: s, growth: g, watered: !!w });
-    if (typeof d.px === "number") placePlayer(d.px, d.py);
+    // restore saved position, but if the map changed under them (now water/lava/void), respawn home
+    if (typeof d.px === "number" && !world.isSolid(Math.round(d.px), Math.round(d.py))) placePlayer(d.px, d.py);
+    else placePlayer(world.spawn.x, world.spawn.y);
     if (typeof d.health === "number") player.health = d.health;
     if (typeof d.energy === "number") player.energy = d.energy;
     player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
@@ -855,11 +850,12 @@ function teleportTo(tx, ty) {
 // crossing a connecting edge teleports into the next piece; a world edge is a wall.
 // returns "tp" (teleported), "block" (wall), or null (not at an edge).
 function edgeCross(ntx, nty) {
-  const b = mapBounds(clientMap); // land ON the new piece's entry edge (the boundary tile)
-  if (ntx >= b.x1) { if (b.x1 >= 80) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
-  if (ntx < b.x0)  { if (b.x0 <= 0) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
-  if (nty >= b.y1) { if (b.y1 >= 80) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
-  if (nty < b.y0)  { if (b.y0 <= 0) return "block"; teleportTo(Math.round(player.gx), b.y0 - 1); return "tp"; }
+  const [c, r] = clientMap.split("_").map(Number);
+  const b = mapBounds(clientMap); // teleport ONLY if the neighbour cell is part of the cross
+  if (ntx >= b.x1) { if (!isCrossCell(c + 1, r)) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
+  if (ntx < b.x0)  { if (!isCrossCell(c - 1, r)) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
+  if (nty >= b.y1) { if (!isCrossCell(c, r + 1)) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
+  if (nty < b.y0)  { if (!isCrossCell(c, r - 1)) return "block"; teleportTo(Math.round(player.gx), b.y0 - 1); return "tp"; }
   return null;
 }
 
@@ -937,26 +933,26 @@ function update(dt) {
   if (inside) {
     env.clip = null; env.mapExits = null; // interiors fill the screen
   } else {
-    const mid = nextMap(player.gx, player.gy); // hysteresis: only changes when clearly in the next piece
+    const mid = mapIdAt(player.gx, player.gy); // the cell we're standing in (teleport keeps it in sync)
     if (clientMap !== null && mid !== clientMap) {
-      env.secFlash = 0.6;                                   // load transition
+      env.secFlash = 0.6;                                   // load transition (teleport)
       if (net.connected) net.switchMap(mid, player.gx, player.gy);
     }
     clientMap = mid;
-    // bound the view + rendering to this piece (+ a small margin for the load deadzone),
-    // so you only ever see the current piece — not the whole map.
+    // bound the view + rendering to this piece so you only ever see the current piece
     const b = mapBounds(clientMap);
     const gx0 = b.x0 - MAP_EDGE, gx1 = b.x1 + MAP_EDGE, gy0 = b.y0 - MAP_EDGE, gy1 = b.y1 + MAP_EDGE;
     env.clip = { x0: gx0, y0: gy0, x1: gx1 - 1, y1: gy1 - 1 }; // tile range the renderer may draw
-    // floor arrows ALONG each connecting edge (the tiles you walk onto to teleport)
+    // floor arrows ALONG each edge that connects to another cross piece (the teleport tiles)
+    const [cc, cr] = clientMap.split("_").map(Number);
     env.mapExits = [];
     const along = (axis, fixed, dir, lo, hi) => {
-      for (let v = lo + 5; v < hi - 4; v += 9) env.mapExits.push(axis === "x" ? { gx: fixed, gy: v, dir } : { gx: v, gy: fixed, dir });
+      for (let v = lo + 4; v < hi - 3; v += 8) env.mapExits.push(axis === "x" ? { gx: fixed, gy: v, dir } : { gx: v, gy: fixed, dir });
     };
-    if (b.x1 < 80) along("x", b.x1 - 1, "e", b.y0, b.y1); // east edge connects
-    if (b.x0 > 0) along("x", b.x0, "w", b.y0, b.y1);      // west edge connects
-    if (b.y1 < 80) along("y", b.y1 - 1, "s", b.x0, b.x1); // south edge connects
-    if (b.y0 > 0) along("y", b.y0, "n", b.x0, b.x1);      // north edge connects
+    if (isCrossCell(cc + 1, cr)) along("x", b.x1 - 1, "e", b.y0, b.y1);
+    if (isCrossCell(cc - 1, cr)) along("x", b.x0, "w", b.y0, b.y1);
+    if (isCrossCell(cc, cr + 1)) along("y", b.y1 - 1, "s", b.x0, b.x1);
+    if (isCrossCell(cc, cr - 1)) along("y", b.y0, "n", b.x0, b.x1);
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
