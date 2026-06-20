@@ -275,3 +275,10 @@ export const MOB_MODELS = {
     ],
   },
 };
+
+// Leg height per model: voxels with z < legH are treated as LEGS and animated into a
+// walk cycle (lift + fore/aft swing) by voxel.js. 0 = legless (slime/snake — body only).
+export const LEG_H = {
+  wolf: 4, boar: 2, bear: 3, chicken: 2, cow: 3, sheep: 2, rabbit: 1, slime: 0, snake: 0,
+  skeleton: 3, zombie: 3, golem: 4, giant: 6, dragon: 2,
+};

@@ -105,13 +105,22 @@ export function voxelSprite(name, model, face, E) {
   return sprite;
 }
 
+// number of walk-cycle frames generated per (model, facing, size)
+export const WALK_FRAMES = 8;
+const WALK_TAU = Math.PI * 2;
+
 // 8-direction sprite: rotates the voxels about the vertical axis in 45° steps so mobs
 // can face the 4 screen-diagonals AND the 4 screen-cardinals. d = 0..7 (× 45°). Cubes
 // keep the iso look; after a non-90° turn they don't share grid neighbours so all faces
-// are drawn (no culling) — fine for small mob models, and cached per (model,d,E).
-export function voxelSprite8(name, model, d, E) {
+// are drawn (no culling) — fine for small mob models, and cached per (model,d,E,frame).
+//
+// frame 0 = idle (legs planted). frame 1..WALK_FRAMES = a walk cycle: voxels below legH
+// are the legs and get lifted + swung fore/aft in a gait (diagonal pairs for quadrupeds,
+// which falls out as alternating left/right for bipeds). Done in MODEL space before the
+// yaw rotation, so legs always swing along the walking direction.
+export function voxelSprite8(name, model, d, E, frame = 0, legH = 0) {
   d = ((d % 8) + 8) % 8;
-  const key = `${name}|8_${d}|${E}`;
+  const key = `${name}|8_${d}|${E}|f${frame}_${legH}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
 
@@ -121,10 +130,18 @@ export function voxelSprite8(name, model, d, E) {
   const ca = Math.cos(ang), sa = Math.sin(ang);
   const E2 = E / 2;
   const P = (X, Y, Z) => ({ x: (X - Y) * E, y: (X + Y) * E2 - Z * E });
+  const phase = (frame > 0 && legH > 0) ? (frame - 1) / WALK_FRAMES : -1;
+  const SWING = 1, LIFT = 2; // voxels: fore/aft step and how high a foot lifts
 
   const list = [];
   for (const [k, hex] of built.vox) {
-    const [x, y, z] = k.split(",").map(Number);
+    let [x, y, z] = k.split(",").map(Number);
+    if (phase >= 0 && z < legH) { // animate this leg voxel
+      const flip = (((x < cx ? 1 : 0) ^ (y < cy ? 1 : 0)) ? 0.5 : 0); // diagonal-pair offset
+      const s = Math.sin((phase + flip) * WALK_TAU);
+      y += Math.round(s * SWING);                 // fore/aft swing
+      z += Math.max(0, Math.round(s * LIFT));     // lift while swinging forward
+    }
     list.push({ rx: cx + (x - cx) * ca - (y - cy) * sa, ry: cy + (x - cx) * sa + (y - cy) * ca, z, hex });
   }
   let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;

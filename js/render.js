@@ -1,7 +1,7 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
 import { T, CROPS, inPvpZone } from "./world.js";
-import { voxelSprite, voxelSprite8 } from "./voxel.js";
-import { MOB_MODELS } from "./voxelmodels.js";
+import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js";
+import { MOB_MODELS, LEG_H } from "./voxelmodels.js";
 import { BUILDING_MODELS } from "./buildingmodels.js";
 import { hash2 } from "./noise.js";
 import { DEFAULT_LOOK } from "./looks.js";
@@ -1014,7 +1014,9 @@ export class Renderer {
     const t = m.type || "wolf";
     const model = MOB_MODELS[t] || MOB_MODELS.wolf;
     const E = Math.max(2, Math.round(z * 1.6 * (model.scale || 1)));
-    const spr = voxelSprite8(t, model, m.facing | 0, E); // 8-direction facing
+    // walk cycle: cycle leg frames while moving, idle (planted) when still
+    const frame = m.moving ? 1 + (Math.floor((m.animT || 0) * 9) % WALK_FRAMES) : 0;
+    const spr = voxelSprite8(t, model, m.facing | 0, E, frame, LEG_H[t] || 0); // 8-dir + walk anim
     this._shadow(cx, cy, z, t === "bear" ? 15 : t === "chicken" ? 8 : 11);
     // attack lunge: body jabs toward the target (shadow stays put)
     let lx = 0, ly = 0;
