@@ -13,7 +13,7 @@ export const BUILDING_MODELS = {
     palette: {
       w: "#f1e7d0", b: "#a07c52", r: "#c8603f", p: "#a84830", d: "#7a4a28", dd: "#542f16",
       g: "#bfe2f0", tr: "#f7f2e6", sh: "#6f9a6a", fb: "#6a4528", f1: "#e0584f", f2: "#f3c63a",
-      f3: "#e58ab0", lt: "#ffd24a", c: "#a06a50", k: "#4a3420", v: "#5a9a45", vd: "#140f0a",
+      f3: "#e58ab0", lt: "#ffd24a", c: "#a06a50", k: "#4a3420", v: "#5a9a45", vd: "#140f0a", hd: "#d8b24a",
     },
     boxes: [
       [1, 9, 0, 9, 9, 8, "w"], [1, 1, 0, 1, 9, 8, "w"], [9, 1, 0, 9, 9, 8, "w"], // cream plaster walls
@@ -21,8 +21,10 @@ export const BUILDING_MODELS = {
       // delicate half-timber framing
       [1, 0, 0, 1, 0, 8, "b"], [9, 0, 0, 9, 0, 8, "b"], [1, 0, 4, 9, 0, 4, "b"], [1, 0, 8, 9, 0, 8, "b"], [1, 0, 0, 9, 0, 0, "b"],
       [1, 1, 0, 1, 1, 8, "b"], [9, 1, 0, 9, 1, 8, "b"], [1, 9, 0, 1, 9, 8, "b"], [9, 9, 0, 9, 9, 8, "b"], // corner posts
-      // tall hollow doorway — floor to z6, dark recess (walk-through) + frame + lintel
-      [4, 2, 0, 6, 2, 6, "vd"],                                 // dark recess from the floor up
+      // doorway: dark transom recess + a paneled wooden door (handle + fanlight) + frame
+      [4, 2, 0, 6, 2, 6, "vd"],                                 // dark recess (shows above the door as a transom)
+      [4, 1, 0, 6, 1, 5, "d"], [4, 1, 0, 4, 1, 5, "dd"], [6, 1, 0, 6, 1, 5, "dd"], [4, 1, 3, 6, 1, 3, "dd"], // door leaf + stiles + rail
+      [5, 1, 4, 5, 1, 4, "g"], [6, 1, 2, 6, 1, 2, "hd"],       // fanlight pane + brass handle
       [3, 1, 0, 3, 1, 7, "k"], [7, 1, 0, 7, 1, 7, "k"], [3, 1, 7, 7, 1, 7, "k"], // door frame + lintel
       [3, 0, 6, 7, 0, 6, "r"], [3, 0, 7, 7, 0, 7, "p"],          // porch hood
       [7, 0, 0, 7, 0, 2, "k"], [7, 0, 3, 7, 0, 3, "lt"],         // lantern post + lit top
@@ -46,14 +48,15 @@ export const BUILDING_MODELS = {
     palette: {
       w: "#9a6e44", b: "#5a3a1c", r: "#6e4a30", p: "#553822", d: "#6a4523", dd: "#43290f",
       g: "#bfe2f0", tr: "#e8dcc4", fb: "#54361e", f1: "#e0584f", f2: "#f3c63a", f3: "#e58ab0",
-      lt: "#ffd24a", s: "#8a8276", k: "#3a2614", v: "#5a9a45", vd: "#130e09",
+      lt: "#ffd24a", s: "#8a8276", k: "#3a2614", v: "#5a9a45", vd: "#130e09", hd: "#d8b24a",
     },
     boxes: [
       [1, 9, 0, 9, 9, 8, "w"], [1, 1, 0, 1, 9, 8, "w"], [9, 1, 0, 9, 9, 8, "w"], // log walls
       [1, 1, 0, 3, 1, 8, "w"], [7, 1, 0, 9, 1, 8, "w"], [4, 1, 7, 6, 1, 8, "w"], // front split (door gap z0-6)
       [1, 0, 2, 9, 0, 2, "b"], [1, 0, 6, 9, 0, 6, "b"],          // log courses (sticks)
       [1, 1, 0, 1, 1, 8, "b"], [9, 1, 0, 9, 1, 8, "b"], [1, 9, 0, 1, 9, 8, "b"], [9, 9, 0, 9, 9, 8, "b"], // corner logs
-      [4, 2, 0, 6, 2, 6, "vd"],                                  // tall hollow doorway (floor to z6)
+      [4, 2, 0, 6, 2, 6, "vd"],                                  // transom recess
+      [4, 1, 0, 6, 1, 5, "d"], [4, 1, 0, 4, 1, 5, "dd"], [6, 1, 0, 6, 1, 5, "dd"], [4, 1, 3, 6, 1, 3, "dd"], [5, 1, 4, 5, 1, 4, "g"], [6, 1, 2, 6, 1, 2, "hd"], // paneled door
       [3, 1, 0, 3, 1, 7, "k"], [7, 1, 0, 7, 1, 7, "k"], [3, 1, 7, 7, 1, 7, "k"],
       [3, 0, 6, 7, 0, 6, "r"], [3, 0, 7, 7, 0, 7, "p"],          // porch hood
       [7, 0, 0, 7, 0, 2, "k"], [7, 0, 3, 7, 0, 3, "lt"],         // lantern
@@ -71,11 +74,12 @@ export const BUILDING_MODELS = {
   bank: {
     scale: 0.9, foot: 4,
     glass: ["g"],
-    palette: { w: "#e4ded0", b: "#cfc8b6", r: "#59636f", p: "#474f5a", d: "#4a3522", g: "#8fc6df", s: "#9a948a", t: "#e8c33a", f: "#3a2a18", vd: "#100c08" },
+    palette: { w: "#e4ded0", b: "#cfc8b6", r: "#59636f", p: "#474f5a", d: "#4a3522", g: "#8fc6df", s: "#9a948a", t: "#e8c33a", f: "#3a2a18", vd: "#100c08", dd: "#2e2014", hd: "#e8c33a" },
     boxes: [
       [1, 11, 0, 11, 11, 9, "w"], [1, 1, 0, 1, 11, 9, "w"], [11, 1, 0, 11, 11, 9, "w"], // back + sides (no base slab)
       [1, 1, 0, 4, 1, 9, "w"], [8, 1, 0, 11, 1, 9, "w"], [5, 1, 7, 7, 1, 9, "w"], // front split (door gap z0-6)
-      [5, 2, 0, 7, 2, 6, "vd"], [4, 1, 6, 8, 1, 6, "f"],        // tall hollow doorway (floor to z6) + lintel
+      [5, 2, 0, 7, 2, 6, "vd"], [4, 1, 6, 8, 1, 6, "f"],        // transom recess + lintel
+      [5, 1, 0, 7, 1, 5, "d"], [5, 1, 0, 5, 1, 5, "dd"], [7, 1, 0, 7, 1, 5, "dd"], [5, 1, 3, 7, 1, 3, "dd"], [6, 1, 4, 6, 1, 4, "g"], [7, 1, 2, 7, 1, 2, "hd"], // grand panelled door
       [2, 1, 4, 3, 1, 7, "g"], [9, 1, 4, 10, 1, 7, "g"],                        // tall windows
       [1, 1, 4, 1, 1, 7, "f"], [11, 1, 4, 11, 1, 7, "f"],                       // pilaster trim
       [1, 0, 0, 1, 0, 8, "b"], [4, 0, 0, 4, 0, 8, "b"], [8, 0, 0, 8, 0, 8, "b"], [11, 0, 0, 11, 0, 8, "b"], // free-standing columns (sticks)
@@ -91,11 +95,12 @@ export const BUILDING_MODELS = {
   store: {
     scale: 0.85, foot: 3,
     glass: ["g"],
-    palette: { w: "#caa46a", b: "#7a5230", r: "#8a3b32", p: "#6e2e28", d: "#46301a", g: "#bfe2f0", s: "#8a8276", a: "#d23b32", a2: "#f0ece0", k: "#5a3a1c", tr: "#f4eedd", fb: "#5a3a1c", f1: "#e0584f", f2: "#f3c63a", f3: "#e58ab0", vd: "#150f0a" },
+    palette: { w: "#caa46a", b: "#7a5230", r: "#8a3b32", p: "#6e2e28", d: "#46301a", g: "#bfe2f0", s: "#8a8276", a: "#d23b32", a2: "#f0ece0", k: "#5a3a1c", tr: "#f4eedd", fb: "#5a3a1c", f1: "#e0584f", f2: "#f3c63a", f3: "#e58ab0", vd: "#150f0a", dd: "#2e1f10", hd: "#d8b24a" },
     boxes: [
       [1, 9, 0, 9, 9, 9, "w"], [1, 1, 0, 1, 9, 9, "w"], [9, 1, 0, 9, 9, 9, "w"], // walls (no base slab)
       [1, 1, 0, 3, 1, 9, "w"], [7, 1, 0, 9, 1, 9, "w"], [4, 1, 7, 6, 1, 9, "w"], // front split (door gap z0-6)
-      [4, 2, 0, 6, 2, 6, "vd"],                                  // tall hollow doorway (floor to z6)
+      [4, 2, 0, 6, 2, 6, "vd"],                                  // transom recess
+      [4, 1, 0, 6, 1, 5, "d"], [4, 1, 0, 4, 1, 5, "dd"], [6, 1, 0, 6, 1, 5, "dd"], [4, 1, 3, 6, 1, 3, "dd"], [5, 1, 4, 5, 1, 4, "g"], [6, 1, 2, 6, 1, 2, "hd"], // paneled door
       [2, 1, 4, 3, 1, 6, "g"], [7, 1, 4, 8, 1, 6, "g"],          // shop windows
       [1, 0, 0, 1, 0, 9, "b"], [9, 0, 0, 9, 0, 9, "b"], [3, 0, 0, 3, 0, 9, "b"], [7, 0, 0, 7, 0, 9, "b"], // timber studs
       [1, 0, 3, 9, 0, 3, "b"], [1, 0, 8, 9, 0, 8, "b"], [1, 0, 0, 9, 0, 0, "b"], // mid-rail, plate, sill
@@ -113,11 +118,12 @@ export const BUILDING_MODELS = {
   armory: {
     scale: 0.85, foot: 3,
     glass: ["g"],
-    palette: { w: "#6e6a64", b: "#44423e", r: "#3a3836", p: "#2c2a28", d: "#22201d", g: "#8f99a0", s: "#777067", m: "#c8ccd0", t: "#9aa0a6", e: "#ff7a2a", k: "#1f1c1a", vd: "#0c0b0a" },
+    palette: { w: "#6e6a64", b: "#44423e", r: "#3a3836", p: "#2c2a28", d: "#22201d", g: "#8f99a0", s: "#777067", m: "#c8ccd0", t: "#9aa0a6", e: "#ff7a2a", k: "#1f1c1a", vd: "#0c0b0a", dd: "#15140f", hd: "#b9803a" },
     boxes: [
       [1, 9, 0, 9, 9, 9, "w"], [1, 1, 0, 1, 9, 9, "w"], [9, 1, 0, 9, 9, 9, "w"], // walls (no base slab)
       [1, 1, 0, 3, 1, 9, "w"], [7, 1, 0, 9, 1, 9, "w"], [4, 1, 7, 6, 1, 9, "w"], // front split (door gap z0-6)
-      [4, 2, 0, 6, 2, 6, "vd"],                                  // tall hollow doorway (floor to z6)
+      [4, 2, 0, 6, 2, 6, "vd"],                                  // transom recess
+      [4, 1, 0, 6, 1, 5, "d"], [4, 1, 0, 4, 1, 5, "dd"], [6, 1, 0, 6, 1, 5, "dd"], [4, 1, 3, 6, 1, 3, "dd"], [5, 1, 4, 5, 1, 4, "g"], [6, 1, 2, 6, 1, 2, "hd"], // iron-bound door
       [2, 1, 4, 3, 1, 6, "g"], [7, 1, 4, 8, 1, 6, "g"],          // barred windows
       [1, 0, 0, 1, 0, 9, "b"], [9, 0, 0, 9, 0, 9, "b"], [3, 0, 0, 3, 0, 9, "b"], [7, 0, 0, 7, 0, 9, "b"], // iron straps (sticks)
       [1, 0, 3, 9, 0, 3, "b"], [1, 0, 8, 9, 0, 8, "b"],          // mid + top straps
@@ -138,7 +144,7 @@ export const BUILDING_MODELS = {
     palette: {
       w: "#d2dae3", b: "#5a6470", r: "#4a5663", p: "#39434f", d: "#6a4a2c", dd: "#46301a",
       g: "#bfe2f0", tr: "#f4f2ea", fb: "#54422f", f1: "#e0584f", f2: "#f3c63a", f3: "#e58ab0",
-      lt: "#ffd24a", s: "#7a7268", t: "#d4ac0d", k: "#333a42", vd: "#0f0c0a",
+      lt: "#ffd24a", s: "#7a7268", t: "#d4ac0d", k: "#333a42", vd: "#0f0c0a", hd: "#d8b24a",
     },
     boxes: [
       [1, 9, 0, 9, 9, 13, "w"], [1, 1, 0, 1, 9, 13, "w"], [9, 1, 0, 9, 9, 13, "w"], // walls
@@ -146,7 +152,8 @@ export const BUILDING_MODELS = {
       [1, 0, 0, 1, 0, 13, "b"], [9, 0, 0, 9, 0, 13, "b"], [3, 0, 0, 3, 0, 13, "b"], [7, 0, 0, 7, 0, 13, "b"], // studs
       [1, 0, 7, 9, 0, 7, "t"], [1, 0, 12, 9, 0, 12, "b"], [1, 0, 0, 9, 0, 0, "b"], // gold storey band, plate, sill
       [1, 1, 0, 1, 1, 13, "b"], [9, 1, 0, 9, 1, 13, "b"], [1, 9, 0, 1, 9, 13, "b"], [9, 9, 0, 9, 9, 13, "b"], // corners
-      [4, 2, 0, 6, 2, 6, "vd"],                                  // tall hollow doorway (floor to z6)
+      [4, 2, 0, 6, 2, 6, "vd"],                                  // transom recess
+      [4, 1, 0, 6, 1, 5, "d"], [4, 1, 0, 4, 1, 5, "dd"], [6, 1, 0, 6, 1, 5, "dd"], [4, 1, 3, 6, 1, 3, "dd"], [5, 1, 4, 5, 1, 4, "g"], [6, 1, 2, 6, 1, 2, "hd"], // paneled door
       [3, 1, 0, 3, 1, 7, "k"], [7, 1, 0, 7, 1, 7, "k"], [3, 1, 7, 7, 1, 7, "k"],
       [3, 0, 6, 7, 0, 6, "r"],                                    // door hood
       [7, 0, 0, 7, 0, 2, "k"], [7, 0, 3, 7, 0, 3, "lt"],         // lantern
