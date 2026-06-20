@@ -296,7 +296,8 @@ export class Renderer {
       }
     }
 
-    // (floor tile highlight removed — actions read clearly from the swing + FX)
+    // floor arrows at edges that connect to another map piece
+    if (env.mapExits) this._mapArrows(env, cam);
 
     // ---- entity pass (depth-sorted) ----
     const ents = [];
@@ -335,8 +336,12 @@ export class Renderer {
       for (const m of env.mobs) ents.push({ d: m.x + m.y + 0.03, gx: m.x, gy: m.y, kind: "mob", data: m });
     }
 
-    ents.sort((a, b) => a.d - b.d);
-    for (const e of ents) {
+    // map sharding: don't draw entities outside the current piece (no floating
+    // houses/mobs/players over the void beyond the edge)
+    const cl = env.clip;
+    const vis = cl ? ents.filter((e) => e.gx >= cl.x0 - 1 && e.gx <= cl.x1 + 1 && e.gy >= cl.y0 - 1 && e.gy <= cl.y1 + 1) : ents;
+    vis.sort((a, b) => a.d - b.d);
+    for (const e of vis) {
       if (e.kind === "house") { this._house(cam, z, world); continue; }
       const wpt = gridToWorld(e.gx, e.gy);
       const s = cam.worldToScreen(wpt.x, wpt.y);
@@ -431,6 +436,36 @@ export class Renderer {
       ctx.fillStyle = `rgba(6,8,6,${Math.min(0.82, env.secFlash * 1.7)})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
+  }
+
+  // floor decals (pulsing chevrons painted on the ground) at the piece edges that lead
+  // to a connecting map piece, pointing the way out.
+  _mapArrows(env, cam) {
+    const ctx = this.ctx, z = cam.zoom;
+    const pulse = 0.55 + 0.35 * Math.sin((env.now || 0) * 4);
+    const DIR = { e: [1, 0.5], w: [-1, -0.5], s: [-1, 0.5], n: [1, -0.5] }; // grid dir -> iso ground vector
+    for (const ex of env.mapExits) {
+      const wpt = gridToWorld(ex.gx, ex.gy);
+      const s = cam.worldToScreen(wpt.x, wpt.y);
+      let [vx, vy] = DIR[ex.dir]; const L = Math.hypot(vx, vy); vx /= L; vy /= L;
+      const px = -vy, py = vx;          // perpendicular in the ground plane
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      const U = 15 * z, depth = 16 * z;
+      for (let i = 0; i < 3; i++) {     // 3 bold filled arrowheads pointing out toward the edge
+        const o = i * 17 * z;
+        const tx = s.x + vx * (o + depth), ty = s.y + vy * (o + depth);
+        ctx.beginPath();
+        ctx.moveTo(s.x + vx * o + px * U, s.y + vy * o + py * U);
+        ctx.lineTo(tx, ty);
+        ctx.lineTo(s.x + vx * o - px * U, s.y + vy * o - py * U);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(255,221,64,0.9)"; ctx.fill();
+        ctx.strokeStyle = "rgba(40,30,8,0.85)"; ctx.lineWidth = Math.max(1, 1.5 * z); ctx.lineJoin = "round"; ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // pulsing chevrons at the screen corners pointing toward each available neighbour

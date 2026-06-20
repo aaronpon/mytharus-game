@@ -901,7 +901,7 @@ function update(dt) {
   cam.follow(player.gx, player.gy);
   env.exits = null;
   if (inside) {
-    env.clip = null; // interiors fill the screen
+    env.clip = null; env.mapExits = null; // interiors fill the screen
   } else {
     const mid = nextMap(player.gx, player.gy); // hysteresis: only changes when clearly in the next piece
     if (clientMap !== null && mid !== clientMap) {
@@ -914,6 +914,13 @@ function update(dt) {
     const b = mapBounds(clientMap);
     const gx0 = b.x0 - MAP_EDGE, gx1 = b.x1 + MAP_EDGE, gy0 = b.y0 - MAP_EDGE, gy1 = b.y1 + MAP_EDGE;
     env.clip = { x0: gx0, y0: gy0, x1: gx1 - 1, y1: gy1 - 1 }; // tile range the renderer may draw
+    // floor arrows at the edges that connect to a neighbouring piece (2x2 -> 2 per piece)
+    const [bx, by] = clientMap.split("_").map(Number);
+    const midX = Math.round((b.x0 + b.x1) / 2), midY = Math.round((b.y0 + b.y1) / 2);
+    env.mapExits = [
+      bx === 0 ? { gx: b.x1 - 2, gy: midY, dir: "e" } : { gx: b.x0 + 1, gy: midY, dir: "w" },
+      by === 0 ? { gx: midX, gy: b.y1 - 2, dir: "s" } : { gx: midX, gy: b.y0 + 1, dir: "n" },
+    ];
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
