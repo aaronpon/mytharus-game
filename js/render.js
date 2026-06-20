@@ -418,6 +418,44 @@ export class Renderer {
       ctx.fillStyle = `rgba(170,30,20,${Math.min(0.4, env.hurt * 0.9)})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
+
+    // ---- section edge arrows (you can walk to the next screen this way) ----
+    if (env.exits) this._sectionArrows(env, cam);
+    // brief darken when sliding to a new section
+    if (env.secFlash > 0) {
+      ctx.fillStyle = `rgba(8,10,8,${Math.min(0.5, env.secFlash * 1.4)})`;
+      ctx.fillRect(0, 0, cam.vw, cam.vh);
+    }
+  }
+
+  // pulsing chevrons at the screen corners pointing toward each available neighbour
+  // section (grid neighbours map to the diagonal screen directions in iso).
+  _sectionArrows(env, cam) {
+    const ctx = this.ctx, w = cam.vw, h = cam.vh, m = 34;
+    const pulse = 0.55 + 0.45 * Math.sin((env.now || 0) * 4);
+    // dir: [x, y, angle] — angle points the chevron outward toward that screen corner
+    const arrows = [
+      ["px", w - m, h - m, Math.PI * 0.25],   // +x  -> SE (down-right)
+      ["py", m, h - m, Math.PI * 0.75],        // +y  -> SW (down-left)
+      ["nx", m, m, Math.PI * 1.25],            // -x  -> NW (up-left)
+      ["ny", w - m, m, Math.PI * 1.75],        // -y  -> NE (up-right)
+    ];
+    for (const [key, x, y, ang] of arrows) {
+      if (!env.exits[key]) continue;
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(ang);
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = "#ffe14a";
+      ctx.strokeStyle = "rgba(20,16,8,0.7)"; ctx.lineWidth = 3;
+      for (let i = 0; i < 2; i++) { // double chevron ">>"
+        const o = i * 11;
+        ctx.beginPath();
+        ctx.moveTo(o - 6, -10); ctx.lineTo(o + 6, 0); ctx.lineTo(o - 6, 10);
+        ctx.stroke(); ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
   }
 
   _detail(cx, cy, z, gx, gy) {
