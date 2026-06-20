@@ -4,6 +4,8 @@ import { Renderer } from "./render.js";
 import { Net } from "./net.js";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js";
+import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js";
+initAudio();
 
 // ---------------- setup ----------------
 const canvas = document.getElementById("game");
@@ -84,6 +86,7 @@ function gainXp(id, amount) {
   const after = skillLevel(sk.xp);
   if (after > before) {
     const meta = SKILLS.find((s) => s.id === id);
+    playSfx("levelup");
     toast(`⭐ ${meta.name} reached level ${after}!`);
     floatText(player.gx, player.gy, `${meta.name} Lv ${after}`, "#ffe14a");
     if (questHook) questHook("level", { skill: id, level: after });
@@ -120,7 +123,11 @@ function spawnPour(tx, ty) {
   }
 }
 
-function swing(tool) { player.swingT = player.swingMax; player.swingTool = tool; }
+function swing(tool) {
+  player.swingT = player.swingMax; player.swingTool = tool;
+  const s = { axe: "chop", pick: "mine", sword: "swing", hand: "swing" }[tool];
+  if (s) playSfx(s);
+}
 
 function spawnParticles(tx, ty, color, n, spread = 26) {
   const w = gridToWorld(tx, ty);
@@ -224,12 +231,14 @@ function attackMobs(t) {
     net.sendAttackMob(best.id);
     const s = mobSmooth.get(best.id); if (s) s.hurtT = 0.25;
     spawnParticles(best.x, best.y, def.blood, 6, 22);
+    playSfx("hit");
     gainXp("combat", 3);
     flash(`Hit the ${def.label.toLowerCase()}`);
     return true;
   }
   const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // +1 dmg/combat level
   best.hp -= dmg; best.hurtT = 0.25;
+  playSfx("hit");
   gainXp("combat", 3);
   const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
   if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
@@ -239,6 +248,7 @@ function attackMobs(t) {
   if (best.hp <= 0) {
     mobs.splice(mobs.indexOf(best), 1);
     inv.meat = (inv.meat || 0) + def.meat;
+    playMobSfx(best.type); playSfx("coin");
     flash(`${def.label} defeated!`); floatText(best.x, best.y, `+${def.meat} meat`, "#e09078");
     spawnParticles(best.x, best.y, def.blood, 12, 30);
     gainXp("combat", 12 + (best.maxHp || 30) * 0.3);
@@ -294,6 +304,7 @@ function catchFish() {
   econAct("econ_fish", { fish: f }, () => { inv.fish[f] = (inv.fish[f] || 0) + 1; });
   const tile = fishing.tile;
   spawnParticles(tile.x, tile.y, FISH[f].color, 10, 24);
+  playSfx("catch");
   flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`); floatText(tile.x, tile.y, `+1 ${FISH[f].name}`, FISH[f].color);
   gainXp("fishing", 14 + (FISH[f].value || 0) * 0.2); if (questHook) questHook("fish", { fish: f });
   fishing = null;
@@ -506,6 +517,7 @@ addEventListener("keydown", (e) => {
   if (k === "k") { if (skillsEl.classList.contains("hidden")) openSkills(); else closeSkills(); }
   if (k === "j") { if (questsEl.classList.contains("hidden")) openQuests(); else closeQuests(); }
   if (k === "m") { if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); }
+  if (k === "n") { toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on"); }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
@@ -639,7 +651,7 @@ function useToolAt(t) {
   // a ripe crop harvests with ANY tool (just tap it)
   if (ripeCropAt(t)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
+    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
     return;
   }
 
@@ -649,14 +661,14 @@ function useToolAt(t) {
 
   if (tool === "hoe") {
     swing("hoe");
-    if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
+    if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); playSfx("plant"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
   } else if (tool === "can") {
     swing("hoe");
-    if (activeWorld.water(t.x, t.y)) { flash("Watered"); spawnPour(t.x, t.y); acted = true; if (questHook) questHook("water"); }
+    if (activeWorld.water(t.x, t.y)) { flash("Watered"); playSfx("water"); spawnPour(t.x, t.y); acted = true; if (questHook) questHook("water"); }
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
+    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
       swing("axe"); shakeProp(t.x, t.y); acted = true;
@@ -690,7 +702,7 @@ function useToolAt(t) {
     }
   } else if (tool === "hand") {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
+    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand");
       if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry" }, () => { inv.berry++; }); floatText(t.x, t.y, "+1 berry", "#e0584f"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
@@ -718,14 +730,23 @@ function nearBank() {
 const FIRE_COST = { flint: 1, wood: 3 };
 function makeFire() {
   if (inside) { flash("Can't light a fire indoors"); return; }
-  if (inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood) { flash(`Need ${FIRE_COST.flint} flint + ${FIRE_COST.wood} wood (mine rocks for flint)`); return; }
   const f = frontTile();
   if (!world.inBounds(f.x, f.y)) return;
   const i = world.idx(f.x, f.y);
+  // toggle: if your campfire is in front, PICK IT UP (refund half the wood)
+  if (world.props[i] && world.props[i].type === "campfire") {
+    world.props[i] = null;
+    const back = Math.floor(FIRE_COST.wood / 2);
+    inv.wood += back;
+    playSfx("plant"); flash(`Picked up the campfire (+${back} wood)`); updateHud();
+    saveGame(); return;
+  }
+  // otherwise place a new one
+  if (inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood) { flash(`Need ${FIRE_COST.flint} flint + ${FIRE_COST.wood} wood (mine rocks for flint)`); return; }
   if (world.props[i] || world.isSolid(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("No room for a fire there"); return; }
-  world.props[i] = { type: "campfire" };
+  world.props[i] = { type: "campfire", placed: true };
   econAct("econ_fire", null, () => { inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood; });
-  flash("Made a campfire — cook raw food here"); spawnParticles(f.x, f.y, "#e8902a", 12, 22);
+  playSfx("fire"); flash("Made a campfire — cook here, or face it + press again to pick it up"); spawnParticles(f.x, f.y, "#e8902a", 12, 22);
   saveGame();
 }
 function nearFire() {
@@ -750,12 +771,12 @@ function enterHouse(kind, label) {
   activeInterior = getInterior(kind);
   inside = true; activeWorld = activeInterior;
   const s = activeInterior.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
-  flash(label || "Entered");
+  playSfx("door"); flash(label || "Entered");
 }
 function exitHouse() {
   inside = false; activeWorld = world;
   const r = returnPos || world.spawn; placePlayer(r.x, r.y); player.facing = 0;
-  flash("Left the building");
+  playSfx("door"); flash("Left the building");
 }
 function checkDoor() {
   const px = Math.round(player.gx), py = Math.round(player.gy);
@@ -794,6 +815,7 @@ function interact() {
 }
 
 function sellAll() {
+  playSfx("coin");
   if (net.connected) { net.sendEcon("econ_sellall"); flash("Sold produce"); return; } // server tallies + pays
   let total = 0;
   for (const c of SEED_ORDER) {
@@ -815,6 +837,7 @@ function buySeed() {
   const cost = CROPS[s].seed;
   if (inv.money < cost) { flash("Not enough cash"); return; } // precheck vs mirrored balance
   econAct("econ_buyseed", { crop: s }, () => { inv.money -= cost; inv.seeds[s]++; });
+  playSfx("buy");
   flash(`Bought ${CROPS[s].name} seed ($${cost})`);
   updateHud(); updateHotbar();
 }
@@ -1366,8 +1389,8 @@ function beginGame(name, token) {
     if (marketEl && !marketEl.classList.contains("hidden")) net.sendMarketQuery();
     flash("✓ Reconnected");
   };
-  net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
-  net.onDied = (by) => { placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
+  net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
+  net.onDied = (by) => { playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
   clientMap = mapIdFor(player.gx, player.gy);
   net.connect(username, { x: player.gx, y: player.gy }, token, clientMap).then((ok) => {
     if (ok) { net.sendAppearance(player.appearance); net.econQuery(); } // sync look + pull authoritative inventory
@@ -1469,7 +1492,7 @@ function renderInventory() {
 function eat(amount, label) {
   if (player.energy >= player.maxEnergy) { flash("You're not hungry"); return false; }
   player.energy = Math.min(player.maxEnergy, player.energy + amount);
-  updateEnergy(); flash(`Ate ${label} (+${amount} energy)`);
+  updateEnergy(); playSfx("eat"); flash(`Ate ${label} (+${amount} energy)`);
   return true;
 }
 function equipInventory(kind, id) {
@@ -1485,7 +1508,7 @@ function equipInventory(kind, id) {
   // ---- food: raw fish/meat must be cooked at a campfire; veg/berries eat raw ----
   if (kind === "fish" && inv.fish[id] > 0) {
     if (!nearFire()) flash("Raw — cook it at a campfire (press C near flint+wood)");
-    else { econAct("econ_cook", { id: "f_" + id }, () => { inv.fish[id]--; inv.cookedFish++; }); floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 12); if (questHook) questHook("cook", {}); }
+    else { econAct("econ_cook", { id: "f_" + id }, () => { inv.fish[id]--; inv.cookedFish++; }); playSfx("cook"); floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 12); if (questHook) questHook("cook", {}); }
   } else if (kind === "material" && id === "meat" && inv.meat > 0) {
     if (!nearFire()) flash("Raw meat — cook it at a campfire first");
     else { econAct("econ_cook", { id: "meat" }, () => { inv.meat--; inv.cookedMeat++; }); floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 14); if (questHook) questHook("cook", {}); }
@@ -1658,13 +1681,15 @@ net.onMobAttack = (m) => { // a mob struck a player: lunge it + spray blood (+ f
     const dx = m.x - s.x, dy = m.y - s.y, dl = Math.hypot(dx, dy) || 1;
     s.lungeT = 0.28; s.lungeMax = 0.28; s.lungeDX = dx / dl; s.lungeDY = dy / dl;
   }
-  if (m.victim && m.victim === net.self) env.hurt = 0.5;
+  playMobSfx(m.type);                          // the mob's attack cry
+  if (m.victim && m.victim === net.self) { env.hurt = 0.5; playSfx("hurt"); }
 };
 net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arrives via econ snapshot)
   if (!m || !m.type) return;
   const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
   if (!net.connected && m.meat) { inv.meat = (inv.meat || 0) + m.meat; } // offline only
   if (m.meat) floatText(player.gx, player.gy, `+${m.meat} meat`, "#e09078");
+  playMobSfx(m.type); playSfx("coin");
   flash(`${def.label} defeated!`);
   gainXp("combat", 12);
   if (questHook) questHook("kill", { mob: m.type });
