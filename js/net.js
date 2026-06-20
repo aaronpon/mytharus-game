@@ -49,6 +49,7 @@ export class Net {
   }
   sendLootTomb(id) { if (this.connected && this.room) this.room.send("loottomb", { id }); }
   sendLeaderboard() { if (this.connected && this.room) this.room.send("leaderboard", {}); }
+  sendSpin() { if (this.connected && this.room) this.room.send("spin", {}); }
   // the local player's server-authoritative marketplace coin balance (null if offline)
   selfCoins() {
     if (!this.connected || !this.room || !this.room.state) return null;
@@ -118,6 +119,7 @@ export class Net {
     room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
     room.onMessage("mobattack", (m) => { if (this.onMobAttack) this.onMobAttack(m); });
     room.onMessage("leaderboard", (m) => { if (this.onLeaderboard) this.onLeaderboard(m.rows || []); });
+    room.onMessage("spin", (m) => { if (this.onSpin) this.onSpin(m); });
     room.onLeave((code) => {
       this.reconnectionToken = room.reconnectionToken; // latest token for resume
       this.connected = false;

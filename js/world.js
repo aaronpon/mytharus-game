@@ -317,6 +317,10 @@ export class World {
     const pave = (x0, y0, x1, y1) => { let x = x0, y = y0; for (let n = 0; n < 40; n++) { if (this.inBounds(x, y) && this.ground[this.idx(x, y)] !== T.WATER) { this.props[this.idx(x, y)] = null; this.ground[this.idx(x, y)] = T.STONE; } if (x === x1 && y === y1) break; if (x !== x1) x += Math.sign(x1 - x); else if (y !== y1) y += Math.sign(y1 - y); } };
     for (const o of [this.bank, this.trader, this.bin]) { pave(fx, fy, o.x, o.y); pave(fx - 1, fy, o.x, o.y); }
 
+    // casino spinner wheel on the plaza (free spin every 12h)
+    this.spinner = { x: fx + 6, y: fy };
+    if (this.inBounds(this.spinner.x, this.spinner.y)) { const i = this.idx(this.spinner.x, this.spinner.y); this.props[i] = null; this.ground[i] = T.STONE; }
+
     this.bed = null; // the bed lives inside the house now
   }
 
@@ -330,6 +334,7 @@ export class World {
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree")) return true;
     if (this.fountain && Math.abs(x - this.fountain.x) <= 1 && Math.abs(y - this.fountain.y) <= 1) return true; // fountain basin
+    if (this.spinner && x === this.spinner.x && y === this.spinner.y) return true; // casino wheel (interact adjacent)
     // (bin/trader/bank interaction tiles are walkable now — no floating stalls; you trade
     //  by standing near each shop's door, proximity-checked client-side)
     // the house body is solid except its doorway

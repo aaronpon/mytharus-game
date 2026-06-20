@@ -440,6 +440,7 @@ export class Renderer {
     // (bin/trader/bank stalls are no longer drawn — the shop BUILDINGS are the shops now;
     //  you still trade by standing near each shop's door. Interaction is proximity-based.)
     if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
+    if (world.spinner) ents.push({ d: world.spinner.x + world.spinner.y, gx: world.spinner.x, gy: world.spinner.y, kind: "spinner" });
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
       // the porch / front-left (lower x+y than the door) still draws in front of the
@@ -492,6 +493,7 @@ export class Renderer {
       else if (e.kind === "building") this._building(cx, cy, z, e.data);
       else if (e.kind === "fountain") this._fountain(cx, cy, z);
       else if (e.kind === "tomb") this._tombstone(cx, cy, z, e.data);
+      else if (e.kind === "spinner") this._spinner(cx, cy, z);
     }
 
     // ---- particles (wood chips / stone / harvest) ----
@@ -1479,6 +1481,21 @@ export class Renderer {
     this.box(cx - 6 * z, cy - 1 * z, z, 6, col, 0.22, true); // head/neck (toward camera)
     if (type === "stag") { this.box(cx - 6 * z, cy - 7 * z, z, 3, "#caa46a", 0.1, true); } // antlers
     this.box(cx + 7 * z, cy - 1 * z, z, 4, dark, 0.08, true); // tail
+  }
+
+  // casino spinner wheel on a post (slowly turning, coloured segments)
+  _spinner(cx, cy, z) {
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 7);
+    this.box(cx, cy, z, 14, "#6b4a2a", 0.16, true);            // post
+    const wy = cy - 19 * z, R = 9 * z, cols = ["#d23b32", "#f3c63a", "#3a9ad8", "#5fb84a", "#e58ab0", "#9a5ad8", "#e8902a", "#eceadd"];
+    const spin = ((this._now || 0) * 0.6) % (Math.PI * 2);
+    ctx.save(); ctx.translate(cx, wy); ctx.scale(1, 0.62);     // iso squash
+    for (let i = 0; i < cols.length; i++) { ctx.fillStyle = cols[i]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, spin + (i / cols.length) * 6.283, spin + ((i + 1) / cols.length) * 6.283); ctx.closePath(); ctx.fill(); }
+    ctx.strokeStyle = "#3a2a18"; ctx.lineWidth = 1.5 * z; ctx.beginPath(); ctx.arc(0, 0, R, 0, 6.283); ctx.stroke();
+    ctx.fillStyle = "#2a1a10"; ctx.beginPath(); ctx.arc(0, 0, 1.8 * z, 0, 6.283); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#eceadd"; ctx.beginPath(); ctx.moveTo(cx, wy - R * 0.62 - 3 * z); ctx.lineTo(cx - 2.5 * z, wy - R * 0.62 + 1 * z); ctx.lineTo(cx + 2.5 * z, wy - R * 0.62 + 1 * z); ctx.closePath(); ctx.fill(); // pointer
   }
 
   // a death-drop headstone (glows so you can find your loot)

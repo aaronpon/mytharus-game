@@ -179,6 +179,25 @@ class MytharusRoom extends Room {
       client.send("leaderboard", { rows });
     });
 
+    // casino spinner — one free spin per 12h (server owns the cooldown + the prize)
+    this.onMessage("spin", (client) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      const acct = this.accts.get(client.sessionId);
+      if (!p || !acct) { client.send("spin", { ok: false, msg: "Sign in to spin" }); return; }
+      const sp = this.world.spinner;
+      if (!sp || Math.hypot(p.x - sp.x, p.y - sp.y) > 2.5) { client.send("spin", { ok: false, msg: "Stand by the wheel" }); return; }
+      econ.ensureEcon(acct);
+      const now = Date.now(), COOLDOWN = 12 * 3600 * 1000, last = acct.inv.lastSpin || 0;
+      if (now - last < COOLDOWN) { client.send("spin", { ok: false, msg: `Free spin in ~${Math.ceil((COOLDOWN - (now - last)) / 3600000)}h` }); return; }
+      const table = [{ g: 50, w: 40 }, { g: 100, w: 30 }, { g: 250, w: 18 }, { g: 500, w: 9 }, { g: 1500, w: 3 }];
+      const tot = table.reduce((s, t) => s + t.w, 0); let roll = Math.random() * tot, prize = table[0];
+      for (const t of table) { if ((roll -= t.w) < 0) { prize = t; break; } }
+      acct.coins += prize.g; acct.inv.lastSpin = now;
+      this.afterEcon(client, p, acct);
+      client.send("spin", { ok: true, prize: prize.g });
+    });
+
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
       if (client && inPvpZone(Math.round(p.x), Math.round(p.y))) this.dropTombstone(p, client); // dangerous realm -> drop loot

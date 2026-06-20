@@ -808,6 +808,7 @@ function interact() {
     const tomb = env.tombstones.find((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
     if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted your tombstone"); return; }
   }
+  if (nearSpinner()) { doSpin(); return; }
   if (nearBin()) { openShop(); return; }
   if (nearTrader()) { openTrader(); return; }
   if (nearBank()) { openBank(); return; }
@@ -1476,6 +1477,18 @@ function renderLeaderboard(rows) {
   lbEl.style.display = "block";
 }
 
+// ---- casino spinner (free spin every 12h; server-authoritative when online) ----
+function nearSpinner() { return !inside && world.spinner && Math.hypot(world.spinner.x - player.gx, world.spinner.y - player.gy) <= 1.8; }
+function doSpin() {
+  if (net.connected) { net.sendSpin(); return; }
+  const last = +(lsGet("mytharus_spin") || 0), now = Date.now(), CD = 12 * 3600 * 1000;
+  if (now - last < CD) { toast(`Free spin in ~${Math.ceil((CD - (now - last)) / 3600000)}h`); return; }
+  const table = [[50, 40], [100, 30], [250, 18], [500, 9], [1500, 3]]; const tot = table.reduce((s, t) => s + t[1], 0);
+  let r = Math.random() * tot, prize = 50; for (const [g, w] of table) { if ((r -= w) < 0) { prize = g; break; } }
+  inv.money += prize; try { localStorage.setItem("mytharus_spin", String(now)); } catch {}
+  updateHud(); playSfx("levelup"); toast(`🎰 You won $${prize}!`);
+}
+
 // slash commands typed into chat
 function handleCommand(text) {
   const parts = text.slice(1).split(/\s+/);
@@ -1762,6 +1775,7 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arriv
   updateHud();
 };
 net.onLeaderboard = (rows) => renderLeaderboard(rows);
+net.onSpin = (m) => { if (!m) return; if (m.ok) { playSfx("levelup"); toast(`🎰 You won $${m.prize}!`); } else flash(m.msg || "No spin available"); };
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 net.onMarketNote = (m) => { // inventory already updated via the econ snapshot; just toast
   if (!m) return;
