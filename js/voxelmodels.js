@@ -274,11 +274,31 @@ export const MOB_MODELS = {
       [2, 0, 2, 3, 0, 4, "r"], [2, 0, 4, 3, 0, 4, "d"],   // tail base + spike
     ],
   },
+  demon: {
+    scale: 1.15,
+    palette: { r: "#8a2a1e", d: "#4a160e", k: "#26100a", h: "#180a06", e: "#ffd23a", f: "#f08020" },
+    boxes: [
+      [1, 2, 0, 2, 3, 4, "d"], [3, 2, 0, 4, 3, 4, "d"],   // legs
+      [1, 2, 0, 2, 3, 0, "k"], [3, 2, 0, 4, 3, 0, "k"],   // hooves
+      [1, 2, 4, 4, 4, 9, "r"],                            // torso
+      [1, 2, 4, 4, 4, 4, "k"],                            // belly shadow
+      [2, 4, 6, 3, 4, 8, "f"],                            // glowing chest core
+      [0, 2, 5, 0, 4, 9, "r"], [5, 2, 5, 5, 4, 9, "r"],   // arms
+      [0, 2, 4, 0, 4, 5, "k"], [5, 2, 4, 5, 4, 5, "k"],   // claws
+      [0, 1, 7, 0, 2, 10, "d"], [5, 1, 7, 5, 2, 10, "d"], // small back wings
+      [1, 2, 9, 4, 4, 12, "r"],                           // head
+      [1, 2, 11, 4, 4, 12, "d"],                          // dark brow
+      [1, 4, 12, 1, 4, 14, "h"], [4, 4, 12, 4, 4, 14, "h"], // tall horns
+      [1, 4, 10, 1, 4, 10, "e"], [4, 4, 10, 4, 4, 10, "e"], // glowing eyes
+      [2, 4, 9, 3, 4, 9, "f"],                            // fiery mouth
+      [2, 0, 3, 3, 0, 4, "d"], [2, 0, 4, 2, 0, 5, "d"],   // barbed tail
+    ],
+  },
 };
 
 // Leg height per model: voxels with z < legH are treated as LEGS and animated into a
 // walk cycle (lift + fore/aft swing) by voxel.js. 0 = legless (slime/snake — body only).
 export const LEG_H = {
   wolf: 4, boar: 2, bear: 3, chicken: 2, cow: 3, sheep: 2, rabbit: 1, slime: 0, snake: 0,
-  skeleton: 3, zombie: 3, golem: 4, giant: 6, dragon: 2,
+  skeleton: 3, zombie: 3, golem: 4, giant: 6, dragon: 2, demon: 4,
 };

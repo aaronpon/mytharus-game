@@ -20,9 +20,20 @@ export const MOB_TYPES = {
   golem:   { speed: 1.0, aggro: 4.5, hp: 160, dmg: 26, attackCd: 1.8, meat: 2, label: "Stone Golem", blood: "#8a8278" },
   giant:   { speed: 1.3, aggro: 5.5, hp: 220, dmg: 34, attackCd: 1.9, meat: 5, label: "Giant",    blood: "#b08a6a" },
   dragon:  { speed: 2.6, aggro: 8.0, hp: 320, dmg: 45, attackCd: 1.3, meat: 6, label: "Dragon",   blood: "#a83a2a" },
+  demon:   { speed: 2.8, aggro: 8.0, hp: 180, dmg: 38, attackCd: 1.1, meat: 4, label: "Demon",    blood: "#8a2a1e" },
 };
 
-// how many of each to keep alive in the shared world (tough monsters are rarer)
+// per-biome spawn tables (server spawns each room's biome). Town is mostly safe farm
+// animals; the wilderness biomes escalate; the lava pit holds demons + giants.
+export const BIOME_SPAWN = {
+  town:   { chicken: 6, cow: 3, sheep: 3, rabbit: 5, wolf: 2 },
+  snow:   { wolf: 5, bear: 3, rabbit: 4, skeleton: 2 },
+  desert: { snake: 5, boar: 3, slime: 3, skeleton: 1 },
+  forest: { skeleton: 5, zombie: 5, wolf: 3, slime: 2, snake: 2 },
+  lava:   { demon: 3, giant: 1, golem: 1, skeleton: 2 },
+};
+
+// legacy flat list (used by the offline single-player client)
 export const MOB_SPAWN = {
   wolf: 6, boar: 4, bear: 2, chicken: 7, cow: 3, sheep: 4, rabbit: 6, slime: 4, snake: 3,
   skeleton: 4, zombie: 4, golem: 2, giant: 1, dragon: 1,

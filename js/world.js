@@ -10,6 +10,10 @@ export const T = {
   STONE:  5,  // house foundation / paving
   WOOD:   6,  // interior floor
   DOCK:   7,  // wooden plank dock over water (walkable)
+  SNOW:   8,  // snowy biome floor
+  DGRASS: 9,  // dark-forest floor
+  LAVA:   10, // molten lava (solid — can't walk on)
+  CHARCOAL: 11, // scorched rock around the lava pit
 };
 
 // Map sharding: the 80×80 world is cut into 4 pieces, each its own server room and the
@@ -23,11 +27,25 @@ export function mapBounds(id) {
   return { x0: bx ? MAP_SPLIT : 0, x1: bx ? 80 : MAP_SPLIT, y0: by ? MAP_SPLIT : 0, y1: by ? 80 : MAP_SPLIT };
 }
 
-// PvP zones — players can damage each other only inside these tile rectangles. The
-// Wilderness is a whole map section (20x20) east of spawn; the Arena is the small pen.
+// Biomes (RuneScape-flavoured): NW town/grass · SW snow · SE desert · NE dark forest,
+// with a lava pit along the NE north edge (demons + giants).
+export const LAVA_DEPTH = 16; // how far south the lava pit reaches into the NE piece
+export function biomeAt(x, y) {
+  const east = x >= MAP_SPLIT, south = y >= MAP_SPLIT;
+  if (!east && !south) return "town";   // NW
+  if (!east && south) return "snow";    // SW
+  if (east && south) return "desert";   // SE
+  return y < LAVA_DEPTH ? "lava" : "forest"; // NE = dark forest + lava pit up north
+}
+export function pieceBiome(mapId) {     // a piece's primary biome (for mob spawns)
+  const m = String(mapId);
+  return m === "0_0" ? "town" : m === "0_1" ? "snow" : m === "1_1" ? "desert" : "forest";
+}
+
+// PvP zones — players can damage each other only inside these tile rectangles. The whole
+// NE piece (the Dark Forest + Lava Pit) is the PvP wilderness.
 export const PVP_ZONES = [
-  { x: 54, y: 30, w: 12, h: 12, name: "Arena" },
-  { x: 60, y: 40, w: 20, h: 20, name: "Wilderness" }, // section (3,2)
+  { x: MAP_SPLIT, y: 0, w: 80 - MAP_SPLIT, h: MAP_SPLIT, name: "Dark Forest" },
 ];
 export function inPvpZone(x, y) {
   for (const z of PVP_ZONES) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return true;
@@ -230,6 +248,18 @@ export class World {
       if (this.inBounds(fx, fy)) this.ground[this.idx(fx, fy)] = T.DIRT;
     }
 
+    // ---- paint biomes over the wilderness pieces (NW town keeps its grass) ----
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
+      const bio = biomeAt(x, y);
+      if (bio === "town") continue;
+      const i = this.idx(x, y), g = this.ground[i];
+      if (g === T.WATER || g === T.STONE || g === T.WOOD || g === T.DOCK) continue;
+      if (bio === "snow") this.ground[i] = T.SNOW;
+      else if (bio === "desert") this.ground[i] = T.SAND;
+      else if (bio === "forest") this.ground[i] = T.DGRASS;
+      else if (bio === "lava") { this.ground[i] = hash2(x, y, 7) > 0.6 ? T.LAVA : T.CHARCOAL; this.props[i] = null; } // scorched
+    }
+
     this.bed = null; // the bed lives inside the house now
   }
 
@@ -239,6 +269,7 @@ export class World {
   isSolid(x, y) {
     if (!this.inBounds(x, y)) return true;
     if (this.isWater(x, y)) return true;
+    if (this.ground[this.idx(x, y)] === T.LAVA) return true; // can't walk on lava
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock")) return true;
     // the shop stall + trader are solid (interact from an adjacent tile)

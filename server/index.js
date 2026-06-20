@@ -5,12 +5,12 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World, mapBounds } from "../js/world.js";
+import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
 import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
-import { MOB_TYPES, MOB_SPAWN } from "../js/mobtypes.js";
+import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
 import * as econ from "./economy.js";
 
 const FIRE_FLINT = 1, FIRE_WOOD = 3; // campfire cost (mirrors client FIRE_COST)
@@ -331,25 +331,30 @@ class MytharusRoom extends Room {
       if (text) this.broadcast("chat", { name, text });
     });
 
-    // ---- spawn THIS quadrant's mobs (a quarter of the population) + run its AI loop ----
+    // ---- spawn THIS piece's biome mobs + run its AI loop ----
     // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
     if (!process.env.MYTHARUS_NO_MOBS) {
-      const areaFrac = ((this.bx1 - this.bx0) * (this.by1 - this.by0)) / (80 * 80);
-      for (const type in MOB_SPAWN) {
-        const n = Math.round(MOB_SPAWN[type] * areaFrac); // share of the population by area
-        for (let i = 0; i < n; i++) this.spawnServerMob(type);
+      const biome = pieceBiome(this.mapId);
+      const table = BIOME_SPAWN[biome] || {};
+      for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
+      // the dark-forest piece also has a lava pit along its north edge: demons + giants
+      if (biome === "forest") {
+        const lava = BIOME_SPAWN.lava || {};
+        for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type, this.by0, LAVA_DEPTH);
       }
       this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
     }
   }
 
-  // place one mob on a free, non-solid tile inside THIS room's quadrant, away from spawn
-  spawnServerMob(type) {
+  // place one mob on a free, non-solid tile inside THIS room's piece (optionally within a
+  // y sub-range, e.g. the lava pit), away from the town spawn.
+  spawnServerMob(type, yMin, yMax) {
     const def = MOB_TYPES[type];
     if (!def) return;
+    const y0 = yMin != null ? yMin : this.by0, y1 = yMax != null ? yMax : this.by1;
     for (let tries = 0; tries < 200; tries++) {
       const x = this.bx0 + 1 + Math.floor(Math.random() * (this.bx1 - this.bx0 - 2));
-      const y = this.by0 + 1 + Math.floor(Math.random() * (this.by1 - this.by0 - 2));
+      const y = y0 + Math.floor(Math.random() * Math.max(1, y1 - y0 - 1));
       if (this.world.isSolid(x, y)) continue;
       if (Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue;
       const mob = new Mob();

@@ -287,6 +287,16 @@ export class Renderer {
         } else if (t === T.TILLED) {
           const c = world.crops.get(i);
           this._cachedFlat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid, 1, true);
+        } else if (t === T.SNOW) {
+          this._cachedFlat(cx, cy, z, "#eef3f7", "rgba(150,170,190,0.5)", 1, true);
+        } else if (t === T.DGRASS) {
+          this._cachedFlat(cx, cy, z, "#2f4a2c", "rgba(20,34,18,0.6)", 1, true);
+        } else if (t === T.CHARCOAL) {
+          this._cachedFlat(cx, cy, z, "#3a322e", "rgba(20,16,14,0.6)", 1, true);
+        } else if (t === T.LAVA) {
+          this.flat(cx, cy + 3 * z, z, "#5a1c0e", null, 1); // dark base
+          const glow = 0.5 + 0.5 * Math.sin(wave * 2 + gx * 0.8 + gy * 0.6);
+          this.flat(cx, cy + 1.5 * z, z, glow > 0.6 ? "#ff8a2a" : "#e0541a", null, 1); // molten, pulsing
         } else {
           const v = (hash2(gx, gy, 1) * PAL.grassTop.length) | 0;
           this._cachedFlat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid, 1, true);
