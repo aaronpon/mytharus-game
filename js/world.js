@@ -426,37 +426,49 @@ export class World {
   }
 }
 
-// A small, cosy interior room you step into from the house door.
+// A themed interior room you step into from a building door (bank/store/armory/house).
 // Implements just enough of the World surface for movement/render/tools.
-export function makeInterior() {
+const INTERIOR_SOLID = { wall: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1 };
+export function makeInterior(kind = "house") {
   const w = 9, h = 7;
   const ground = new Uint8Array(w * h).fill(T.WOOD);
   const props = new Array(w * h).fill(null);
   const idx = (x, y) => y * w + x;
   const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
   const exit = { x: w >> 1, y: h - 1 };
+  const put = (x, y, t, extra) => { props[idx(x, y)] = Object.assign({ type: t }, extra); };
 
-  // border walls
   for (let x = 0; x < w; x++) { props[idx(x, 0)] = { type: "wall", inner: true }; props[idx(x, h - 1)] = { type: "wall" }; }
   for (let y = 0; y < h; y++) { props[idx(0, y)] = { type: "wall" }; props[idx(w - 1, y)] = { type: "wall" }; }
-  // doorway out
-  props[idx(exit.x, exit.y)] = { type: "mat" };
-  // furniture
-  props[idx(6, 2)] = { type: "table" };
-  props[idx(4, 3)] = { type: "rug" };
-  const bed = { x: 2, y: 1 };
+  put(exit.x, exit.y, "mat");
+  let bed = null;
+  if (kind === "bank") {                              // teller counter + vaults behind, marble floor strip
+    for (let x = 1; x <= 7; x++) ground[idx(x, 4)] = T.STONE;
+    for (let x = 2; x <= 6; x++) put(x, 2, "counter");
+    put(1, 1, "vault"); put(4, 1, "vault"); put(7, 1, "vault");
+    put(2, 5, "plant"); put(6, 5, "plant"); put(4, 4, "rug");
+  } else if (kind === "store") {                      // stocked shelves on the walls + a checkout
+    put(1, 1, "shelf"); put(2, 1, "shelf"); put(6, 1, "shelf"); put(7, 1, "shelf");
+    put(1, 2, "shelf"); put(7, 2, "shelf");
+    for (let x = 3; x <= 5; x++) put(x, 3, "counter");
+    put(1, 5, "crate"); put(7, 5, "barrel");
+  } else if (kind === "armory") {                     // weapon racks, anvil + glowing forge
+    put(1, 1, "rack"); put(2, 1, "rack"); put(7, 1, "rack");
+    put(6, 1, "forge"); put(4, 2, "anvil"); put(1, 5, "crate"); put(7, 5, "crate");
+  } else {                                            // cosy home
+    bed = { x: 2, y: 1 }; put(6, 2, "table"); put(5, 2, "chair"); put(4, 3, "rug"); put(7, 1, "plant"); put(1, 5, "barrel");
+  }
 
   return {
-    kind: "interior", w, h, ground, props, crops: new Map(),
+    kind, w, h, ground, props, crops: new Map(),
     bed, exit, spawnInside: { x: exit.x, y: exit.y - 1 },
     idx, inBounds,
     isWater() { return false; },
     isSolid(x, y) {
       if (!inBounds(x, y)) return true;
       const p = props[idx(x, y)];
-      return !!(p && p.type === "wall");
+      return !!(p && INTERIOR_SOLID[p.type]);
     },
-    // tools are no-ops indoors
     till() { return false; }, plant() { return false; }, water() { return false; },
     harvest() { return null; }, hitProp() { return null; }, newDay() {},
   };

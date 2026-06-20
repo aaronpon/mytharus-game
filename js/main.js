@@ -10,8 +10,14 @@ const canvas = document.getElementById("game");
 const cam = new Camera();
 cam.zoom = 1; // zoomed out: 64x32 tiles, ~20 tiles across a 1280px view
 const world = new World(80, 80, 1337);
-const interior = makeInterior();
-let activeWorld = world;   // swaps to `interior` while indoors
+const interiors = {};      // themed interior rooms, built + cached per kind
+function getInterior(kind) {
+  const k = ["bank", "store", "armory"].includes(kind) ? kind : "house";
+  if (!interiors[k]) interiors[k] = makeInterior(k);
+  return interiors[k];
+}
+let activeInterior = null; // the interior room we're currently inside
+let activeWorld = world;   // swaps to an interior while indoors
 let inside = false;
 let returnPos = null; // where to drop the player when they leave an interior
 const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" };
@@ -740,9 +746,10 @@ function placePlayer(x, y) {
   player.moving = false; player.nav = null; player.moveT = 0;
   cam.follow(x, y);
 }
-function enterHouse(label) {
-  inside = true; activeWorld = interior;
-  const s = interior.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
+function enterHouse(kind, label) {
+  activeInterior = getInterior(kind);
+  inside = true; activeWorld = activeInterior;
+  const s = activeInterior.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
   flash(label || "Entered");
 }
 function exitHouse() {
@@ -753,9 +760,9 @@ function exitHouse() {
 function checkDoor() {
   const px = Math.round(player.gx), py = Math.round(player.gy);
   if (!inside) {
-    if (world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) { returnPos = world.spawn; enterHouse("Entered your house"); return; }
-    if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse("Entered the " + (BLD_LABEL[d.model] || "building")); return; }
-  } else if (px === interior.exit.x && py === interior.exit.y) exitHouse();
+    if (world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) { returnPos = world.spawn; enterHouse("house", "Entered your house"); return; }
+    if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building")); return; }
+  } else if (activeInterior && px === activeInterior.exit.x && py === activeInterior.exit.y) exitHouse();
 }
 
 // Tile directly in front of the player, based on facing.
@@ -1942,7 +1949,7 @@ addEventListener("beforeunload", saveGame);
 
 // debug handle (poke state from the browser console: __mytharus.inv.money = 9999)
 window.__mytharus = {
-  player, world, env, cam, inv, interior,
+  player, world, env, cam, inv, getInterior,
   saveGame, loadGame, hasSave,
   get inside() { return inside; },
   get activeWorld() { return activeWorld; },

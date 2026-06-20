@@ -672,7 +672,7 @@ export class Renderer {
       return;
     }
     if (p.type === "wall") {
-      this.box(cx, cy, z, 26, p.inner ? "#caa07a" : "#d8cdb4", 1, true);
+      this.box(cx, cy, z, p.inner ? 16 : 10, p.inner ? "#caa07a" : "#bfa078", 1, true); // back walls taller, front low so you see in
       return;
     }
     if (p.type === "table") {
@@ -686,6 +686,74 @@ export class Renderer {
     }
     if (p.type === "mat") {
       this.flat(cx, cy, z, "#7a5230", "rgba(50,34,18,0.6)", 0.7);
+      return;
+    }
+    if (p.type === "counter") {
+      this._shadow(cx, cy, z, 9);
+      this.box(cx, cy, z, 9, "#6e4a28", 0.82, true);            // body
+      this.box(cx, cy - 9 * z, z, 2, "#a8763f", 0.9, true);     // polished top
+      return;
+    }
+    if (p.type === "vault") {
+      this._shadow(cx, cy, z, 9);
+      this.box(cx, cy, z, 18, "#5a626c", 0.82, true);           // steel safe
+      this.box(cx, cy - 8 * z, z, 0.6, "#3f454d", 0.7, true);
+      const ctx = this.ctx; ctx.strokeStyle = "#cdd2d6"; ctx.lineWidth = Math.max(1, 1.5 * z); ctx.beginPath(); ctx.arc(cx, cy - 9 * z, 4 * z, 0, 7); ctx.stroke(); // dial
+      ctx.fillStyle = "#e8c33a"; ctx.fillRect(cx - z, cy - 10 * z, 2 * z, 2 * z);
+      return;
+    }
+    if (p.type === "shelf") {
+      this._shadow(cx, cy, z, 8);
+      this.box(cx, cy, z, 22, "#6b4a2a", 0.85, true);           // tall cabinet
+      const ctx = this.ctx, cols = ["#d23b32", "#3a9ad8", "#e8c33a", "#5fb84a", "#c98ce0"];
+      for (let r = 0; r < 3; r++) for (let cI = 0; cI < 3; cI++) { ctx.fillStyle = cols[(r * 3 + cI) % cols.length]; ctx.fillRect(cx - 6 * z + cI * 4 * z, cy - (6 + r * 6) * z, 3 * z, 3 * z); } // goods
+      return;
+    }
+    if (p.type === "rack") {
+      this._shadow(cx, cy, z, 6);
+      this.box(cx, cy, z, 20, "#5a3a1c", 0.4, true);            // post
+      const ctx = this.ctx; ctx.strokeStyle = "#c8ccd0"; ctx.lineWidth = Math.max(1, 1.4 * z);
+      for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(cx + i * 3 * z, cy - 2 * z); ctx.lineTo(cx + i * 3 * z + 2 * z, cy - 16 * z); ctx.stroke(); } // blades
+      ctx.fillStyle = "#8a5e34"; ctx.fillRect(cx - 5 * z, cy - 17 * z, 10 * z, 2 * z); // top bar
+      return;
+    }
+    if (p.type === "anvil") {
+      this._shadow(cx, cy, z, 7);
+      this.box(cx, cy, z, 5, "#2a2622", 0.4, true);            // base
+      this.box(cx, cy - 5 * z, z, 3, "#46423e", 0.66, true);   // body
+      this.box(cx - 3 * z, cy - 8 * z, z, 2, "#54504a", 0.4, true); // horn
+      return;
+    }
+    if (p.type === "forge") {
+      this._shadow(cx, cy, z, 8);
+      this.box(cx, cy, z, 11, "#777067", 0.85, true);          // stone hearth
+      const ctx = this.ctx, fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 8);
+      ctx.fillStyle = fl > 0.7 ? "#ffd24a" : "#ff7a2a"; ctx.fillRect(cx - 4 * z, cy - 13 * z, 8 * z, 3 * z); // fire
+      this.box(cx + 3 * z, cy - 11 * z, z, 6, "#555049", 0.3, true); // small chimney
+      return;
+    }
+    if (p.type === "crate") {
+      this._shadow(cx, cy, z, 6);
+      this.box(cx, cy, z, 8, "#9c7142", 0.66, true);
+      const ctx = this.ctx; ctx.strokeStyle = "rgba(70,48,26,0.7)"; ctx.lineWidth = Math.max(1, z); ctx.strokeRect(cx - 4 * z, cy - 7 * z, 8 * z, 6 * z);
+      return;
+    }
+    if (p.type === "barrel") {
+      this._shadow(cx, cy, z, 6);
+      this.box(cx, cy, z, 9, "#8a5e34", 0.6, true);
+      const ctx = this.ctx; ctx.strokeStyle = "#5a3a1c"; ctx.lineWidth = Math.max(1, 1.2 * z);
+      for (const yy of [-2, -6]) { ctx.beginPath(); ctx.ellipse(cx, cy + yy * z, 5 * z, 2.2 * z, 0, 0, 7); ctx.stroke(); }
+      return;
+    }
+    if (p.type === "chair") {
+      this.box(cx, cy, z, 5, "#7a5230", 0.4, true);            // seat
+      this.box(cx, cy - 5 * z, z, 5, "#8a5e34", 0.34, true);   // back
+      return;
+    }
+    if (p.type === "plant") {
+      this.box(cx, cy, z, 4, "#9a5a30", 0.34, true);           // pot
+      this.box(cx, cy - 4 * z, z, 6, "#3f9a34", 0.42, true);   // foliage
+      this.box(cx - 2 * z, cy - 7 * z, z, 3, "#54b441", 0.3, true);
       return;
     }
     if (p.type === "stump") {
