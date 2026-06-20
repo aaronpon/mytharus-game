@@ -167,17 +167,12 @@ export class World {
       if (this.inBounds(fc.x + dx, fc.y)) this.ground[i] = T.DIRT;
     }
 
-    // Shipping bin (sell point) just E of center
-    this.bin = { x: fc.x + 3, y: fc.y };
-    this.props[this.idx(this.bin.x, this.bin.y)] = null;
-
-    // Gear trader (armor + weapons) just W of center
-    this.trader = { x: fc.x - 4, y: fc.y };
-    this.props[this.idx(this.trader.x, this.trader.y)] = null;
-
-    // Bank vault (separate storage) just SE of center
-    this.bank = { x: fc.x + 3, y: fc.y + 3 };
-    this.props[this.idx(this.bank.x, this.bank.y)] = null;
+    // Shop interaction tiles sit at the door of each spawn-circle building (see this.houses).
+    const fpx = fc.x - 1, fpy = fc.y + 6;          // fountain / plaza centre
+    this.bank = { x: fpx - 8, y: fpy - 9 };        // Bank (NW)   — deposit / withdraw
+    this.trader = { x: fpx + 6, y: fpy - 8 };      // Armoury (NE) — buy gear / seeds
+    this.bin = { x: fpx - 8, y: fpy + 3 };         // Store (SW)  — sell produce
+    for (const o of [this.bank, this.trader, this.bin]) if (this.inBounds(o.x, o.y)) this.props[this.idx(o.x, o.y)] = null;
 
     // ---- spawn house (just north of the farm) ----
     this.house = { x: fc.x - 2, y: fc.y - 8, w: 5, h: 4 };
@@ -228,13 +223,13 @@ export class World {
     }
     this.dock = { x: dockX0, y: dockY, len: 7 };
 
-    // ---- decorative voxel village, west of the farm ----
+    // ---- shop buildings ringing the spawn plaza + a little village to the west ----
     this.houses = [
-      { x: fc.x - 17, y: fc.y - 7, foot: 3, model: "cottage" },
-      { x: fc.x - 17, y: fc.y - 1, foot: 3, model: "cabin" },
-      { x: fc.x - 17, y: fc.y + 5, foot: 3, model: "townhouse" },
-      { x: fc.x - 11, y: fc.y - 7, foot: 3, model: "cabin" },
-      { x: fc.x - 11, y: fc.y + 5, foot: 3, model: "cottage" },
+      { x: fpx - 10, y: fpy - 8, foot: 4, model: "bank" },    // NW
+      { x: fpx + 5, y: fpy - 7, foot: 3, model: "armory" },   // NE
+      { x: fpx - 9, y: fpy + 4, foot: 3, model: "store" },    // SW
+      { x: fc.x - 18, y: fc.y - 5, foot: 3, model: "cottage" },
+      { x: fc.x - 18, y: fc.y + 3, foot: 3, model: "cabin" },
     ];
     for (const b of this.houses) {
       // clear an apron, then lay a stone foundation under the footprint
@@ -306,9 +301,17 @@ export class World {
 
     // ---- a stone water fountain in the centre of the spawn plaza ----
     const fx = fc.x - 1, fy = fc.y + 6;
+    // dry out natural lakes around the spawn so the plaza reads cleanly (pond is farther SE)
+    for (let dy = -9; dy <= 9; dy++) for (let dx = -10; dx <= 10; dx++) {
+      const x = fx + dx, y = fy + dy;
+      if (this.inBounds(x, y) && Math.hypot(dx, dy) <= 9 && this.ground[this.idx(x, y)] === T.WATER) { this.ground[this.idx(x, y)] = T.GRASS; this.props[this.idx(x, y)] = null; }
+    }
     for (let y = fy - 2; y <= fy + 2; y++) for (let x = fx - 2; x <= fx + 2; x++)
       if (this.inBounds(x, y)) { const i = this.idx(x, y); this.props[i] = null; this.ground[i] = T.STONE; } // paved plaza
     this.fountain = { x: fx, y: fy }; // the 3x3 basin is rendered as a voxel structure (see render._fountain)
+    // stone paths linking the fountain to each shop door (the spawn plaza)
+    const pave = (x0, y0, x1, y1) => { let x = x0, y = y0; for (let n = 0; n < 40; n++) { if (this.inBounds(x, y) && this.ground[this.idx(x, y)] !== T.WATER) { this.props[this.idx(x, y)] = null; this.ground[this.idx(x, y)] = T.STONE; } if (x === x1 && y === y1) break; if (x !== x1) x += Math.sign(x1 - x); else if (y !== y1) y += Math.sign(y1 - y); } };
+    for (const o of [this.bank, this.trader, this.bin]) { pave(fx, fy, o.x, o.y); pave(fx - 1, fy, o.x, o.y); }
 
     this.bed = null; // the bed lives inside the house now
   }
