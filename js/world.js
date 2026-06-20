@@ -12,13 +12,20 @@ export const T = {
   DOCK:   7,  // wooden plank dock over water (walkable)
 };
 
-// PvP arenas — players can damage each other only inside these tile rectangles
+// PvP zones — players can damage each other only inside these tile rectangles. The
+// Wilderness is a whole map section (20x20) east of spawn; the Arena is the small pen.
 export const PVP_ZONES = [
   { x: 54, y: 30, w: 12, h: 12, name: "Arena" },
+  { x: 60, y: 40, w: 20, h: 20, name: "Wilderness" }, // section (3,2)
 ];
 export function inPvpZone(x, y) {
   for (const z of PVP_ZONES) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return true;
   return false;
+}
+// the named zone at a tile, or null
+export function pvpZoneAt(x, y) {
+  for (const z of PVP_ZONES) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return z;
+  return null;
 }
 
 // Fish you can catch, by rarity/value

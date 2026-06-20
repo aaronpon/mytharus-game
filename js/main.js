@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, inPvpZone, PVP_ZONES } from "./world.js";
+import { World, CROPS, FISH, T, makeInterior, inPvpZone, pvpZoneAt, PVP_ZONES } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 import { Net } from "./net.js";
@@ -18,6 +18,7 @@ let inside = false;
 const SECTION = 20;                                   // tiles per section side
 const NSEC = Math.ceil(80 / SECTION);                 // sections per axis (world is 80x80)
 let curSec = { x: -1, y: -1 };
+let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 const renderer = new Renderer(canvas);
 
 const player = {
@@ -980,7 +981,13 @@ function update(dt) {
   for (const id of remoteSmooth.keys()) if (!seen.has(id)) remoteSmooth.delete(id);
   env.remotePlayers = others;
   if (net.connected) { const h = net.selfHealth(); if (typeof h === "number") player.health = h; } // server owns health online
-  env.inPvp = !inside && inPvpZone(Math.round(player.gx), Math.round(player.gy));
+  const zone = inside ? null : pvpZoneAt(Math.round(player.gx), Math.round(player.gy));
+  env.inPvp = !!zone;
+  if ((zone ? zone.name : null) !== pvpZoneName) { // crossed a PvP boundary -> warn
+    pvpZoneName = zone ? zone.name : null;
+    if (zone) flash(`⚠ ${zone.name} — PvP enabled! Other players can attack you here.`);
+    else flash("✓ Safe zone — PvP off");
+  }
   if (elOnline) {
     if (net.connected) { elOnline.textContent = `● ${net.others().length + 1} online`; elOnline.className = "on"; }
     else { elOnline.textContent = "offline"; elOnline.className = "off"; }
