@@ -46,6 +46,11 @@ export function saveAccount(name, coins, inv) {
   ).run(key(name), Math.max(0, Math.floor(coins || 0)), JSON.stringify(inv || {}));
 }
 
+// top accounts by wealth (coins) for the leaderboard
+export function topAccounts(n) {
+  return init().prepare("SELECT name, coins FROM accounts ORDER BY coins DESC LIMIT ?").all(Math.max(1, Math.min(50, n | 0)));
+}
+
 export function loadWorld(seed) {
   const row = init().prepare("SELECT mutations, day FROM world WHERE seed = ?").get(seed | 0);
   if (!row) return { mutations: {}, day: 1 };

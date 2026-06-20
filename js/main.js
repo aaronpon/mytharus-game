@@ -522,6 +522,7 @@ addEventListener("keydown", (e) => {
   if (k === "j") { if (questsEl.classList.contains("hidden")) openQuests(); else closeQuests(); }
   if (k === "m") { if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); }
   if (k === "n") { toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on"); }
+  if (k === "l") openLeaderboard();
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
@@ -1457,6 +1458,24 @@ function grantMount() {
 }
 function dismount() { if (player.mount) { player.mount = null; toast("Released your mount"); saveGame(); } }
 
+// ---- leaderboard (richest players; server-owned coins) ----
+let lbEl = null;
+function openLeaderboard() {
+  if (net.connected) net.sendLeaderboard();
+  else renderLeaderboard([{ name: username, coins: inv.money }]);
+}
+function renderLeaderboard(rows) {
+  if (!lbEl) {
+    lbEl = document.createElement("div");
+    lbEl.style.cssText = "position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:60;background:rgba(20,24,18,.95);color:#e8ecdd;border:2px solid #6b5a3a;border-radius:10px;padding:14px 18px;min-width:240px;font:14px monospace;box-shadow:0 8px 28px rgba(0,0,0,.5);cursor:pointer";
+    lbEl.addEventListener("click", () => { lbEl.style.display = "none"; });
+    document.body.appendChild(lbEl);
+  }
+  const list = (rows || []).map((r, i) => `<div style="display:flex;justify-content:space-between;gap:20px;padding:2px 0"><span>${i + 1}. ${(r.name || "?").slice(0, 14)}</span><span style="color:#f3c63a">$${r.coins | 0}</span></div>`).join("") || "<div>No players yet</div>";
+  lbEl.innerHTML = `<div style="font-weight:bold;margin-bottom:8px;color:#f3c63a">🏆 Richest Players</div>${list}<div style="margin-top:8px;opacity:.55;font-size:12px">click to close</div>`;
+  lbEl.style.display = "block";
+}
+
 // slash commands typed into chat
 function handleCommand(text) {
   const parts = text.slice(1).split(/\s+/);
@@ -1465,13 +1484,15 @@ function handleCommand(text) {
     const names = [username, ...net.others().map((o) => o.name)].filter(Boolean);
     toast(`👥 Here (${names.length}): ${names.join(", ")}`);
   } else if (cmd === "help") {
-    toast("Commands: /who · /pickup · /dismount · /sound · /help");
+    toast("Commands: /who · /top · /pickup · /dismount · /sound · /help");
   } else if (cmd === "pickup") {
     makeFire(); // toggles: picks up a campfire you're facing
   } else if (cmd === "dismount") {
     if (player.mount) dismount(); else toast("You're not mounted");
   } else if (cmd === "sound" || cmd === "mute") {
     toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on");
+  } else if (cmd === "top" || cmd === "leaderboard") {
+    openLeaderboard();
   } else {
     toast(`Unknown command: /${cmd}`);
   }
@@ -1740,6 +1761,7 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arriv
   if (questHook) questHook("kill", { mob: m.type });
   updateHud();
 };
+net.onLeaderboard = (rows) => renderLeaderboard(rows);
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 net.onMarketNote = (m) => { // inventory already updated via the econ snapshot; just toast
   if (!m) return;

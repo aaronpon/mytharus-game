@@ -171,6 +171,14 @@ class MytharusRoom extends Room {
       for (const [id, d] of this.tombLoot) if (now - d.at > 180000) { this.tombLoot.delete(id); this.state.tombstones.delete(id); }
     }, 5000);
 
+    // leaderboard: richest accounts (server owns coins)
+    this.onMessage("leaderboard", (client) => {
+      if (this._flood(client)) return;
+      let rows = [];
+      try { rows = store.topAccounts(10).map((r) => ({ name: r.name, coins: r.coins | 0 })); } catch { rows = []; }
+      client.send("leaderboard", { rows });
+    });
+
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
       if (client && inPvpZone(Math.round(p.x), Math.round(p.y))) this.dropTombstone(p, client); // dangerous realm -> drop loot
