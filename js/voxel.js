@@ -10,15 +10,18 @@ function makeOffscreen(w, h) {
   return null;
 }
 
-function shade(hex, face) {
+function shade(hex, face, f = 1) {
   const n = parseInt(hex.slice(1), 16);
   let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   if (face === "top") { r += 14; g += 10; b *= 0.96; }          // warm-lit top
   else if (face === "right") { r *= 0.78; g *= 0.81; b = b * 0.86 + 6; } // cool mid
   else { r *= 0.58; g *= 0.6; b = b * 0.72 + 11; }              // cool sky-shadow (left)
+  r *= f; g *= f; b *= f;                                       // baked AO / value-jitter factor
   const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
   return `rgb(${c(r)},${c(g)},${c(b)})`;
 }
+// cheap deterministic per-voxel hash (for subtle value variation that breaks flat walls)
+function vhash(x, y, z) { let n = ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) >>> 0; n = (n ^ (n >>> 13)) >>> 0; return n / 4294967296; }
 
 // expand boxes -> Map("x,y,z" -> colorHex), tracking grid size
 function buildVoxels(model) {
@@ -90,13 +93,17 @@ export function voxelSprite(name, model, face, E) {
   });
   const has = (x, y, z) => vox.has(x + "," + y + "," + z);
   const face4 = (a, bb, c, d, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); ctx.fill(); };
+  const SZ = Math.max(1, built.sz - 1);
 
   for (const k of keys) {
     const [x, y, z] = k.split(",").map(Number);
     const hex = vox.get(k);
-    if (!has(x, y, z + 1)) face4(sp(x, y, z + 1), sp(x + 1, y, z + 1), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "top"));
-    if (!has(x + 1, y, z)) face4(sp(x + 1, y, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x + 1, y, z + 1), shade(hex, "right"));
-    if (!has(x, y + 1, z)) face4(sp(x, y + 1, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "left"));
+    // baked vertical AO (darker toward the ground) + subtle per-voxel value variation, so
+    // big walls/roofs read with depth + texture instead of flat slabs.
+    const f = (0.7 + 0.4 * (z / SZ)) * (0.95 + 0.1 * vhash(x, y, z));
+    if (!has(x, y, z + 1)) face4(sp(x, y, z + 1), sp(x + 1, y, z + 1), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "top", f));
+    if (!has(x + 1, y, z)) face4(sp(x + 1, y, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x + 1, y, z + 1), shade(hex, "right", f));
+    if (!has(x, y + 1, z)) face4(sp(x, y + 1, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "left", f));
   }
 
   const base = sp(sx / 2, sy / 2, 0); // ground-centre of the model inside the sprite

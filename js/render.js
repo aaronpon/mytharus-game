@@ -535,11 +535,17 @@ export class Renderer {
       }
     }
 
-    // ---- day/night ambient overlay ----
+    // ---- day/night ambient overlay (skipped indoors — interiors have their own light) ----
     const amb = env.ambient;
-    if (amb.a > 0.001) {
+    if (amb.a > 0.001 && !env.inside) {
       ctx.fillStyle = `rgba(${amb.r},${amb.g},${amb.b},${amb.a})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
+    }
+    // ---- cosy interior lighting: warm pool of light around the room, darker corners ----
+    if (env.inside) {
+      const lg = ctx.createRadialGradient(cam.vw / 2, cam.vh * 0.46, cam.vh * 0.12, cam.vw / 2, cam.vh * 0.46, cam.vh * 0.7);
+      lg.addColorStop(0, "rgba(255,210,140,0.16)"); lg.addColorStop(0.55, "rgba(40,28,16,0)"); lg.addColorStop(1, "rgba(10,6,2,0.5)");
+      ctx.fillStyle = lg; ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
 
     // ---- damage flash ----
@@ -672,7 +678,10 @@ export class Renderer {
       return;
     }
     if (p.type === "wall") {
-      this.box(cx, cy, z, p.inner ? 16 : 10, p.inner ? "#caa07a" : "#bfa078", 1, true); // back walls taller, front low so you see in
+      const H = p.inner ? 16 : 10;
+      this.box(cx, cy, z, H, "#6e4a2c", 1, true);             // dark wainscot base
+      this.box(cx, cy - 4 * z, z, H - 4, p.inner ? "#d8c3a0" : "#cbb288", 1, true); // plaster upper
+      this.box(cx, cy - 4 * z, z, 0.6, "#8a6038", 1, true);   // dado rail trim
       return;
     }
     if (p.type === "table") {
@@ -1409,13 +1418,17 @@ export class Renderer {
   // authored front (door + windows) faces the camera (down-left).
   _building(cx, cy, z, b) {
     const model = BUILDING_MODELS[b.model] || BUILDING_MODELS.cottage;
+    // soft contact shadow under the footprint so it sits on the ground, not floats
+    const f = (b.foot || 3), ctx = this.ctx;
+    const sw = f * TILE_W * 0.5 * z, sh = f * TILE_H * 0.5 * z, scy = cy + (f - 1) * (TILE_H / 2) * z * 0.5;
+    const g = ctx.createRadialGradient(cx, scy, 0, cx, scy, sw);
+    g.addColorStop(0, "rgba(0,0,0,0.28)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.save(); ctx.translate(cx, scy); ctx.scale(1, sh / sw); ctx.translate(-cx, -scy);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, scy, sw, 0, 7); ctx.fill(); ctx.restore();
     // sized so a 3-tile footprint covers ~3 tiles on screen (tile = TILE_W*z wide)
     const E = Math.max(4, Math.round(z * 7 * (model.scale || 1)));
     const spr = voxelSprite("bld_" + b.model, model, 2, E);
-    if (spr) {
-      const dx = Math.round(cx - spr.ax), dy = Math.round(cy - spr.ay);
-      this.ctx.drawImage(spr.canvas, dx, dy);
-    }
+    if (spr) ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
   }
 
   // brief red flash on hit — tint a copy of the sprite through itself as a mask
