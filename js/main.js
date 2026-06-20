@@ -41,6 +41,7 @@ const player = {
   fromx: world.spawn.x, fromy: world.spawn.y,
   moveT: 0, stepDist: 1,
   nav: null, // {x,y} tap-to-walk goal
+  mount: null, // current mount type (e.g. "horse") — faster movement; rare mob drop
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
   equip: { kind: "tool", tool: "hoe" }, // what's shown in the hand
   health: 100, maxHealth: 100,
@@ -252,6 +253,7 @@ function attackMobs(t) {
     flash(`${def.label} defeated!`); floatText(best.x, best.y, `+${def.meat} meat`, "#e09078");
     spawnParticles(best.x, best.y, def.blood, 12, 30);
     gainXp("combat", 12 + (best.maxHp || 30) * 0.3);
+    if (Math.random() < 0.025) grantMount(); // rare mount drop
     if (questHook) questHook("kill", { mob: best.type });
   } else flash(`Hit the ${def.label.toLowerCase()}`);
   return true;
@@ -334,6 +336,7 @@ function saveGame() {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, gen: GEN_VERSION, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
+      mount: player.mount,
       weaponTier: player.weaponTier, armorTier: player.armorTier,
       weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
       skills: player.skills, quests,
@@ -371,6 +374,7 @@ function loadGame() {
     else placePlayer(world.spawn.x, world.spawn.y);
     if (typeof d.health === "number") player.health = d.health;
     if (typeof d.energy === "number") player.energy = d.energy;
+    player.mount = d.mount || null;
     player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
     inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
     inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
@@ -960,7 +964,7 @@ function update(dt) {
     }
   }
   if (player.moving) {
-    player.moveT += dt / (MOVE_TIME * (player.stepDist || 1));
+    player.moveT += dt / (MOVE_TIME * (player.stepDist || 1)) * (player.mount ? 1.7 : 1); // mounts move ~70% faster
     player.animT += dt;
     if (player.moveT >= 1) {
       player.gx = player.tx; player.gy = player.ty;
@@ -1443,11 +1447,41 @@ function addChat(name, text) {
   if (name) setBubble(name, text); // also float it above that player's head
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+// ---- mounts (rare mob drop): faster movement until you /dismount ----
+const MOUNTS = ["horse", "stag", "boar"];
+function grantMount() {
+  if (player.mount) return;
+  player.mount = MOUNTS[Math.floor(Math.random() * MOUNTS.length)];
+  playSfx("levelup"); toast(`🐴 You tamed a ${player.mount}! Faster travel — /dismount to release.`);
+  saveGame();
+}
+function dismount() { if (player.mount) { player.mount = null; toast("Released your mount"); saveGame(); } }
+
+// slash commands typed into chat
+function handleCommand(text) {
+  const parts = text.slice(1).split(/\s+/);
+  const cmd = (parts[0] || "").toLowerCase();
+  if (cmd === "who") {
+    const names = [username, ...net.others().map((o) => o.name)].filter(Boolean);
+    toast(`👥 Here (${names.length}): ${names.join(", ")}`);
+  } else if (cmd === "help") {
+    toast("Commands: /who · /pickup · /dismount · /sound · /help");
+  } else if (cmd === "pickup") {
+    makeFire(); // toggles: picks up a campfire you're facing
+  } else if (cmd === "dismount") {
+    if (player.mount) dismount(); else toast("You're not mounted");
+  } else if (cmd === "sound" || cmd === "mute") {
+    toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on");
+  } else {
+    toast(`Unknown command: /${cmd}`);
+  }
+}
 chatInputEl.addEventListener("keydown", (e) => {
   e.stopPropagation();
   if (e.key === "Enter") {
     const text = chatInputEl.value.trim();
-    if (text) { net.sendChat(text); setBubble(username, text); if (!net.connected) addChat(username, text); }
+    if (text && text[0] === "/") handleCommand(text);
+    else if (text) { net.sendChat(text); setBubble(username, text); if (!net.connected) addChat(username, text); }
     chatInputEl.value = "";
     chatInputEl.blur();
   } else if (e.key === "Escape") {
@@ -1702,6 +1736,7 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arriv
   playMobSfx(m.type); playSfx("coin");
   flash(`${def.label} defeated!`);
   gainXp("combat", 12);
+  if (Math.random() < 0.025) grantMount(); // rare mount drop
   if (questHook) questHook("kill", { mob: m.type });
   updateHud();
 };

@@ -1046,9 +1046,11 @@ export class Renderer {
     const shirt = A.shirt || DEFAULT_LOOK.shirt;
     const pants = A.pants || DEFAULT_LOOK.pants;
     const sleeve = hexShade(shirt, 0.88);
+    const mount = pl.mount ? 6 * z : 0; // ride height: lift the rider onto the steed
+    if (pl.mount) this._steed(cx, cy, z, pl.mount, pl.moving ? pl.animT : 0);
     const bob = pl.moving ? Math.abs(Math.sin(pl.animT * 9)) * 2 * z : 0;
     this._shadow(cx, cy, z, 7);
-    const by = cy - bob;
+    const by = cy - bob - mount;
     this.box(cx, by, z, 9, pants, 0.34, true);          // trousers
     this.box(cx, by - 9 * z, z, 7, shirt, 0.34, true);  // shirt
     if (pl.armorTier > 0) this._armor(cx, by, z, pl.armorTier); // worn armour
@@ -1462,6 +1464,21 @@ export class Renderer {
       ctx.fillStyle = `rgba(195,232,250,${(0.85 * (1 - ph * 0.6)).toFixed(2)})`;
       ctx.beginPath(); ctx.arc(px, py, Math.max(0.6, (1.7 - ph) * z), 0, 7); ctx.fill();
     }
+  }
+
+  // a simple 4-legged mount the player rides (faster travel)
+  _steed(cx, cy, z, type, animT) {
+    const col = type === "stag" ? "#9a6e3e" : type === "boar" ? "#534334" : "#6e4a2e";
+    const dark = hexShade(col, 0.7), leg = hexShade(col, 0.62);
+    this._shadow(cx, cy, z, 10);
+    const sw = animT ? Math.sin(animT * 9) * 1.6 * z : 0;
+    this.box(cx - 5 * z, cy + 1 * z + sw, z, 5, leg, 0.1, true); this.box(cx + 5 * z, cy + 1 * z - sw, z, 5, leg, 0.1, true);
+    this.box(cx - 3 * z, cy + 3 * z - sw, z, 5, leg, 0.1, true); this.box(cx + 3 * z, cy + 3 * z + sw, z, 5, leg, 0.1, true);
+    this.box(cx, cy, z, 6, col, 0.6, true);                 // body
+    this.box(cx, cy - 2 * z, z, 1, dark, 0.62, true);       // saddle band
+    this.box(cx - 6 * z, cy - 1 * z, z, 6, col, 0.22, true); // head/neck (toward camera)
+    if (type === "stag") { this.box(cx - 6 * z, cy - 7 * z, z, 3, "#caa46a", 0.1, true); } // antlers
+    this.box(cx + 7 * z, cy - 1 * z, z, 4, dark, 0.08, true); // tail
   }
 
   // a death-drop headstone (glows so you can find your loot)
