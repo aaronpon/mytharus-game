@@ -78,14 +78,19 @@ defineTypes(Mob, {
   moving: "boolean",
 });
 
+// a death-drop left in a dangerous realm; the actual items live server-side (this.tombLoot)
+class Tombstone extends Schema {}
+defineTypes(Tombstone, { x: "number", y: "number", owner: "string", count: "uint16" });
+
 class State extends Schema {
   constructor() {
     super();
     this.players = new MapSchema();
     this.mobs = new MapSchema();
+    this.tombstones = new MapSchema();
   }
 }
-defineTypes(State, { players: { map: Player }, mobs: { map: Mob } });
+defineTypes(State, { players: { map: Player }, mobs: { map: Mob }, tombstones: { map: Tombstone } });
 
 // ---- room ----
 class MytharusRoom extends Room {
@@ -120,8 +125,55 @@ class MytharusRoom extends Room {
       return ++r.n > 60; // >60 msgs/sec from one client -> drop the excess
     };
 
+    // ---- tombstones / death-drops ----
+    this.tombLoot = new Map(); // tombId -> { loot:{id:qty}, owner, at }
+    this.tombSeq = 1;
+    // drop ~half of each carried stack into a tombstone at the death spot (dangerous realms only)
+    this.dropTombstone = (p, client) => {
+      const acct = this.accts.get(client.sessionId);
+      if (!acct) return;
+      econ.ensureEcon(acct);
+      const inv = acct.inv, loot = {};
+      let total = 0;
+      const drain = (obj, prefix) => {
+        for (const k in obj) {
+          if (k === "__init") continue;
+          const drop = Math.floor((obj[k] || 0) / 2);
+          if (drop > 0 && econ.take(acct, prefix + k, drop)) { loot[prefix + k] = drop; total += drop; }
+        }
+      };
+      drain(inv.items, ""); drain(inv.produce, "p_"); drain(inv.fish, "f_");
+      if (total <= 0) return;
+      const id = String(this.tombSeq++);
+      const tomb = new Tombstone();
+      tomb.x = Math.round(p.x); tomb.y = Math.round(p.y); tomb.owner = p.name; tomb.count = Math.min(65535, total);
+      this.state.tombstones.set(id, tomb);
+      this.tombLoot.set(id, { loot, owner: p.name, at: Date.now() });
+      const pl = this.state.players.get(client.sessionId);
+      if (pl) this.afterEcon(client, pl, acct); // push the reduced inventory to the victim
+    };
+    this.onMessage("loottomb", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      const id = m && String(m.id);
+      const tomb = id && this.state.tombstones.get(id);
+      const data = id && this.tombLoot.get(id);
+      if (!p || !tomb || !data) return;
+      if (Math.hypot(p.x - tomb.x, p.y - tomb.y) > 2.2) return;          // must be adjacent
+      if (data.owner !== p.name && Date.now() - data.at < 60000) return; // owner-only for 60s, then anyone
+      const acct = this.accts.get(client.sessionId);
+      if (acct) { for (const k in data.loot) econ.give(acct, k, data.loot[k]); this.afterEcon(client, p, acct); }
+      this.state.tombstones.delete(id); this.tombLoot.delete(id);
+    });
+    // expire tombstones after 3 minutes (loot lost)
+    this.clock.setInterval(() => {
+      const now = Date.now();
+      for (const [id, d] of this.tombLoot) if (now - d.at > 180000) { this.tombLoot.delete(id); this.state.tombstones.delete(id); }
+    }, 5000);
+
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
+      if (client && inPvpZone(Math.round(p.x), Math.round(p.y))) this.dropTombstone(p, client); // dangerous realm -> drop loot
       p.health = 100; p.x = SPAWN.x; p.y = SPAWN.y; p.inside = false;
       if (client) client.send("died", { by: by || "" });
     };

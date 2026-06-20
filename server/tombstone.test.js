@@ -1,0 +1,55 @@
+// Tombstone / death-drop test — dying in a PvP realm drops half your stacks into a
+// tombstone at the death spot; looting it returns the items (server-authoritative).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "colyseus.js";
+
+process.env.MYTHARUS_DB = "/tmp/mytharus-tomb-test.db";
+process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
+process.env.MYTHARUS_NO_MOBS = "1";
+const { createServer } = await import("./index.js");
+const { sign } = await import("./token.js");
+
+const PORT = 2605, URL = `ws://localhost:${PORT}`;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let gs;
+before(async () => { gs = createServer(); await gs.listen(PORT); });
+after(async () => { await gs.gracefullyShutdown(false); });
+
+test("dying in the wilderness drops a tombstone; looting it returns the items", async () => {
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Ghost", token: sign("Ghost"), map: "1_0", x: 30, y: 10 });
+  let inv = {}; r.onMessage("econ", (s) => { inv = s.items || {}; });
+  await wait(400);
+  for (let i = 0; i < 5; i++) { r.send("econ_gather", { kind: "wood" }); await wait(300); } // past the 250ms gather cooldown
+  r.send("econ_query"); await wait(200);
+  const woodBefore = inv.wood || 0;
+  assert.ok(woodBefore >= 6, `has wood to drop (got ${woodBefore})`);
+
+  // stand in the PvP zone and take lethal damage (mobhit is clamped to 40/ hit)
+  r.send("move", { x: 30, y: 10 }); await wait(150);
+  for (let i = 0; i < 3; i++) { r.send("mobhit", { dmg: 40 }); await wait(120); }
+  await wait(300);
+  assert.equal(r.state.tombstones.size, 1, "a tombstone was created on death");
+  let tombId; r.state.tombstones.forEach((t, id) => { tombId = id; });
+  r.send("econ_query"); await wait(200);
+  assert.ok((inv.wood || 0) < woodBefore, "lost wood into the tombstone");
+
+  // walk to the tombstone and loot it
+  const t = r.state.tombstones.get(tombId);
+  r.send("move", { x: t.x, y: t.y }); await wait(150);
+  r.send("loottomb", { id: tombId }); await wait(300);
+  assert.equal(r.state.tombstones.size, 0, "tombstone removed after looting");
+  r.send("econ_query"); await wait(200);
+  assert.equal(inv.wood || 0, woodBefore, "looting returned the dropped wood");
+  await r.leave();
+});
+
+test("a safe-realm death drops NO tombstone", async () => {
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Safe", token: sign("Safe"), map: "1_1", x: 40, y: 40 });
+  await wait(300);
+  r.send("move", { x: 40, y: 40 }); await wait(120);          // town centre = safe
+  for (let i = 0; i < 3; i++) { r.send("mobhit", { dmg: 40 }); await wait(120); }
+  await wait(250);
+  assert.equal(r.state.tombstones.size, 0, "no tombstone in a safe realm");
+  await r.leave();
+});

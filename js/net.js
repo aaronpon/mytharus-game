@@ -41,6 +41,13 @@ export class Net {
     this.room.state.mobs.forEach((m, id) => out.push({ id, type: m.type, x: m.x, y: m.y, facing: m.facing, hp: m.hp, maxHp: m.maxHp, moving: m.moving }));
     return out;
   }
+  serverTombs() {
+    if (!this.connected || !this.room || !this.room.state || !this.room.state.tombstones) return [];
+    const out = [];
+    this.room.state.tombstones.forEach((t, id) => out.push({ id, x: t.x, y: t.y, owner: t.owner, count: t.count }));
+    return out;
+  }
+  sendLootTomb(id) { if (this.connected && this.room) this.room.send("loottomb", { id }); }
   // the local player's server-authoritative marketplace coin balance (null if offline)
   selfCoins() {
     if (!this.connected || !this.room || !this.room.state) return null;

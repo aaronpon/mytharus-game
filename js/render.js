@@ -461,6 +461,9 @@ export class Renderer {
     if (env.mobs) {
       for (const m of env.mobs) ents.push({ d: m.x + m.y + 0.03, gx: m.x, gy: m.y, kind: "mob", data: m });
     }
+    if (env.tombstones) {
+      for (const tb of env.tombstones) ents.push({ d: tb.x + tb.y + 0.02, gx: tb.x, gy: tb.y, kind: "tomb", data: tb });
+    }
 
     // map sharding: don't draw entities outside the current piece (no floating
     // houses/mobs/players over the void beyond the edge)
@@ -488,6 +491,7 @@ export class Renderer {
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
       else if (e.kind === "building") this._building(cx, cy, z, e.data);
       else if (e.kind === "fountain") this._fountain(cx, cy, z);
+      else if (e.kind === "tomb") this._tombstone(cx, cy, z, e.data);
     }
 
     // ---- particles (wood chips / stone / harvest) ----
@@ -1458,6 +1462,19 @@ export class Renderer {
       ctx.fillStyle = `rgba(195,232,250,${(0.85 * (1 - ph * 0.6)).toFixed(2)})`;
       ctx.beginPath(); ctx.arc(px, py, Math.max(0.6, (1.7 - ph) * z), 0, 7); ctx.fill();
     }
+  }
+
+  // a death-drop headstone (glows so you can find your loot)
+  _tombstone(cx, cy, z, tb) {
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 8);
+    const g = ctx.createRadialGradient(cx, cy - 4 * z, 0, cx, cy - 4 * z, 15 * z);
+    g.addColorStop(0, "rgba(150,200,255,0.2)"); g.addColorStop(1, "rgba(150,200,255,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy - 4 * z, 15 * z, 0, 7); ctx.fill(); // ghostly glow
+    this.box(cx, cy + 2 * z, z, 2, "#5a4a36", 0.7, true);          // grave mound
+    this.box(cx, cy, z, 11, "#8a8f92", 0.4, true);                 // headstone
+    this.box(cx, cy - 11 * z, z, 2, "#9aa0a2", 0.46, true);        // rounded cap
+    ctx.fillStyle = "#5a5e60"; ctx.fillRect(cx - z, cy - 9 * z, 2 * z, 6 * z); ctx.fillRect(cx - 3 * z, cy - 8 * z, 6 * z, 2 * z); // cross
   }
 
   // authored front (door + windows) faces the camera (down-left).

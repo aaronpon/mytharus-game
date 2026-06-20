@@ -798,6 +798,11 @@ function frontTile() {
 }
 
 function interact() {
+  // loot a nearby tombstone (your death-drop)
+  if (!inside && net.connected && env.tombstones) {
+    const tomb = env.tombstones.find((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
+    if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted your tombstone"); return; }
+  }
   if (nearBin()) { openShop(); return; }
   if (nearTrader()) { openTrader(); return; }
   if (nearBank()) { openBank(); return; }
@@ -1109,6 +1114,7 @@ function update(dt) {
     updateMobs(dt);
     env.mobs = inside ? [] : mobs;
   }
+  env.tombstones = (!inside && net.connected) ? net.serverTombs() : [];
   updateFishing(dt);
   env.fishing = fishing;
   if (env.hurt > 0) env.hurt -= dt;
