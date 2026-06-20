@@ -16,7 +16,17 @@ let inside = false;
 // ---- map sharding: the 80×80 world is split into 40×40 quadrant "maps", each its own
 // server room (fewer mobs/players per map). Crossing a quadrant edge loads the next map. ----
 const MAP_SIZE = 40;
+const MAP_EDGE = 6;    // hysteresis: you must walk this far PAST the 40-line to load the next map
 const mapIdFor = (gx, gy) => `${Math.max(0, Math.min(1, Math.floor(gx / MAP_SIZE)))}_${Math.max(0, Math.min(1, Math.floor(gy / MAP_SIZE)))}`;
+// hysteresis version: keep the current map until the player is clearly into the next one,
+// so walking around near a border (incl. the central hub) doesn't thrash/flash.
+function nextMap(gx, gy) {
+  if (clientMap === null) return mapIdFor(gx, gy);
+  let [qx, qy] = clientMap.split("_").map(Number);
+  if (qx === 0 && gx >= MAP_SIZE + MAP_EDGE) qx = 1; else if (qx === 1 && gx < MAP_SIZE - MAP_EDGE) qx = 0;
+  if (qy === 0 && gy >= MAP_SIZE + MAP_EDGE) qy = 1; else if (qy === 1 && gy < MAP_SIZE - MAP_EDGE) qy = 0;
+  return `${qx}_${qy}`;
+}
 let clientMap = null;  // the quadrant map we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 const renderer = new Renderer(canvas);
@@ -895,7 +905,7 @@ function update(dt) {
   cam.follow(player.gx, player.gy);
   env.exits = null;
   if (!inside) {
-    const mid = mapIdFor(player.gx, player.gy);
+    const mid = nextMap(player.gx, player.gy); // hysteresis: only changes when clearly in the next quadrant
     if (clientMap !== null && mid !== clientMap) {
       env.secFlash = 0.6;                                   // load transition
       if (net.connected) net.switchMap(mid, player.gx, player.gy);
