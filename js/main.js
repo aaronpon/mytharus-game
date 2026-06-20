@@ -855,11 +855,11 @@ function teleportTo(tx, ty) {
 // crossing a connecting edge teleports into the next piece; a world edge is a wall.
 // returns "tp" (teleported), "block" (wall), or null (not at an edge).
 function edgeCross(ntx, nty) {
-  const b = mapBounds(clientMap);
-  if (ntx >= b.x1) { if (b.x1 >= 80) return "block"; teleportTo(b.x1 + 2, Math.round(player.gy)); return "tp"; }
-  if (ntx < b.x0)  { if (b.x0 <= 0) return "block"; teleportTo(b.x0 - 3, Math.round(player.gy)); return "tp"; }
-  if (nty >= b.y1) { if (b.y1 >= 80) return "block"; teleportTo(Math.round(player.gx), b.y1 + 2); return "tp"; }
-  if (nty < b.y0)  { if (b.y0 <= 0) return "block"; teleportTo(Math.round(player.gx), b.y0 - 3); return "tp"; }
+  const b = mapBounds(clientMap); // land ON the new piece's entry edge (the boundary tile)
+  if (ntx >= b.x1) { if (b.x1 >= 80) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
+  if (ntx < b.x0)  { if (b.x0 <= 0) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
+  if (nty >= b.y1) { if (b.y1 >= 80) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
+  if (nty < b.y0)  { if (b.y0 <= 0) return "block"; teleportTo(Math.round(player.gx), b.y0 - 1); return "tp"; }
   return null;
 }
 
