@@ -299,6 +299,7 @@ function updateFishing(dt) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
+const GEN_VERSION = 2; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -312,7 +313,7 @@ function saveGame() {
     const crops = [];
     for (const [i, c] of world.crops) crops.push([i, c.crop, c.stage, c.growth, c.watered ? 1 : 0]);
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v: 1, seed: world.seed, name: username,
+      v: 1, gen: GEN_VERSION, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
       weaponTier: player.weaponTier, armorTier: player.armorTier,
       weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
@@ -334,14 +335,18 @@ function loadGame() {
   try {
     const d = JSON.parse(raw);
     if (!d || d.seed !== world.seed) return false;
-    if (Array.isArray(d.ground) && d.ground.length === world.ground.length) world.ground.set(d.ground);
-    world.props.fill(null);
-    for (const [i, t, v, hp, b] of d.props || []) {
-      world.props[i] = { type: t, variant: v, hp, berries: !!b };
-      if (t === "stump") world.props[i].regrowAt = performance.now() / 1000 + TREE_REGROW;
+    // Only restore saved terrain/props/crops if they came from the SAME map generation.
+    // After a map redesign (GEN_VERSION bump), keep the freshly-generated world instead.
+    if (d.gen === GEN_VERSION) {
+      if (Array.isArray(d.ground) && d.ground.length === world.ground.length) world.ground.set(d.ground);
+      world.props.fill(null);
+      for (const [i, t, v, hp, b] of d.props || []) {
+        world.props[i] = { type: t, variant: v, hp, berries: !!b };
+        if (t === "stump") world.props[i].regrowAt = performance.now() / 1000 + TREE_REGROW;
+      }
+      world.crops.clear();
+      for (const [i, c, s, g, w] of d.crops || []) if (CROPS[c]) world.crops.set(i, { crop: c, stage: s, growth: g, watered: !!w });
     }
-    world.crops.clear();
-    for (const [i, c, s, g, w] of d.crops || []) if (CROPS[c]) world.crops.set(i, { crop: c, stage: s, growth: g, watered: !!w });
     // restore saved position, but if the map changed under them (now water/lava/void), respawn home
     if (typeof d.px === "number" && !world.isSolid(Math.round(d.px), Math.round(d.py))) placePlayer(d.px, d.py);
     else placePlayer(world.spawn.x, world.spawn.y);
