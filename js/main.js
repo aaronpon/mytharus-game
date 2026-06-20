@@ -890,25 +890,15 @@ function update(dt) {
     }
   }
 
-  if (inside) {
-    cam.follow(player.gx, player.gy); // interiors are small — follow normally
-    env.exits = null;
-  } else {
-    // lock the camera to the current section's centre; slide to it when the section
-    // changes (so crossing an edge scrolls to the next screen).
+  // Camera follows the player; crossing into a new section plays a quick "load" fade
+  // (one shared world underneath — the fade just signals you've entered a new section).
+  cam.follow(player.gx, player.gy);
+  env.exits = null;
+  if (!inside) {
     const sx = Math.max(0, Math.min(NSEC - 1, Math.floor(player.gx / SECTION)));
     const sy = Math.max(0, Math.min(NSEC - 1, Math.floor(player.gy / SECTION)));
-    if (sx !== curSec.x || sy !== curSec.y) { curSec.x = sx; curSec.y = sy; env.secFlash = 0.3; }
-    const c = gridToWorld(sx * SECTION + (SECTION - 1) / 2, sy * SECTION + (SECTION - 1) / 2);
-    const k = 1 - Math.exp(-dt * 7);
-    cam.x += (c.x - cam.x) * k; cam.y += (c.y - cam.y) * k;
-    const x0 = sx * SECTION, y0 = sy * SECTION, edge = 4;
-    env.exits = { // a neighbour section exists in that grid direction AND we're near its edge
-      px: sx < NSEC - 1 && player.gx > x0 + SECTION - edge, // +x -> screen SE
-      py: sy < NSEC - 1 && player.gy > y0 + SECTION - edge, // +y -> screen SW
-      nx: sx > 0 && player.gx < x0 + edge,                  // -x -> screen NW
-      ny: sy > 0 && player.gy < y0 + edge,                  // -y -> screen NE
-    };
+    if (curSec.x !== -1 && (sx !== curSec.x || sy !== curSec.y)) env.secFlash = 0.55; // entered a new section
+    curSec.x = sx; curSec.y = sy;
   }
   if (env.secFlash > 0) env.secFlash -= dt;
 

@@ -419,11 +419,11 @@ export class Renderer {
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
 
-    // ---- section edge arrows (you can walk to the next screen this way) ----
+    // ---- section edge arrows (only when the camera locks per-section) ----
     if (env.exits) this._sectionArrows(env, cam);
-    // brief darken when sliding to a new section
+    // "loading" fade when entering a new section
     if (env.secFlash > 0) {
-      ctx.fillStyle = `rgba(8,10,8,${Math.min(0.5, env.secFlash * 1.4)})`;
+      ctx.fillStyle = `rgba(6,8,6,${Math.min(0.82, env.secFlash * 1.7)})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
   }
