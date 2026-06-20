@@ -276,6 +276,7 @@ export class Renderer {
         } else if (t === T.SAND) {
           // sandy bank with a little voxel thickness
           this.box(cx, cy + 3 * z, z, 3, PAL.sandTop, 1, false);
+          this._sandDetail(cx, cy, z, gx, gy); // pebbles / ripples
         } else if (t === T.DIRT) {
           this._cachedFlat(cx, cy, z, PAL.dirtTop, PAL.dirtGrid, 1, true);
         } else if (t === T.STONE) {
@@ -289,14 +290,15 @@ export class Renderer {
           this._cachedFlat(cx, cy, z, c && c.watered ? PAL.tilledWet : PAL.tilledTop, PAL.tilledGrid, 1, true);
         } else if (t === T.SNOW) {
           this._cachedFlat(cx, cy, z, "#eef3f7", "rgba(150,170,190,0.5)", 1, true);
+          this._snowDetail(cx, cy, z, gx, gy);
         } else if (t === T.DGRASS) {
           this._cachedFlat(cx, cy, z, "#2f4a2c", "rgba(20,34,18,0.6)", 1, true);
+          this._wildDetail(cx, cy, z, gx, gy);
         } else if (t === T.CHARCOAL) {
           this._cachedFlat(cx, cy, z, "#3a322e", "rgba(20,16,14,0.6)", 1, true);
+          this._emberDetail(cx, cy, z, gx, gy);
         } else if (t === T.LAVA) {
-          this.flat(cx, cy + 3 * z, z, "#5a1c0e", null, 1); // dark base
-          const glow = 0.5 + 0.5 * Math.sin(wave * 2 + gx * 0.8 + gy * 0.6);
-          this.flat(cx, cy + 1.5 * z, z, glow > 0.6 ? "#ff8a2a" : "#e0541a", null, 1); // molten, pulsing
+          this._lavaTile(cx, cy, z, gx, gy, wave);
         } else {
           const v = (hash2(gx, gy, 1) * PAL.grassTop.length) | 0;
           this._cachedFlat(cx, cy, z, PAL.grassTop[v], PAL.grassGrid, 1, true);
@@ -349,7 +351,9 @@ export class Renderer {
     // map sharding: don't draw entities outside the current piece (no floating
     // houses/mobs/players over the void beyond the edge)
     const cl = env.clip;
-    const vis = cl ? ents.filter((e) => e.gx >= cl.x0 - 1 && e.gx <= cl.x1 + 1 && e.gy >= cl.y0 - 1 && e.gy <= cl.y1 + 1) : ents;
+    // clip entities to EXACTLY the ground-drawn range (no margin) — a structure one tile
+    // past the drawn ground has nothing under it and would float over the void.
+    const vis = cl ? ents.filter((e) => e.gx >= cl.x0 && e.gx <= cl.x1 && e.gy >= cl.y0 && e.gy <= cl.y1) : ents;
     vis.sort((a, b) => a.d - b.d);
     for (const e of vis) {
       if (e.kind === "house") { this._house(cam, z, world); continue; }
@@ -587,11 +591,10 @@ export class Renderer {
     }
     const bio = biomeAt(gx, gy);
     if (p.type === "tree") {
-      const v = (p.variant || 0) % 3;
       this._shadow(cx, cy, z, 11);
-      const pal = bio === "snow" ? { g1: "#dbe7ef", g2: "#eef5fa", tip: "#ffffff", trunk: "#574330" }
-        : bio === "wilderness" ? { g1: "#1e3a22", g2: "#284a2b", tip: "#356030", trunk: "#34261a" } : null;
-      this._treeShape(cx, cy, z, v, pal);
+      if (bio === "snow") this._pineShape(cx, cy, z, p.variant || 0, gx, gy);          // conical snowy spruce
+      else if (bio === "wilderness") this._gnarledShape(cx, cy, z, p.variant || 0, gx, gy); // twisted dark tree
+      else this._treeShape(cx, cy, z, (p.variant || 0) % 3);                           // round oak
     } else if (p.type === "cactus") {
       this._cactus(cx, cy, z, p.variant || 0);
     } else if (p.type === "deadbush") {
@@ -957,6 +960,79 @@ export class Renderer {
       this.box(cx + 6 * z, ty - 5 * z, z, 10, g1, 0.48, true);
       this.box(cx, ty - 12 * z, z, 10, g2, 0.54, true);
       this.box(cx - 2 * z, ty - 20 * z, z, 6, tip, 0.3, true);
+    }
+  }
+
+  // conical snow-laden spruce — stacked shrinking tiers + snowy caps, size-jittered
+  _pineShape(cx, cy, z, v, gx, gy) {
+    const s = 0.8 + hash2(gx, gy, 41) * 0.55;
+    const trunkH = (9 + (v % 3) * 2) * s;
+    this.box(cx, cy, z, trunkH, "#5a4330", 0.24, true);
+    let ty = cy - trunkH * z;
+    const tiers = 4 + (v % 2);
+    for (let i = 0; i < tiers; i++) {
+      const fp = (0.92 - i * (0.62 / tiers)) * s;            // shrink upward -> cone
+      this.box(cx, ty, z, 6.5 * s, i % 2 ? "#387d55" : "#2e6a4a", fp, true); // green tier
+      this.box(cx, ty + 1.5 * s * z, z, 1.6 * s, "#e6f0f6", fp * 0.96, true); // snow ledge under it
+      ty -= 5 * s * z;
+    }
+    this.box(cx, ty, z, 4 * s, "#eef5fa", 0.16 * s, true);   // snowy pointed tip
+  }
+
+  // twisted dark-forest tree — leaning trunk, sparse irregular dark canopy, a dead branch
+  _gnarledShape(cx, cy, z, v, gx, gy) {
+    const s = 0.85 + hash2(gx, gy, 43) * 0.5;
+    const lean = (hash2(gx, gy, 47) - 0.5) * 7 * z;
+    const trunkH = (15 + (v % 3) * 5) * s;
+    this.box(cx, cy, z, trunkH, "#34261a", 0.26, true);
+    this.box(cx - 5 * z, cy - trunkH * 0.55 * z, z, 5 * s, "#2c2018", 0.1, true); // dead side branch
+    const ty = cy - trunkH * z;
+    this.box(cx + lean, ty, z, 9 * s, "#1e3a22", 0.6 * s, true);
+    this.box(cx + lean - 6 * z, ty - 3 * z, z, 7 * s, "#284a2b", 0.4 * s, true);
+    this.box(cx + lean + 6 * z, ty - 5 * z, z, 7 * s, "#22401f", 0.4 * s, true);
+    this.box(cx + lean, ty - 9 * z, z, 7 * s, "#2e5230", 0.42 * s, true);
+  }
+
+  // ---- per-biome ground detail (sparse, deterministic per tile) ----
+  _snowDetail(cx, cy, z, gx, gy) {
+    const h = hash2(gx, gy, 19), ctx = this.ctx;
+    if (h > 0.72) { ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(cx + (hash2(gx, gy, 23) - 0.5) * 16 * z, cy + (hash2(gx, gy, 29) - 0.5) * 8 * z, 1.5 * z, 1.5 * z); } // sparkle
+    else if (h > 0.58) this.box(cx + (h - 0.6) * 30 * z, cy, z, 2, "#f8fbfd", 0.16, true); // snow mound
+  }
+  _wildDetail(cx, cy, z, gx, gy) {
+    const h = hash2(gx, gy, 21), ctx = this.ctx;
+    if (h > 0.6) { ctx.strokeStyle = "#1f3a22"; ctx.lineWidth = Math.max(1, 1.1 * z); ctx.lineCap = "round"; const ox = (hash2(gx, gy, 27) - 0.5) * 14 * z; for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + (i - 1) * 0.5; ctx.beginPath(); ctx.moveTo(cx + ox, cy); ctx.lineTo(cx + ox + Math.cos(a) * 5 * z, cy + Math.sin(a) * 6 * z); ctx.stroke(); } } // dark fern
+    else if (h > 0.5) { ctx.fillStyle = "rgba(150,170,120,0.45)"; ctx.fillRect(cx + (h - 0.55) * 30 * z, cy, 1.4 * z, 1.4 * z); }
+  }
+  _emberDetail(cx, cy, z, gx, gy) {
+    const h = hash2(gx, gy, 25), ctx = this.ctx;
+    if (h > 0.66) { ctx.strokeStyle = "rgba(255,110,30,0.55)"; ctx.lineWidth = Math.max(1, z); ctx.beginPath(); ctx.moveTo(cx - 6 * z, cy); ctx.lineTo(cx + 2 * z, cy + 2 * z); ctx.lineTo(cx + 7 * z, cy - 1 * z); ctx.stroke(); } // glowing crack
+    else if (h > 0.54) { ctx.fillStyle = "rgba(255,150,40,0.7)"; ctx.fillRect(cx + (hash2(gx, gy, 31) - 0.5) * 14 * z, cy, 1.5 * z, 1.5 * z); } // ember
+  }
+  _sandDetail(cx, cy, z, gx, gy) {
+    const h = hash2(gx, gy, 17), ctx = this.ctx;
+    if (h > 0.74) { ctx.fillStyle = "rgba(120,100,70,0.5)"; ctx.fillRect(cx + (hash2(gx, gy, 33) - 0.5) * 16 * z, cy + (hash2(gx, gy, 37) - 0.5) * 8 * z, 1.7 * z, 1.7 * z); } // pebble
+    else if (h > 0.6) { ctx.strokeStyle = "rgba(210,190,150,0.55)"; ctx.lineWidth = Math.max(1, z); ctx.beginPath(); ctx.moveTo(cx - 8 * z, cy); ctx.lineTo(cx + 8 * z, cy - 2 * z); ctx.stroke(); } // sand ripple
+  }
+  // varied lava: bright molten pools vs cooling crust w/ glowing cracks + rising embers
+  _lavaTile(cx, cy, z, gx, gy, wave) {
+    const ctx = this.ctx, h = hash2(gx, gy, 7);
+    this.flat(cx, cy + 3 * z, z, "#360c05", null, 1); // dark crust base
+    const glow = 0.5 + 0.5 * Math.sin(wave * 2 + gx * 0.8 + gy * 0.6 + h * 6.28);
+    if (h > 0.42) { // molten pool
+      this.flat(cx, cy + 1.7 * z, z, glow > 0.5 ? "#ff9a36" : "#ec6418", null, 1);
+      this.flat(cx, cy + 0.9 * z, z, glow > 0.66 ? "#ffe27a" : "#ff8a2a", null, 0.5); // hot core
+    } else { // cooling crust w/ glowing cracks
+      this.flat(cx, cy + 2.3 * z, z, "#561f10", null, 1);
+      ctx.strokeStyle = `rgba(255,${(120 + glow * 110) | 0},40,${(0.4 + glow * 0.4).toFixed(2)})`;
+      ctx.lineWidth = Math.max(1, 1.3 * z); ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(cx - 13 * z, cy - z); ctx.lineTo(cx - 3 * z, cy + 2 * z); ctx.lineTo(cx + 7 * z, cy - 2 * z); ctx.lineTo(cx + 13 * z, cy + z); ctx.stroke();
+    }
+    if (h > 0.82) { // rising ember
+      const t = (wave * 0.5 + h) % 1;
+      ctx.globalAlpha = 0.8 * (1 - t); ctx.fillStyle = "#ffd24a";
+      ctx.beginPath(); ctx.arc(cx + (h - 0.82) * 40 * z - 4 * z, cy - t * 18 * z, 1.4 * z, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
     }
   }
 

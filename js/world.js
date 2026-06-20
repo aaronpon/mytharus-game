@@ -276,21 +276,21 @@ export class World {
       const g = this.ground[i];
       if (g === T.STONE || g === T.WOOD || g === T.DOCK) continue;
       const r = hash2(x, y, 13), r2 = hash2(x, y, 29);
-      if (bio === "snow") {                                     // snowy spruce + boulders + dead shrubs
-        if (r > 0.85) this.props[i] = { type: "tree", variant: 0 };
-        else if (r > 0.80) this.props[i] = { type: "rock", variant: 0 };
+      if (bio === "snow") {                                     // snowy pines + boulders + dead shrubs
+        if (r > 0.84) this.props[i] = { type: "tree", variant: (r2 * 3) | 0 };
+        else if (r > 0.79) this.props[i] = { type: "rock", variant: 0 };
         else if (r > 0.74) this.props[i] = { type: "deadbush" };
       } else if (bio === "desert") {                            // cacti, dead bushes, rocks
         if (r > 0.90) this.props[i] = { type: "cactus", variant: (r2 * 3) | 0 };
         else if (r > 0.83) this.props[i] = { type: "deadbush" };
-        else if (r > 0.80) this.props[i] = { type: "rock", variant: 0 };
+        else if (r > 0.79) this.props[i] = { type: "rock", variant: (r2 > 0.5 ? 0 : 2) };
       } else if (bio === "grass") {                             // lush oaks + berry bushes
         if (r > 0.80) this.props[i] = { type: "tree", variant: (r2 * 3) | 0 };
         else if (r > 0.74) this.props[i] = { type: "bush", berries: r2 > 0.7 };
-      } else if (bio === "wilderness") {                        // dense dark forest + mushrooms
-        if (r > 0.72) this.props[i] = { type: "tree", variant: 1 };
+      } else if (bio === "wilderness") {                        // dense gnarled dark forest + mushrooms
+        if (r > 0.72) this.props[i] = { type: "tree", variant: (r2 * 3) | 0 };
         else if (r > 0.68) this.props[i] = { type: "mushroom", variant: (r2 * 2) | 0 };
-        else if (r > 0.64) this.props[i] = { type: "deadbush" };
+        else if (r > 0.64) this.props[i] = { type: "deadtree" };
       } else if (bio === "lava") {                              // basalt columns + charred trees
         if (r > 0.82) this.props[i] = { type: "rock", variant: 1 };
         else if (r > 0.76) this.props[i] = { type: "deadtree" };
