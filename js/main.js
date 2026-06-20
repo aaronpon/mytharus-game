@@ -339,7 +339,7 @@ function saveGame() {
       skills: player.skills, quests,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
-      wood: inv.wood, stone: inv.stone, berry: inv.berry, meat: inv.meat,
+      wood: inv.wood, stone: inv.stone, coal: inv.coal, berry: inv.berry, meat: inv.meat,
       flint: inv.flint, cookedFish: inv.cookedFish, cookedMeat: inv.cookedMeat,
       bank: inv.bank,
       selectedSeed: inv.selectedSeed,
@@ -382,7 +382,7 @@ function loadGame() {
     for (const c in inv.seeds) if (d.seeds && c in d.seeds) inv.seeds[c] = d.seeds[c];
     for (const c in inv.produce) if (d.produce && c in d.produce) inv.produce[c] = d.produce[c];
     for (const f in inv.fish) if (d.fish && f in d.fish) inv.fish[f] = d.fish[f];
-    inv.wood = d.wood || 0; inv.stone = d.stone || 0; inv.berry = d.berry || 0; inv.meat = d.meat || 0;
+    inv.wood = d.wood || 0; inv.stone = d.stone || 0; inv.coal = d.coal || 0; inv.berry = d.berry || 0; inv.meat = d.meat || 0;
     inv.flint = d.flint || 0; inv.cookedFish = d.cookedFish || 0; inv.cookedMeat = d.cookedMeat || 0;
     if (d.selectedSeed && CROPS[d.selectedSeed]) inv.selectedSeed = d.selectedSeed;
     if (!lookEdited && d.appearance && typeof d.appearance === "object") {
@@ -402,13 +402,13 @@ const inv = {
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
-  wood: 0, stone: 0, berry: 0, meat: 0, flint: 0,
+  wood: 0, stone: 0, coal: 0, berry: 0, meat: 0, flint: 0,
   cookedFish: 0, cookedMeat: 0,
   weaponsOwned: [], armorsOwned: [], // tiers owned (1..3); equipped tier is on player
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
-const SELL = { wood: 8, stone: 5, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
+const SELL = { wood: 8, stone: 5, coal: 12, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
 
 // ---- quests (B): a tutorial chain + daily quests, driven by questHook() events ----
 const TUTORIAL = [
@@ -522,7 +522,8 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
 canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; pointerTouch = false; });
-canvas.addEventListener("mousedown", (e) => { if (started && e.button === 0) useTool(); });
+// desktop left-click: use the tool on an adjacent target, otherwise click-to-walk there
+canvas.addEventListener("mousedown", (e) => { if (started && e.button === 0) handleTap(e.clientX, e.clientY); });
 canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed(); });
 canvas.addEventListener("wheel", (e) => {
   if (!started) return;
@@ -697,6 +698,7 @@ function useToolAt(t) {
         spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
         gainXp("mining", 10);
         if (Math.random() < 0.4) { econAct("econ_gather", { kind: "flint" }, () => { inv.flint++; }); floatText(t.x, t.y - 0.4, "+1 flint", "#aab0b4"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
+        if (Math.random() < 0.5) { econAct("econ_gather", { kind: "coal" }, () => { inv.coal = (inv.coal || 0) + 1; }); floatText(t.x, t.y - 0.7, "+1 coal", "#5a5a64"); spawnParticles(t.x, t.y, "#1f1c1a", 7, 24); }
         if (questHook) questHook("mine", {});
       }
     }
@@ -824,8 +826,8 @@ function sellAll() {
   }
   for (const f in inv.fish) { total += inv.fish[f] * FISH[f].value; inv.fish[f] = 0; }
   total += inv.wood * SELL.wood + inv.stone * SELL.stone + inv.berry * SELL.berry + inv.meat * SELL.meat;
-  total += inv.flint * SELL.flint + inv.cookedFish * SELL.cookedFish + inv.cookedMeat * SELL.cookedMeat;
-  inv.wood = inv.stone = inv.berry = inv.meat = inv.flint = inv.cookedFish = inv.cookedMeat = 0;
+  total += inv.flint * SELL.flint + (inv.coal || 0) * SELL.coal + inv.cookedFish * SELL.cookedFish + inv.cookedMeat * SELL.cookedMeat;
+  inv.wood = inv.stone = inv.coal = inv.berry = inv.meat = inv.flint = inv.cookedFish = inv.cookedMeat = 0;
   if (total > 0) { inv.money += total; flash(`Sold produce for $${total}`); }
   else flash("Nothing to sell");
   updateHud();
@@ -1119,6 +1121,7 @@ function update(dt) {
   env.showTarget = !pointerTouch;
   const tool = TOOLS[selectedTool].id;
   env.targetValid = inRange(tt.x, tt.y) && activeWorld.inBounds(tt.x, tt.y) && validForTool(tool, tt);
+  env.navMark = player.nav ? { x: player.nav.x, y: player.nav.y } : null; // click-to-walk destination marker
 
   updateHud();
   updateContextHint();
@@ -1457,7 +1460,7 @@ const CROP_ICO = {
   parsnip: "🥕", cauliflower: "🥦", kale: "🥬", beet: "🟣", melon: "🍈", blueberry: "🫐", eggplant: "🍆",
   grape: "🍇", sunflower: "🌻", hotpepper: "🌶️",
 };
-const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
+const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
   return `<div class="inv-item${kind ? " clickable" : ""}"${tag}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
@@ -1475,6 +1478,7 @@ function renderInventory() {
   const mats = [];
   if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
   if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
+  if (inv.coal) mats.push(invItem("⚫", "Coal", inv.coal, "material", "coal"));
   if (inv.flint) mats.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
   if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
   if (inv.meat) mats.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
@@ -1660,7 +1664,7 @@ function applyEconSnapshot(s) {
   for (const c in inv.produce) inv.produce[c] = (s.produce && s.produce[c]) || 0;
   for (const f in inv.fish) inv.fish[f] = (s.fish && s.fish[f]) || 0;
   const it = s.items || {};
-  inv.wood = it.wood || 0; inv.stone = it.stone || 0; inv.flint = it.flint || 0;
+  inv.wood = it.wood || 0; inv.stone = it.stone || 0; inv.coal = it.coal || 0; inv.flint = it.flint || 0;
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bank = s.bank || {};

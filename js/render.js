@@ -414,6 +414,17 @@ export class Renderer {
     // floor arrows at edges that connect to another map piece
     if (env.mapExits) this._mapArrows(env, cam);
 
+    // click-to-walk destination marker (pulsing ring on the target tile)
+    if (env.navMark) {
+      const wpt = gridToWorld(env.navMark.x, env.navMark.y), s = cam.worldToScreen(wpt.x, wpt.y);
+      const pulse = 0.5 + 0.5 * Math.sin((env.now || 0) * 6);
+      ctx.save();
+      ctx.translate(s.x, s.y); ctx.scale(1, TILE_H / TILE_W);
+      ctx.strokeStyle = `rgba(255,232,120,${0.5 + pulse * 0.4})`; ctx.lineWidth = 2 * z;
+      ctx.beginPath(); ctx.arc(0, 0, (TILE_W / 2) * z * (0.55 + pulse * 0.25), 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+
     // ---- entity pass (depth-sorted) ----
     const ents = [];
     for (let gy = y0; gy <= y1; gy++) {
