@@ -9,6 +9,7 @@ export const BUILDING_MODELS = {
   // cosy plaster cottage with a red hip roof
   cottage: {
     scale: 1.0, foot: 3,
+    glass: ["g"],
     palette: { w: "#e9dfc6", b: "#6b4a2a", r: "#b04a3a", p: "#8f3b2e", d: "#5a3a22", g: "#8fc6df", s: "#8a8276", c: "#7a6a5a" },
     boxes: [
       [0, 0, 0, 11, 11, 0, "s"],                                  // stone foundation
@@ -26,6 +27,7 @@ export const BUILDING_MODELS = {
   // rustic log cabin
   cabin: {
     scale: 0.95, foot: 3,
+    glass: ["g"],
     palette: { w: "#8a5e34", b: "#5a3a1c", r: "#4a3526", d: "#3a2614", g: "#a9c6b0", s: "#777067" },
     boxes: [
       [0, 0, 0, 9, 9, 0, "s"],
@@ -42,6 +44,7 @@ export const BUILDING_MODELS = {
   // grand marble bank — columned portico, gold cornice + coin sign
   bank: {
     scale: 0.9, foot: 4,
+    glass: ["g"],
     palette: { w: "#e4ded0", b: "#cfc8b6", r: "#59636f", p: "#474f5a", d: "#4a3522", g: "#8fc6df", s: "#9a948a", t: "#e8c33a", f: "#3a2a18" },
     boxes: [
       [0, 0, 0, 12, 12, 0, "s"],                                                // foundation
@@ -61,6 +64,7 @@ export const BUILDING_MODELS = {
   // timber general store — striped awning, barrels, hanging sign
   store: {
     scale: 0.95, foot: 3,
+    glass: ["g"],
     palette: { w: "#caa46a", b: "#7a5230", r: "#8a3b32", p: "#6e2e28", d: "#4a3018", g: "#8fc6df", s: "#8a8276", a: "#d23b32", a2: "#f0ece0", k: "#5a3a1c" },
     boxes: [
       [0, 0, 0, 10, 10, 0, "s"],
@@ -80,6 +84,7 @@ export const BUILDING_MODELS = {
   // dark stone armoury — steel shield emblem, anvil, glowing forge chimney
   armory: {
     scale: 0.95, foot: 3,
+    glass: ["g"],
     palette: { w: "#6e6a64", b: "#44423e", r: "#3a3836", p: "#2c2a28", d: "#26221e", g: "#8f99a0", s: "#777067", m: "#c8ccd0", t: "#9aa0a6", e: "#ff7a2a", k: "#1f1c1a" },
     boxes: [
       [0, 0, 0, 10, 10, 0, "s"],
@@ -99,6 +104,7 @@ export const BUILDING_MODELS = {
   // two-storey townhouse
   townhouse: {
     scale: 0.9, foot: 3,
+    glass: ["g"],
     palette: { w: "#c9d2dc", b: "#44505e", r: "#3a4654", d: "#4a3a2a", g: "#8fc6df", s: "#777067", t: "#d4ac0d" },
     boxes: [
       [0, 0, 0, 9, 9, 0, "s"],

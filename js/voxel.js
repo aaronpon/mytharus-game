@@ -93,6 +93,23 @@ export function voxelSprite(name, model, face, E) {
   });
   const has = (x, y, z) => vox.has(x + "," + y + "," + z);
   const face4 = (a, bb, c, d, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); ctx.fill(); };
+  // reflective glass face: base tint + sky-reflection gradient + diagonal highlight streaks
+  const glassFace = (a, bb, c, d, face, f) => {
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); ctx.clip();
+    const xs = [a.x, bb.x, c.x, d.x], ys = [a.y, bb.y, c.y, d.y];
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    const dk = face === "left" ? 0.7 : face === "right" ? 0.85 : 1;
+    g.addColorStop(0, shade("#cfe9f4", face, f * dk)); g.addColorStop(0.5, shade("#8fc6df", face, f * dk)); g.addColorStop(1, shade("#5b8aa6", face, f * dk));
+    ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = Math.max(1, (x1 - x0) * 0.14);
+    const W = x1 - x0, H = y1 - y0;
+    ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x0 + W * 0.55, y0); ctx.stroke();         // main reflection streak
+    ctx.beginPath(); ctx.moveTo(x0 + W * 0.5, y1); ctx.lineTo(x0 + W, y0 + H * 0.35); ctx.stroke(); // thin second streak
+    ctx.restore();
+  };
+  const glassSet = new Set((model.glass || []).map((kk) => model.palette[kk]).filter(Boolean));
   const SZ = Math.max(1, built.sz - 1);
 
   for (const k of keys) {
@@ -101,9 +118,11 @@ export function voxelSprite(name, model, face, E) {
     // baked vertical AO (darker toward the ground) + subtle per-voxel value variation, so
     // big walls/roofs read with depth + texture instead of flat slabs.
     const f = (0.7 + 0.4 * (z / SZ)) * (0.95 + 0.1 * vhash(x, y, z));
-    if (!has(x, y, z + 1)) face4(sp(x, y, z + 1), sp(x + 1, y, z + 1), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "top", f));
-    if (!has(x + 1, y, z)) face4(sp(x + 1, y, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x + 1, y, z + 1), shade(hex, "right", f));
-    if (!has(x, y + 1, z)) face4(sp(x, y + 1, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), shade(hex, "left", f));
+    const gl = glassSet.has(hex);
+    const draw = (a, bb, c, d, face) => gl ? glassFace(a, bb, c, d, face, f) : face4(a, bb, c, d, shade(hex, face, f));
+    if (!has(x, y, z + 1)) draw(sp(x, y, z + 1), sp(x + 1, y, z + 1), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), "top");
+    if (!has(x + 1, y, z)) draw(sp(x + 1, y, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x + 1, y, z + 1), "right");
+    if (!has(x, y + 1, z)) draw(sp(x, y + 1, z), sp(x + 1, y + 1, z), sp(x + 1, y + 1, z + 1), sp(x, y + 1, z + 1), "left");
   }
 
   const base = sp(sx / 2, sy / 2, 0); // ground-centre of the model inside the sprite

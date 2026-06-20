@@ -684,6 +684,41 @@ export class Renderer {
       this.box(cx, cy - 4 * z, z, 0.6, "#8a6038", 1, true);   // dado rail trim
       return;
     }
+    if (p.type === "window") {
+      const ctx = this.ctx, H = 16;
+      this.box(cx, cy, z, H, "#cbb288", 1, true);             // wall around the window
+      const wy = cy - 11 * z, ww = 10 * z, wh = 9 * z;
+      const g = ctx.createLinearGradient(cx, wy - wh / 2, cx, wy + wh / 2);
+      g.addColorStop(0, "#d4ecf6"); g.addColorStop(1, "#6fa6c4");
+      ctx.fillStyle = g; ctx.fillRect(cx - ww / 2, wy - wh / 2, ww, wh);   // glass
+      ctx.strokeStyle = "#5a4632"; ctx.lineWidth = Math.max(1, 1.4 * z); ctx.strokeRect(cx - ww / 2, wy - wh / 2, ww, wh); // frame
+      ctx.beginPath(); ctx.moveTo(cx, wy - wh / 2); ctx.lineTo(cx, wy + wh / 2); ctx.moveTo(cx - ww / 2, wy); ctx.lineTo(cx + ww / 2, wy); ctx.stroke(); // mullions
+      ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = Math.max(1, 1.6 * z);
+      ctx.beginPath(); ctx.moveTo(cx - ww / 2, wy + wh / 2); ctx.lineTo(cx + ww * 0.1, wy - wh / 2); ctx.stroke(); // reflection streak
+      return;
+    }
+    if (p.type === "painting") {
+      const ctx = this.ctx;
+      this.box(cx, cy, z, 16, "#d8c3a0", 1, true);            // wall
+      const py = cy - 9 * z, pw = 8 * z, ph = 7 * z;
+      ctx.fillStyle = "#8a6038"; ctx.fillRect(cx - pw / 2 - 1.5 * z, py - ph / 2 - 1.5 * z, pw + 3 * z, ph + 3 * z); // frame
+      const g = ctx.createLinearGradient(cx, py - ph / 2, cx, py + ph / 2);
+      g.addColorStop(0, "#7fb6e0"); g.addColorStop(0.6, "#a7d08a"); g.addColorStop(1, "#5a8a4a"); // little landscape
+      ctx.fillStyle = g; ctx.fillRect(cx - pw / 2, py - ph / 2, pw, ph);
+      ctx.fillStyle = "#e8d24a"; ctx.beginPath(); ctx.arc(cx + pw * 0.22, py - ph * 0.2, 1.6 * z, 0, 7); ctx.fill(); // sun
+      return;
+    }
+    if (p.type === "lamp") {
+      const ctx = this.ctx;
+      this.box(cx, cy, z, 16, "#cbb288", 1, true);            // wall
+      const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 5);
+      const gy = cy - 9 * z, gl = ctx.createRadialGradient(cx, gy, 0, cx, gy, 12 * z);
+      gl.addColorStop(0, `rgba(255,214,140,${0.5 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, gy, 12 * z, 0, 7); ctx.fill(); // warm glow
+      this.box(cx, cy - 6 * z, z, 2, "#5a4632", 0.3, true);   // bracket
+      ctx.fillStyle = "#ffe7a8"; ctx.beginPath(); ctx.arc(cx, gy, 2.4 * z, 0, 7); ctx.fill(); // flame/bulb
+      return;
+    }
     if (p.type === "table") {
       this.box(cx, cy, z, 8, "#8a5e34", 0.5, true);
       this.box(cx, cy - 8 * z, z, 2, "#a8763f", 0.6, true);

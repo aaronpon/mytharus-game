@@ -428,7 +428,7 @@ export class World {
 
 // A themed interior room you step into from a building door (bank/store/armory/house).
 // Implements just enough of the World surface for movement/render/tools.
-const INTERIOR_SOLID = { wall: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1 };
+const INTERIOR_SOLID = { wall: 1, window: 1, painting: 1, lamp: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1 };
 export function makeInterior(kind = "house") {
   const w = 9, h = 7;
   const ground = new Uint8Array(w * h).fill(T.WOOD);
@@ -441,6 +441,9 @@ export function makeInterior(kind = "house") {
   for (let x = 0; x < w; x++) { props[idx(x, 0)] = { type: "wall", inner: true }; props[idx(x, h - 1)] = { type: "wall" }; }
   for (let y = 0; y < h; y++) { props[idx(0, y)] = { type: "wall" }; props[idx(w - 1, y)] = { type: "wall" }; }
   put(exit.x, exit.y, "mat");
+  // common decor: windows on the back wall, wall art + a lamp on the side walls
+  put(2, 0, "window", { inner: true }); put(6, 0, "window", { inner: true });
+  put(8, 3, "painting"); put(0, 3, "lamp");
   let bed = null;
   if (kind === "bank") {                              // teller counter + vaults behind, marble floor strip
     for (let x = 1; x <= 7; x++) ground[idx(x, 4)] = T.STONE;
