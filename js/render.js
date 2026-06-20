@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
-import { T, CROPS, inPvpZone } from "./world.js";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js";
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js";
 import { MOB_MODELS, LEG_H } from "./voxelmodels.js";
 import { BUILDING_MODELS } from "./buildingmodels.js";
@@ -585,13 +585,35 @@ export class Renderer {
       this.box(cx, cy - 5 * z, z, 0.8, "#9a7242", 0.26, true); // pale cut top
       return;
     }
+    const bio = biomeAt(gx, gy);
     if (p.type === "tree") {
       const v = (p.variant || 0) % 3;
       this._shadow(cx, cy, z, 11);
-      this._treeShape(cx, cy, z, v);
+      const pal = bio === "snow" ? { g1: "#dbe7ef", g2: "#eef5fa", tip: "#ffffff", trunk: "#574330" }
+        : bio === "wilderness" ? { g1: "#1e3a22", g2: "#284a2b", tip: "#356030", trunk: "#34261a" } : null;
+      this._treeShape(cx, cy, z, v, pal);
+    } else if (p.type === "cactus") {
+      this._cactus(cx, cy, z, p.variant || 0);
+    } else if (p.type === "deadbush") {
+      this._deadbush(cx, cy, z);
+    } else if (p.type === "mushroom") {
+      this._mushroom(cx, cy, z, p.variant || 0);
+    } else if (p.type === "deadtree") {
+      this._deadtree(cx, cy, z);
     } else if (p.type === "rock") {
       const v = (p.variant || 0) % 4;
       this._shadow(cx, cy, z, 10);
+      if (bio === "lava") { // basalt column
+        this.box(cx, cy, z, 13, "#2e2a30", 0.5, true);
+        this.box(cx + 2 * z, cy + 2 * z, z, 6, "#403a44", 0.26, true);
+        this.box(cx, cy - 13 * z, z, 3, "#5a3020", 0.4, true); // ember-warm top
+        return;
+      }
+      if (bio === "snow") { // snow-capped boulder
+        this.box(cx, cy, z, 10, "#9aa0a2", 0.6, true);
+        this.box(cx, cy - 10 * z, z, 2, "#eef4f8", 0.62, true);
+        return;
+      }
       if (v === 0) { // single boulder
         this.box(cx, cy, z, 11, "#9aa0a2", 0.62, true);
         this.box(cx + 3 * z, cy + 2 * z, z, 5, "#868c8e", 0.28, true);
@@ -910,18 +932,20 @@ export class Renderer {
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
-  // trunk + canopy of a tree (no shadow), shared by the upright prop and the topple FX
-  _treeShape(cx, cy, z, v) {
+  // trunk + canopy of a tree (no shadow), shared by the upright prop and the topple FX.
+  // pal (optional) tints the canopy/trunk for a biome (snow = white, wilderness = dark).
+  _treeShape(cx, cy, z, v, pal) {
     const trunkH = [18, 22, 16][v];
-    this.box(cx, cy, z, trunkH, "#6b4a2a", 0.3, true);
+    this.box(cx, cy, z, trunkH, pal ? pal.trunk : "#6b4a2a", 0.3, true);
     const ty = cy - trunkH * z;
-    const g1 = ["#54b441", "#46963a", "#5cba48"][v];
-    const g2 = ["#63c850", "#54ad44", "#69cf58"][v];
+    const g1 = pal ? pal.g1 : ["#54b441", "#46963a", "#5cba48"][v];
+    const g2 = pal ? pal.g2 : ["#63c850", "#54ad44", "#69cf58"][v];
+    const tip = pal ? pal.tip : "#6fce58";
     if (v === 1) {
       this.box(cx, ty, z, 12, g1, 0.62, true);
       this.box(cx, ty - 9 * z, z, 11, g2, 0.5, true);
       this.box(cx, ty - 18 * z, z, 9, g1, 0.36, true);
-      this.box(cx - 1 * z, ty - 25 * z, z, 6, "#6fce58", 0.22, true);
+      this.box(cx - 1 * z, ty - 25 * z, z, 6, tip, 0.22, true);
     } else if (v === 2) {
       this.box(cx, ty, z, 11, g1, 0.92, true);
       this.box(cx - 8 * z, ty - 4 * z, z, 9, g2, 0.48, true);
@@ -932,8 +956,37 @@ export class Renderer {
       this.box(cx - 6 * z, ty - 5 * z, z, 10, g2, 0.48, true);
       this.box(cx + 6 * z, ty - 5 * z, z, 10, g1, 0.48, true);
       this.box(cx, ty - 12 * z, z, 10, g2, 0.54, true);
-      this.box(cx - 2 * z, ty - 20 * z, z, 6, "#6fce58", 0.3, true);
+      this.box(cx - 2 * z, ty - 20 * z, z, 6, tip, 0.3, true);
     }
+  }
+
+  // ---- biome flora ----
+  _cactus(cx, cy, z, v) {
+    this._shadow(cx, cy, z, 7);
+    this.box(cx, cy, z, 18 + (v % 2) * 6, "#3f8a3a", 0.4, true);          // trunk
+    this.box(cx, cy - (12 + v) * z, z, 4, "#4fa047", 0.36, true);         // lit upper segment
+    if (v !== 2) { this.box(cx - 6 * z, cy - 6 * z, z, 8, "#3f8a3a", 0.3, true); this.box(cx - 6 * z, cy - 13 * z, z, 4, "#4fa047", 0.3, true); } // left arm
+    if (v !== 1) { this.box(cx + 6 * z, cy - 9 * z, z, 7, "#46963f", 0.3, true); this.box(cx + 6 * z, cy - 15 * z, z, 4, "#4fa047", 0.28, true); } // right arm
+    if (v === 0) { const ctx = this.ctx; ctx.fillStyle = "#e8c0d8"; ctx.beginPath(); ctx.arc(cx, cy - 21 * z, 2 * z, 0, 7); ctx.fill(); } // bloom
+  }
+  _deadbush(cx, cy, z) {
+    this._shadow(cx, cy, z, 5);
+    const ctx = this.ctx; ctx.strokeStyle = "#7a5a36"; ctx.lineWidth = Math.max(1, 1.3 * z); ctx.lineCap = "round";
+    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * 0.5; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * 7 * z, cy + Math.sin(a) * 9 * z); ctx.stroke(); }
+  }
+  _mushroom(cx, cy, z, v) {
+    this._shadow(cx, cy, z, 5);
+    this.box(cx, cy, z, 6, "#e6ddc8", 0.22, true);                        // pale stem
+    this.box(cx, cy - 6 * z, z, 4, v === 0 ? "#c0392b" : "#7a4a86", 0.42, true); // red / purple cap
+    const ctx = this.ctx; ctx.fillStyle = "rgba(245,240,228,0.9)";        // spots
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(cx + (i - 1) * 3 * z, cy - 9 * z, 1.1 * z, 0, 7); ctx.fill(); }
+  }
+  _deadtree(cx, cy, z) {
+    this._shadow(cx, cy, z, 8);
+    this.box(cx, cy, z, 22, "#2c241e", 0.28, true);                       // charred trunk
+    this.box(cx - 5 * z, cy - 14 * z, z, 7, "#372c24", 0.16, true);       // bare branches
+    this.box(cx + 5 * z, cy - 18 * z, z, 6, "#372c24", 0.16, true);
+    this.box(cx, cy - 23 * z, z, 4, "#1f1916", 0.14, true);
   }
 
   // render the actual tree (its variant) once to an offscreen sprite, cached per zoom,

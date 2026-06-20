@@ -259,12 +259,42 @@ export class World {
       if (bio === "void") { this.ground[i] = T.WATER; this.props[i] = null; continue; } // corners
       if (bio === "town") continue;                       // centre keeps its terrain + structures
       const g = this.ground[i];
+      this.props[i] = null;                               // arms: clear base props; biome props added next
       if (g === T.STONE || g === T.WOOD || g === T.DOCK) continue;
       if (bio === "snow") this.ground[i] = T.SNOW;
-      else if (bio === "desert") { this.ground[i] = T.SAND; this.props[i] = null; } // sparse dunes
+      else if (bio === "desert") this.ground[i] = T.SAND;
       else if (bio === "grass") this.ground[i] = T.GRASS;
       else if (bio === "wilderness") this.ground[i] = T.DGRASS;
-      else if (bio === "lava") { this.ground[i] = hash2(x, y, 7) > 0.6 ? T.LAVA : T.CHARCOAL; this.props[i] = null; }
+      else if (bio === "lava") this.ground[i] = hash2(x, y, 7) > 0.6 ? T.LAVA : T.CHARCOAL;
+    }
+    // ---- populate each biome with themed flora/features (Minecraft-style) ----
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
+      const bio = biomeAt(x, y);
+      if (bio === "town" || bio === "void") continue;
+      const i = this.idx(x, y);
+      if (this.props[i] || this.isSolid(x, y)) continue;       // skip occupied/water/lava
+      const g = this.ground[i];
+      if (g === T.STONE || g === T.WOOD || g === T.DOCK) continue;
+      const r = hash2(x, y, 13), r2 = hash2(x, y, 29);
+      if (bio === "snow") {                                     // snowy spruce + boulders + dead shrubs
+        if (r > 0.85) this.props[i] = { type: "tree", variant: 0 };
+        else if (r > 0.80) this.props[i] = { type: "rock", variant: 0 };
+        else if (r > 0.74) this.props[i] = { type: "deadbush" };
+      } else if (bio === "desert") {                            // cacti, dead bushes, rocks
+        if (r > 0.90) this.props[i] = { type: "cactus", variant: (r2 * 3) | 0 };
+        else if (r > 0.83) this.props[i] = { type: "deadbush" };
+        else if (r > 0.80) this.props[i] = { type: "rock", variant: 0 };
+      } else if (bio === "grass") {                             // lush oaks + berry bushes
+        if (r > 0.80) this.props[i] = { type: "tree", variant: (r2 * 3) | 0 };
+        else if (r > 0.74) this.props[i] = { type: "bush", berries: r2 > 0.7 };
+      } else if (bio === "wilderness") {                        // dense dark forest + mushrooms
+        if (r > 0.72) this.props[i] = { type: "tree", variant: 1 };
+        else if (r > 0.68) this.props[i] = { type: "mushroom", variant: (r2 * 2) | 0 };
+        else if (r > 0.64) this.props[i] = { type: "deadbush" };
+      } else if (bio === "lava") {                              // basalt columns + charred trees
+        if (r > 0.82) this.props[i] = { type: "rock", variant: 1 };
+        else if (r > 0.76) this.props[i] = { type: "deadtree" };
+      }
     }
     // land bridges so you can walk from the centre out into each arm (no water blocking)
     const cc = mapBounds("1_1"), mx = (cc.x0 + cc.x1) >> 1, my = (cc.y0 + cc.y1) >> 1;
@@ -294,7 +324,7 @@ export class World {
     if (this.isWater(x, y)) return true;
     if (this.ground[this.idx(x, y)] === T.LAVA) return true; // can't walk on lava
     const p = this.props[this.idx(x, y)];
-    if (p && (p.type === "tree" || p.type === "rock")) return true;
+    if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree")) return true;
     // the shop stall + trader are solid (interact from an adjacent tile)
     if (this.bin && x === this.bin.x && y === this.bin.y) return true;
     if (this.trader && x === this.trader.x && y === this.trader.y) return true;
