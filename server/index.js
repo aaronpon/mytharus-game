@@ -19,9 +19,28 @@ const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (mirrors client WEAP
 const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 
 const WORLD_SEED = 1337;
-const SPAWN = new World(80, 80, WORLD_SEED).spawn; // same gen as the client -> matching porch spawn
+const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision); shared by all maps
+const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
+const MAP_SIZE = 40;       // the world (80x80) is sharded into 40x40 quadrant rooms (2x2)
+
+// ---- process-wide shared state across all map rooms (one Node process) ----
+// The world is sharded into separate rooms for optimisation, but the economy is GLOBAL:
+// the marketplace and the "who's online" registry live at module scope so a trade or
+// coin credit works no matter which map the buyer/seller is on.
+const MARKET = createMarket(store.loadMarket());
+const ONLINE = new Map();   // acctKey -> { p, acct, client } for every authed player, any map
+const ROOMS = new Set();    // all live MytharusRoom instances (to broadcast market updates)
+const persistMarketG = () => store.saveMarket(serializeMarket(MARKET));
+const broadcastMarketG = () => { const m = { listings: viewListings(MARKET) }; for (const r of ROOMS) r.broadcast("market", m); };
+// credit a seller's coins wherever they are (online on any map, or offline in the DB)
+function creditSellerG(key, amount) {
+  const e = ONLINE.get(key);
+  if (e) { e.acct.coins += amount; e.p.coins = e.acct.coins; store.saveAccount(key, e.acct.coins, e.acct.inv); e.client.send("econ", econ.snapshot(e.acct)); return; }
+  const a = store.getAccount(key); store.saveAccount(key, (a.coins | 0) + amount, a.inv);
+}
+const mapIdFor = (gx, gy) => `${Math.max(0, Math.min(1, Math.floor(gx / MAP_SIZE)))}_${Math.max(0, Math.min(1, Math.floor(gy / MAP_SIZE)))}`;
 
 // load (or first-time provision) an account, normalised to the full server-authoritative
 // economy shape (coins + per-item inventory). Preserves any saved look.
@@ -72,13 +91,17 @@ defineTypes(State, { players: { map: Player }, mobs: { map: Mob } });
 
 // ---- room ----
 class MytharusRoom extends Room {
-  onCreate() {
-    // one shared global world: a high cap so joinOrCreate funnels everyone into the
-    // same room rather than sharding into separate instances
+  onCreate(options = {}) {
     this.maxClients = 200;
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
-    this.world = new World(80, 80, WORLD_SEED); // authoritative world for mob collision
+    this.world = WORLD;    // shared authoritative world (collision)
+    // this room owns one 40x40 quadrant of the world (sharding for optimisation)
+    this.mapId = /^[01]_[01]$/.test(options.map || "") ? options.map : "0_0";
+    const [qx, qy] = this.mapId.split("_").map(Number);
+    this.bx0 = qx * MAP_SIZE; this.by0 = qy * MAP_SIZE;
+    this.bx1 = this.bx0 + MAP_SIZE; this.by1 = this.by0 + MAP_SIZE;
+    ROOMS.add(this);
     this.mobAI = new Map(); // mob id -> server-only AI state {wt,wd,at}
     this.mobSeq = 1;
     this.accts = new Map(); // sessionId -> authoritative account {name, coins, inv} (authed only)
@@ -92,7 +115,6 @@ class MytharusRoom extends Room {
       store.saveAccount(acct.name, acct.coins, acct.inv);
       client.send("econ", econ.snapshot(acct));
     };
-    this.market = createMarket(store.loadMarket()); // global player marketplace
     this.msgWin = new Map(); // per-client message-rate window (anti-flood)
     this._flood = (client) => {
       const now = Date.now();
@@ -207,30 +229,7 @@ class MytharusRoom extends Room {
       if (acct) client.send("econ", econ.snapshot(acct));
     });
 
-    // ---- player marketplace (server-authoritative coins, listings & trades) ----
-    this.persistMarket = () => store.saveMarket(serializeMarket(this.market));
-    this.broadcastMarket = () => this.broadcast("market", { listings: viewListings(this.market) });
-    // find the live session id for an account key (to update an online seller's coins)
-    this.sessionForAcct = (key) => {
-      for (const [sid, k] of this.acctKeys) if (k === key) return sid;
-      return null;
-    };
-    this.clientById = (sid) => this.clients.find((c) => c.sessionId === sid) || null;
-    // credit a seller's coins whether online (live schema + snapshot) or offline (db)
-    this.creditSeller = (key, amount) => {
-      const sid = this.sessionForAcct(key);
-      if (sid) {
-        const sp = this.state.players.get(sid), sAcct = this.accts.get(sid);
-        if (sp && sAcct) {
-          sAcct.coins += amount; sp.coins = sAcct.coins;
-          store.saveAccount(key, sAcct.coins, sAcct.inv);
-          const c = this.clientById(sid); if (c) c.send("econ", econ.snapshot(sAcct));
-          return;
-        }
-      }
-      const a = store.getAccount(key); store.saveAccount(key, (a.coins | 0) + amount, a.inv);
-    };
-
+    // ---- player marketplace (GLOBAL across all maps — uses the shared MARKET) ----
     // LIST: escrow the items out of the seller's SERVER inventory (can't list what you
     // don't own — closes the consignment edge). Roll back the listing if the take fails.
     this.onMessage("market_list", (client, m) => {
@@ -239,14 +238,14 @@ class MytharusRoom extends Room {
       const key = this.acctKeys.get(client.sessionId);
       const acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
-      const r = listItem(this.market, key, p.name, m.item, m.qty, m.price);
+      const r = listItem(MARKET, key, p.name, m.item, m.qty, m.price);
       if (r.error) return client.send("market_error", { error: r.error });
       if (!econ.take(acct, r.listing.item, r.listing.qty)) {
-        cancelListing(this.market, key, r.listing.id); // undo the listing — they didn't own the goods
+        cancelListing(MARKET, key, r.listing.id); // undo the listing — they didn't own the goods
         return client.send("market_error", { error: "no_items" });
       }
       this.afterEcon(client, p, acct); // inventory dropped
-      this.persistMarket(); this.broadcastMarket();
+      persistMarketG(); broadcastMarketG();
       client.send("market_note", { kind: "listed", item: r.listing.item, qty: r.listing.qty, price: r.listing.price });
     });
 
@@ -254,7 +253,7 @@ class MytharusRoom extends Room {
     // join-time race where the initial push arrives before handlers are registered)
     this.onMessage("market_query", (client) => {
       if (this._flood(client)) return;
-      client.send("market", { listings: viewListings(this.market) });
+      client.send("market", { listings: viewListings(MARKET) });
     });
 
     // CANCEL: return the escrowed goods to the seller's server inventory
@@ -264,28 +263,29 @@ class MytharusRoom extends Room {
       const key = this.acctKeys.get(client.sessionId);
       const acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
-      const r = cancelListing(this.market, key, m.id);
+      const r = cancelListing(MARKET, key, m.id);
       if (r.error) return client.send("market_error", { error: r.error });
       econ.give(acct, r.item, r.qty);
       this.afterEcon(client, p, acct);
-      this.persistMarket(); this.broadcastMarket();
+      persistMarketG(); broadcastMarketG();
       client.send("market_note", { kind: "returned", item: r.item, qty: r.qty });
     });
 
-    // BUY: server moves coins buyer->seller and gives the buyer the goods (server inv)
+    // BUY: server moves coins buyer->seller and gives the buyer the goods (server inv).
+    // The seller may be on a different map — creditSellerG reaches them globally.
     this.onMessage("market_buy", (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       const key = this.acctKeys.get(client.sessionId);
       const acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
-      const r = buyListing(this.market, key, acct.coins, m.id, m.qty);
+      const r = buyListing(MARKET, key, acct.coins, m.id, m.qty);
       if (r.error) return client.send("market_error", { error: r.error });
       acct.coins -= r.cost;                 // debit buyer
       econ.give(acct, r.item, r.qty);       // buyer receives the goods (server-owned)
       this.afterEcon(client, p, acct);
-      this.creditSeller(r.seller, r.cost);  // pay the seller (online or offline)
-      this.persistMarket(); this.broadcastMarket();
+      creditSellerG(r.seller, r.cost);      // pay the seller (any map, or offline)
+      persistMarketG(); broadcastMarketG();
       client.send("market_note", { kind: "bought", item: r.item, qty: r.qty, cost: r.cost });
     });
 
@@ -334,23 +334,26 @@ class MytharusRoom extends Room {
       if (text) this.broadcast("chat", { name, text });
     });
 
-    // ---- spawn the shared mob population + run the authoritative AI loop ----
+    // ---- spawn THIS quadrant's mobs (a quarter of the population) + run its AI loop ----
     // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
     if (!process.env.MYTHARUS_NO_MOBS) {
-      for (const type in MOB_SPAWN) for (let i = 0; i < MOB_SPAWN[type]; i++) this.spawnServerMob(type);
+      for (const type in MOB_SPAWN) {
+        const n = Math.max(1, Math.round(MOB_SPAWN[type] / 4)); // per-quadrant share
+        for (let i = 0; i < n; i++) this.spawnServerMob(type);
+      }
       this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
     }
   }
 
-  // place one mob on a free, non-solid tile away from spawn
+  // place one mob on a free, non-solid tile inside THIS room's quadrant, away from spawn
   spawnServerMob(type) {
     const def = MOB_TYPES[type];
     if (!def) return;
     for (let tries = 0; tries < 200; tries++) {
-      const x = 8 + Math.floor(Math.random() * (this.world.w - 16));
-      const y = 8 + Math.floor(Math.random() * (this.world.h - 16));
+      const x = this.bx0 + 1 + Math.floor(Math.random() * (MAP_SIZE - 2));
+      const y = this.by0 + 1 + Math.floor(Math.random() * (MAP_SIZE - 2));
       if (this.world.isSolid(x, y)) continue;
-      if (Math.hypot(x - SPAWN.x, y - SPAWN.y) < 12) continue;
+      if (Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue;
       const mob = new Mob();
       mob.type = type; mob.x = x; mob.y = y; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
       const id = String(this.mobSeq++);
@@ -396,7 +399,9 @@ class MytharusRoom extends Room {
         }
       } else wander();
       const sp = def.speed * (chasing ? 1 : 0.5) * dt;
-      const nx = m.x + mvx * sp, ny = m.y + mvy * sp;
+      // keep mobs inside this room's quadrant (they belong to this map)
+      const nx = Math.max(this.bx0, Math.min(this.bx1 - 1, m.x + mvx * sp));
+      const ny = Math.max(this.by0, Math.min(this.by1 - 1, m.y + mvy * sp));
       if (!this.world.isSolid(Math.round(nx), Math.round(m.y))) m.x = nx;
       if (!this.world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
       const moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
@@ -433,15 +438,16 @@ class MytharusRoom extends Room {
       if (acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
       this.accts.set(client.sessionId, acct); // authed players get the authoritative account + persistence
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
+      ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
-      console.log(`+ ${p.name} joined (authed, ${this.state.players.size + 1} online, ${p.coins} coins)`);
+      console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
       p.coins = 0; // guests have no economy (can't buy/sell/persist)
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
     }
     this.state.players.set(client.sessionId, p);
-    client.send("market", { listings: viewListings(this.market) }); // current marketplace
+    client.send("market", { listings: viewListings(MARKET) }); // current (global) marketplace
   }
 
   async onLeave(client, consented) {
@@ -459,21 +465,28 @@ class MytharusRoom extends Room {
       } catch (e) { /* grace expired -> fall through and clean up */ }
     }
     if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
+    const key = this.acctKeys.get(client.sessionId);
+    if (key && ONLINE.get(key) && ONLINE.get(key).client === client) ONLINE.delete(key); // global registry
     this.accts.delete(client.sessionId);
     this.acctKeys.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     if (this.srcAt) this.srcAt.delete(client.sessionId);
     if (this.chatTimes) this.chatTimes.delete(client.sessionId);
     if (this.msgWin) this.msgWin.delete(client.sessionId);
-    console.log(`- ${p ? p.name : client.sessionId} left (${this.state.players.size} online)`);
+    console.log(`- ${p ? p.name : client.sessionId} left map ${this.mapId} (${this.state.players.size} here)`);
   }
+
+  onDispose() { ROOMS.delete(this); }
 }
 
 // ---- boot ----
 export { MytharusRoom, State, Player };
+// test helper: clear the shared in-memory market + online registry (DB reset separately)
+export function __resetForTests() { MARKET.listings.length = 0; MARKET.nextId = 1; ONLINE.clear(); }
 export function createServer() {
   const gameServer = new Server({ transport: new WebSocketTransport({}) });
-  gameServer.define("mytharus", MytharusRoom);
+  // one room instance per map quadrant: joinOrCreate("mytharus", {map}) matches by map id
+  gameServer.define("mytharus", MytharusRoom).filterBy(["map"]);
   return gameServer;
 }
 

@@ -48,7 +48,7 @@ export class Net {
     return me ? me.coins : null;
   }
 
-  async connect(name, spawn, token) {
+  async connect(name, spawn, token, map) {
     try {
       // prefer the self-hosted library; fall back to the CDN only if it's missing
       if (!ClientCtor) {
@@ -56,7 +56,7 @@ export class Net {
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
       this.client = new ClientCtor(ENDPOINT);
-      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y };
+      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "0_0" };
       this._left = false;
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
       this._bind(room);
@@ -67,6 +67,29 @@ export class Net {
       console.warn("[net] connect failed, staying single-player:", e && e.message);
       if (this.onSystem) this.onSystem("Offline (single-player)");
       return false;
+    }
+  }
+
+  mapId() { return this._joinOpts ? this._joinOpts.map : null; }
+
+  // switch to another quadrant's room: leave the current room (consented, no reconnect)
+  // and join the target map, then re-sync. Account/inventory/market persist via the DB.
+  async switchMap(map, x, y) {
+    if (!this.client || this._switching || !this._joinOpts || this._joinOpts.map === map) return;
+    this._switching = true;
+    this._joinOpts = { ...this._joinOpts, map, x, y };
+    try {
+      if (this.room) { this._left = true; try { await this.room.leave(true); } catch (e) { /* ignore */ } }
+      const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
+      this._left = false;
+      this._bind(room);
+      if (this.onReconnect) this.onReconnect(); // re-sync look + inventory; market is global
+    } catch (e) {
+      this._left = false;
+      if (this.onSystem) this.onSystem("Map load failed — retrying…");
+      this._recover(0);
+    } finally {
+      this._switching = false;
     }
   }
 

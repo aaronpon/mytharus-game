@@ -8,10 +8,11 @@ import { Client } from "colyseus.js";
 process.env.MYTHARUS_DB = "/tmp/mytharus-room-test.db";
 process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_NO_MOBS = "1"; // keep player/economy/PvP tests deterministic
-const { createServer } = await import("./index.js");
+const { createServer, __resetForTests } = await import("./index.js");
 const store = await import("./store.js");
 const { sign } = await import("./token.js");
 store._reset();
+__resetForTests(); // clear the module-level market/online registry for a clean run
 
 // authed join helper — mirrors the real flow (login issues a token, client passes it)
 const join = (name, opts = {}) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts });

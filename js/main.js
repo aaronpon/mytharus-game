@@ -13,11 +13,11 @@ const world = new World(80, 80, 1337);
 const interior = makeInterior();
 let activeWorld = world;   // swaps to `interior` while indoors
 let inside = false;
-// ---- map sections: the camera locks to one section and slides to the next when the
-// player crosses an edge (Zelda-style screens), with arrow hints at the borders ----
-const SECTION = 20;                                   // tiles per section side
-const NSEC = Math.ceil(80 / SECTION);                 // sections per axis (world is 80x80)
-let curSec = { x: -1, y: -1 };
+// ---- map sharding: the 80×80 world is split into 40×40 quadrant "maps", each its own
+// server room (fewer mobs/players per map). Crossing a quadrant edge loads the next map. ----
+const MAP_SIZE = 40;
+const mapIdFor = (gx, gy) => `${Math.max(0, Math.min(1, Math.floor(gx / MAP_SIZE)))}_${Math.max(0, Math.min(1, Math.floor(gy / MAP_SIZE)))}`;
+let clientMap = null;  // the quadrant map we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 const renderer = new Renderer(canvas);
 
@@ -890,15 +890,17 @@ function update(dt) {
     }
   }
 
-  // Camera follows the player; crossing into a new section plays a quick "load" fade
-  // (one shared world underneath — the fade just signals you've entered a new section).
+  // Camera follows the player. Crossing into a new quadrant loads that map (online: the
+  // client switches to that quadrant's server room; a "loading" fade covers the swap).
   cam.follow(player.gx, player.gy);
   env.exits = null;
   if (!inside) {
-    const sx = Math.max(0, Math.min(NSEC - 1, Math.floor(player.gx / SECTION)));
-    const sy = Math.max(0, Math.min(NSEC - 1, Math.floor(player.gy / SECTION)));
-    if (curSec.x !== -1 && (sx !== curSec.x || sy !== curSec.y)) env.secFlash = 0.55; // entered a new section
-    curSec.x = sx; curSec.y = sy;
+    const mid = mapIdFor(player.gx, player.gy);
+    if (clientMap !== null && mid !== clientMap) {
+      env.secFlash = 0.6;                                   // load transition
+      if (net.connected) net.switchMap(mid, player.gx, player.gy);
+    }
+    clientMap = mid;
   }
   if (env.secFlash > 0) env.secFlash -= dt;
 
@@ -1293,7 +1295,8 @@ function beginGame(name, token) {
   };
   net.onPvpHit = (by) => { env.hurt = 0.45; flash(`Hit by ${by}!`); };
   net.onDied = (by) => { placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
-  net.connect(username, { x: player.gx, y: player.gy }, token).then((ok) => {
+  clientMap = mapIdFor(player.gx, player.gy);
+  net.connect(username, { x: player.gx, y: player.gy }, token, clientMap).then((ok) => {
     if (ok) { net.sendAppearance(player.appearance); net.econQuery(); } // sync look + pull authoritative inventory
   });
 }
