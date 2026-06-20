@@ -900,8 +900,8 @@ function update(dt) {
     }
   }
 
-  // Camera follows the player. Crossing into a new quadrant loads that map (online: the
-  // client switches to that quadrant's server room; a "loading" fade covers the swap).
+  // Camera follows the player but is CLAMPED to the current piece, so you only ever see
+  // the quadrant you're in (not the whole map). Crossing into a new quadrant loads it.
   cam.follow(player.gx, player.gy);
   env.exits = null;
   if (!inside) {
@@ -911,6 +911,15 @@ function update(dt) {
       if (net.connected) net.switchMap(mid, player.gx, player.gy);
     }
     clientMap = mid;
+    // bound the view to this piece (+ a small margin matching the load deadzone)
+    const [qx, qy] = clientMap.split("_").map(Number);
+    const gx0 = qx * MAP_SIZE - MAP_EDGE, gx1 = qx * MAP_SIZE + MAP_SIZE + MAP_EDGE;
+    const gy0 = qy * MAP_SIZE - MAP_EDGE, gy1 = qy * MAP_SIZE + MAP_SIZE + MAP_EDGE;
+    const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
+    const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
+    const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
+    cam.x = (wxmax - wxmin > 2 * hw) ? Math.max(wxmin + hw, Math.min(wxmax - hw, cam.x)) : (wxmin + wxmax) / 2;
+    cam.y = (wymax - wymin > 2 * hh) ? Math.max(wymin + hh, Math.min(wymax - hh, cam.y)) : (wymin + wymax) / 2;
   }
   if (env.secFlash > 0) env.secFlash -= dt;
 
