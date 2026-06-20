@@ -167,11 +167,12 @@ export class World {
       if (this.inBounds(fc.x + dx, fc.y)) this.ground[i] = T.DIRT;
     }
 
-    // Shop interaction tiles sit at the door of each spawn-circle building (see this.houses).
+    // Shop stalls sit BESIDE each building's door (so the door-front tile stays clear to
+    // walk through). Door tile = (b.x + foot/2, b.y + foot - 1); stall is one tile to its left.
     const fpx = fc.x - 1, fpy = fc.y + 6;          // fountain / plaza centre
-    this.bank = { x: fpx - 8, y: fpy - 9 };        // Bank (NW)   — deposit / withdraw
-    this.trader = { x: fpx + 6, y: fpy - 8 };      // Armoury (NE) — buy gear / seeds
-    this.bin = { x: fpx - 8, y: fpy + 3 };         // Store (SW)  — sell produce
+    this.bank = { x: fpx - 9, y: fpy - 4 };        // beside Bank's door (NW, foot 4)
+    this.trader = { x: fpx + 5, y: fpy - 4 };      // beside Armoury's door (NE)
+    this.bin = { x: fpx - 9, y: fpy + 7 };         // beside Store's door (SW)
     for (const o of [this.bank, this.trader, this.bin]) if (this.inBounds(o.x, o.y)) this.props[this.idx(o.x, o.y)] = null;
 
     // ---- spawn house (just north of the farm) ----
@@ -247,6 +248,9 @@ export class World {
       const fx = b.x + (b.foot >> 1), fy = b.y + b.foot;
       if (this.inBounds(fx, fy)) this.ground[this.idx(fx, fy)] = T.DIRT;
     }
+    // enterable doorways: the front-centre footprint tile (carved walkable in isSolid),
+    // stepped onto from the dirt path in front. Each leads to an interior.
+    this.doors = this.houses.map((b) => ({ x: b.x + (b.foot >> 1), y: b.y + b.foot - 1, model: b.model }));
 
     // ---- carve the world into a CROSS: corners = open water, arms = biome land ----
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
@@ -339,7 +343,8 @@ export class World {
     // decorative village houses are fully solid
     if (this.houses) {
       for (const b of this.houses)
-        if (x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot) return true;
+        if (x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot &&
+            !(x === b.x + (b.foot >> 1) && y === b.y + b.foot - 1)) return true; // door tile is walkable
     }
     return false;
   }
