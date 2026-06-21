@@ -1113,7 +1113,10 @@ export class Renderer {
     const w = b.w || b.foot || 3, h = b.h || b.foot || 3;
     const x0 = b.x, y0 = b.y, x1 = b.x + w - 1, y1 = b.y + h - 1;
     const door = b.door || { x: b.x + (w >> 1), y: y1 };
+    const se = b.face === "se"; // south-facing: door/awning/sign on the SE (right) wall instead of SW
     const sp = (gx, gy) => { const p = gridToWorld(gx, gy); return cam.worldToScreen(p.x, p.y); };
+    // a point on the FRONT wall: `a` = offset along the wall from the door centre, `o` = outward (toward camera)
+    const dh = (a, o) => se ? sp(x1 + 0.5 + o, door.y - a) : sp(door.x + a, y1 + 0.5 + o);
     const up = (p, ht) => ({ x: p.x, y: p.y - ht * z });
     const lerp = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
     const wallH = 64; // taller walls — the houses looked squashed at 33
@@ -1147,10 +1150,10 @@ export class Renderer {
       for (let c = 1; c < ws.cols; c++) { const u = c / ws.cols, m0 = lerp(w0, w1, u), m1 = lerp(t0, t1, u); ctx.beginPath(); ctx.moveTo(m0.x, m0.y); ctx.lineTo(m1.x, m1.y); ctx.stroke(); }
       for (let r = 1; r < ws.rows; r++) { const u = r / ws.rows, m0 = lerp(w0, t0, u), m1 = lerp(w1, t1, u); ctx.beginPath(); ctx.moveTo(m0.x, m0.y); ctx.lineTo(m1.x, m1.y); ctx.stroke(); }
     };
-    for (let gx = x0; gx <= x1; gx++) if (gx !== door.x) win(gx, y1 + 0.5, true);   // SW wall: one per bay, skipping the door
-    for (let gy = y0; gy <= y1; gy++) win(x1 + 0.5, gy, false);                      // SE wall: one per bay
-    // paneled door at the door tile (SW wall)
-    const dL = sp(door.x - 0.5, y1 + 0.5), dR = sp(door.x + 0.5, y1 + 0.5), doorH = 34;
+    for (let gx = x0; gx <= x1; gx++) if (se || gx !== door.x) win(gx, y1 + 0.5, true);   // SW wall: skip the door bay only when SW-facing
+    for (let gy = y0; gy <= y1; gy++) if (!se || gy !== door.y) win(x1 + 0.5, gy, false); // SE wall: skip the door bay only when SE-facing
+    // paneled door at the door tile (on the front wall per facing)
+    const dL = dh(-0.5, 0), dR = dh(0.5, 0), doorH = 34;
     ctx.fillStyle = "#1f150d"; this._quad(dL, dR, up(dR, doorH + 2), up(dL, doorH + 2));
     const iL = lerp(dL, dR, 0.15), iR = lerp(dL, dR, 0.85);
     ctx.fillStyle = th.door; this._quad(iL, iR, up(iR, doorH), up(iL, doorH));
@@ -1159,8 +1162,8 @@ export class Renderer {
     // striped awning over the door (the pretty storefront canopy) + a hanging valance
     if (th.awning) {
       const aw = th.awning, awTop = doorH + 9, N6 = 6;
-      const bL = up(sp(door.x - 0.7, y1 + 0.5), awTop), bR = up(sp(door.x + 0.7, y1 + 0.5), awTop);      // back edge (at the wall)
-      const fL = up(sp(door.x - 0.7, y1 + 1.2), awTop - 8), fR = up(sp(door.x + 0.7, y1 + 1.2), awTop - 8); // front edge (projected out + down)
+      const bL = up(dh(-0.7, 0), awTop), bR = up(dh(0.7, 0), awTop);            // back edge (at the wall)
+      const fL = up(dh(-0.7, 0.7), awTop - 8), fR = up(dh(0.7, 0.7), awTop - 8); // front edge (projected out + down)
       for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(bL, bR, i / N6), lerp(bL, bR, (i + 1) / N6), lerp(fL, fR, (i + 1) / N6), lerp(fL, fR, i / N6)); } // striped canopy
       const vL = { x: fL.x, y: fL.y + 4.5 * z }, vR = { x: fR.x, y: fR.y + 4.5 * z };
       for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(fL, fR, i / N6), lerp(fL, fR, (i + 1) / N6), lerp(vL, vR, (i + 1) / N6), lerp(vL, vR, i / N6)); } // hanging valance
@@ -1201,7 +1204,7 @@ export class Renderer {
     // shop sign — a board mounted FLAT on the wall above the door (perspective-correct), with a label
     if (th.sign) {
       const sb = doorH + 15, st = doorH + 27;
-      const sL = sp(door.x - 0.92, y1 + 0.5), sR = sp(door.x + 0.92, y1 + 0.5);
+      const sL = dh(-0.92, 0), sR = dh(0.92, 0);
       const b0 = up(sL, sb), b1 = up(sR, sb), q0 = up(sL, st), q1 = up(sR, st);
       ctx.fillStyle = "#2a1d11"; this._quad(lerp(b0, b1, -0.05), lerp(b0, b1, 1.05), lerp(q0, q1, 1.05), lerp(q0, q1, -0.05)); // frame
       ctx.fillStyle = "#ece0c4"; this._quad(b0, b1, q1, q0); // cream board

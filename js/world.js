@@ -330,11 +330,11 @@ export class World {
     // (added LAST so the homes sit on top of the finished biome terrain). Each teacher
     // hands you the skill's tool and is rendered as a player-style character.
     const teachers = [
-      { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
+      { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], face: "se", look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
       { hx: 51, hy: 28, model: "hut",     nx: 48, ny: 31, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 53, hy: 49, model: "hut",     nx: 51, ny: 52, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
-      { hx: 33, hy: 42, model: "cottage", nx: 36, ny: 44, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 },  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
+      { hx: 33, hy: 42, model: "cottage", nx: 36, ny: 44, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, face: "se", look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
     ];
     this.npcs = [{ x: this.npc.x, y: this.npc.y, name: this.npc.name, role: "tutor", look: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" }, beard: true }];
     for (const t of teachers) {
@@ -343,9 +343,12 @@ export class World {
         if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
       }
       for (let y = t.hy; y < t.hy + foot; y++) for (let x = t.hx; x < t.hx + foot; x++) if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE; // foundation
-      const b = { x: t.hx, y: t.hy, foot, model: t.model };
+      const face = t.face === "se" ? "se" : "sw";
+      const dx = face === "se" ? t.hx + foot - 1 : t.hx + (foot >> 1); // SE-facing -> door on the right wall
+      const dy = face === "se" ? t.hy + (foot >> 1) : t.hy + foot - 1;
+      const b = { x: t.hx, y: t.hy, foot, model: t.model, face, door: { x: dx, y: dy } };
       this.houses.push(b);
-      this.doors.push({ x: t.hx + (foot >> 1), y: t.hy + foot - 1, model: t.model });
+      this.doors.push({ x: dx, y: dy, model: t.model });
       this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
     }
 
@@ -393,9 +396,10 @@ export class World {
     }
     // decorative village houses are fully solid
     if (this.houses) {
-      for (const b of this.houses)
-        if (x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot &&
-            !(x === b.x + (b.foot >> 1) && y === b.y + b.foot - 1)) return true; // door tile is walkable
+      for (const b of this.houses) {
+        const dx = b.door ? b.door.x : b.x + (b.foot >> 1), dy = b.door ? b.door.y : b.y + b.foot - 1;
+        if (x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot && !(x === dx && y === dy)) return true; // door tile walkable
+      }
     }
     return false;
   }
