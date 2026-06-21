@@ -9,8 +9,10 @@ const SECRET_FILE = process.env.MYTHARUS_SECRET_FILE || "/home/ec2-user/mytharus
 const TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 function loadSecret() {
-  if (process.env.MYTHARUS_TOKEN_SECRET) return process.env.MYTHARUS_TOKEN_SECRET;
-  try { return readFileSync(SECRET_FILE, "utf8"); } catch { /* generate below */ }
+  if (process.env.MYTHARUS_TOKEN_SECRET) return process.env.MYTHARUS_TOKEN_SECRET; // explicit operator override
+  // require a real secret: an empty/truncated file (disk-full, botched deploy) must NOT
+  // become the key "" — that would make every token forgeable. Fall through to regen.
+  try { const s = readFileSync(SECRET_FILE, "utf8").trim(); if (s.length >= 32) return s; } catch { /* generate below */ }
   const s = crypto.randomBytes(32).toString("hex");
   try { mkdirSync(dirname(SECRET_FILE), { recursive: true }); writeFileSync(SECRET_FILE, s, { mode: 0o600 }); } catch { /* ephemeral */ }
   return s;

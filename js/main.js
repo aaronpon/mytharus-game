@@ -530,10 +530,24 @@ let netSendAccum = 0;
 const keys = new Set();
 let mouse = { x: 0, y: 0 };
 let started = false;
+let connLost = false; // server connection dropped -> game is paused (online-only, no offline play)
 let pointerTouch = false; // last input was touch -> hide the floor cursor
+// reconnect overlay: shown while the server is unreachable; play resumes only when back online
+let connEl = null;
+function showConnLost() {
+  connLost = true;
+  if (!connEl) {
+    connEl = document.createElement("div");
+    connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.74);color:#e8ecdd;font:600 19px sans-serif;text-align:center;backdrop-filter:blur(2px)";
+    connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connection lost<br><span style="font:400 14px sans-serif;opacity:.82">Reconnecting to the server…</span></div>`;
+    document.body.appendChild(connEl);
+  }
+  connEl.style.display = "flex";
+}
+function hideConnLost() { connLost = false; if (connEl) connEl.style.display = "none"; }
 
 addEventListener("keydown", (e) => {
-  if (!started) return;
+  if (!started || connLost) return;
   if (e.target && e.target.tagName === "INPUT") return; // typing in chat/username
   const k = e.key.toLowerCase();
   keys.add(k);
@@ -563,7 +577,7 @@ canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.c
 canvas.addEventListener("mousedown", (e) => { if (started && e.button === 0) handleTap(e.clientX, e.clientY); });
 canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed(); });
 canvas.addEventListener("wheel", (e) => {
-  if (!started) return;
+  if (!started || connLost) return;
   e.preventDefault();
   if (e.shiftKey) {
     // shift+wheel cycles the hotbar tool (also: number keys 1–9, or click the hotbar)
@@ -591,7 +605,7 @@ function touchDist(t) {
 canvas.addEventListener("touchstart", (e) => {
   document.body.classList.add("touch");
   pointerTouch = true;
-  if (!started) return;
+  if (!started || connLost) return;
   if (e.touches.length >= 2) {
     pinchD0 = touchDist(e.touches); pinchZ0 = cam.zoom; touchPt = null;
   } else {
@@ -602,7 +616,7 @@ canvas.addEventListener("touchstart", (e) => {
   e.preventDefault();
 }, { passive: false });
 canvas.addEventListener("touchmove", (e) => {
-  if (!started) return;
+  if (!started || connLost) return;
   if (e.touches.length >= 2 && pinchD0) {
     cam.zoom = Math.max(0.5, Math.min(2.5, pinchZ0 * touchDist(e.touches) / pinchD0));
   } else if (e.touches.length === 1) {
@@ -611,7 +625,7 @@ canvas.addEventListener("touchmove", (e) => {
   e.preventDefault();
 }, { passive: false });
 canvas.addEventListener("touchend", (e) => {
-  if (!started) { e.preventDefault(); return; }
+  if (!started || connLost) { e.preventDefault(); return; }
   if (touchPt && e.changedTouches.length) {
     const t = e.changedTouches[0];
     const moved = Math.hypot(t.clientX - touchPt.x, t.clientY - touchPt.y);
@@ -925,7 +939,7 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (started) { update(dt); }
+  if (started && !connLost) { update(dt); } // freeze the world while reconnecting (online-only)
   env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username;
   renderer.draw(activeWorld, cam, player, env);
   requestAnimationFrame(loop);
@@ -1440,28 +1454,34 @@ for (const elx of [usernameEl, passwordEl]) {
   elx.addEventListener("keydown", (e) => { if (e.key === "Enter" && !startBtn.disabled) startBtn.click(); });
 }
 
-function beginGame(name, token) {
+async function beginGame(name, token) {
   username = (name || usernameEl.value.trim() || "farmer").slice(0, 16);
-  document.getElementById("title").classList.add("hidden");
-  document.getElementById("chat").classList.remove("hidden");
-  started = true;
-  if (loadGame()) flash("Welcome back to the valley");
-  if (quests.dailyDay !== env.day) rollDailies(env.day); // fresh dailies for today
-  updateTracker();
+  // wire net callbacks BEFORE connecting
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);
-  net.onReconnect = () => { // after a drop is recovered, re-sync our state to the server
+  net.onReconnect = () => { // a drop was recovered -> re-sync authoritative state, resume play
     net.sendAppearance(player.appearance);
     net.econQuery();
     if (marketEl && !marketEl.classList.contains("hidden")) net.sendMarketQuery();
+    hideConnLost();
     flash("✓ Reconnected");
   };
+  net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
   net.onDied = (by) => { playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
+  // restore saved position so we join the right realm, then REQUIRE a live connection
+  const returning = loadGame();
   clientMap = mapIdFor(player.gx, player.gy);
-  net.connect(username, { x: player.gx, y: player.gy }, token, clientMap).then((ok) => {
-    if (ok) { net.sendAppearance(player.appearance); net.econQuery(); } // sync look + pull authoritative inventory
-  });
+  const ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
+  if (!ok) return false; // online-only — no offline fallback; the caller surfaces the error
+  document.getElementById("title").classList.add("hidden");
+  document.getElementById("chat").classList.remove("hidden");
+  started = true;
+  if (quests.dailyDay !== env.day) rollDailies(env.day); // fresh dailies for today
+  updateTracker();
+  net.sendAppearance(player.appearance); net.econQuery(); // sync look + pull authoritative inventory
+  flash(returning ? "Welcome back to the valley" : "Welcome to the valley");
+  return true;
 }
 
 startBtn.addEventListener("click", async () => {
@@ -1476,14 +1496,23 @@ startBtn.addEventListener("click", async () => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: u, password: p }),
     });
-    if (resp.ok) { const d = await resp.json(); if (d.token) saveAuth(d.token, d.name || u); beginGame(d.name || u, d.token); return; }
+    if (resp.ok) {
+      const d = await resp.json();
+      if (d.token) {
+        saveAuth(d.token, d.name || u);
+        const ok = await beginGame(d.name || u, d.token);
+        if (!ok) { clearAuth(); loginErr.textContent = "Couldn't reach the game server — try again"; startBtn.textContent = label; refreshStart(); }
+        return;
+      }
+    }
     let msg = "Something went wrong — try again";
     try { msg = (await resp.json()).error || msg; } catch { /* keep default */ }
     loginErr.textContent = msg;
     startBtn.textContent = label; refreshStart();
   } catch {
-    // can't reach the auth server -> let them in (single-player / offline)
-    beginGame(u);
+    // online-only: if the server is unreachable, surface the error — never start offline
+    loginErr.textContent = "Can't reach the server — check your connection and try again";
+    startBtn.textContent = label; refreshStart();
   }
 });
 
@@ -1525,7 +1554,7 @@ function renderLeaderboard(rows) {
     lbEl.addEventListener("click", () => { lbEl.style.display = "none"; });
     document.body.appendChild(lbEl);
   }
-  const list = (rows || []).map((r, i) => `<div style="display:flex;justify-content:space-between;gap:20px;padding:2px 0"><span>${i + 1}. ${(r.name || "?").slice(0, 14)}</span><span style="color:#f3c63a">$${r.coins | 0}</span></div>`).join("") || "<div>No players yet</div>";
+  const list = (rows || []).map((r, i) => `<div style="display:flex;justify-content:space-between;gap:20px;padding:2px 0"><span>${i + 1}. ${escapeHtml((r.name || "?").slice(0, 14))}</span><span style="color:#f3c63a">$${r.coins | 0}</span></div>`).join("") || "<div>No players yet</div>";
   lbEl.innerHTML = `<div style="font-weight:bold;margin-bottom:8px;color:#f3c63a">🏆 Richest Players</div>${list}<div style="margin-top:8px;opacity:.55;font-size:12px">click to close</div>`;
   lbEl.style.display = "block";
 }
@@ -2152,9 +2181,10 @@ window.__mytharus = {
   get quests() { return quests; }, rollDailies, fireQuest: (e, d) => questHook && questHook(e, d),
 };
 
-// remembered session -> skip the login screen entirely
+// remembered session -> skip the login screen entirely (but require a live connection)
 {
   const a = loadAuth();
-  if (a && tokenValid(a.token)) beginGame(a.name, a.token);
-  else if (a) clearAuth();
+  if (a && tokenValid(a.token)) {
+    beginGame(a.name, a.token).then((ok) => { if (!ok) loginErr.textContent = "Couldn't reach the server — sign in to retry"; });
+  } else if (a) clearAuth();
 }

@@ -34,9 +34,13 @@ test("dying in the wilderness drops a tombstone; looting it returns the items", 
   r.send("econ_query"); await wait(200);
   assert.ok((inv.wood || 0) < woodBefore, "lost wood into the tombstone");
 
-  // walk to the tombstone and loot it
+  // walk back to the tombstone and loot it (server speed-clamps movement, so step there)
   const t = r.state.tombstones.get(tombId);
-  r.send("move", { x: t.x, y: t.y }); await wait(150);
+  for (let i = 0; i < 40; i++) {
+    let p; r.state.players.forEach((pl, id) => { if (id === r.sessionId) p = pl; });
+    if (p && Math.hypot(p.x - t.x, p.y - t.y) <= 1.5) break;
+    r.send("move", { x: t.x, y: t.y }); await wait(200);
+  }
   r.send("loottomb", { id: tombId }); await wait(300);
   assert.equal(r.state.tombstones.size, 0, "tombstone removed after looting");
   r.send("econ_query"); await wait(200);

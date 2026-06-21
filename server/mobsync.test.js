@@ -38,9 +38,13 @@ test("attacking a mob: in-range damages (server-decided), out-of-range is ignore
   await wait(200);
   assert.equal(mob.hp, hpFar, "no damage from out of range");
 
-  // step onto the mob, then attack -> it must take damage (or die)
-  r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) });
-  await wait(150);
+  // walk onto the mob (server speed-clamps movement now), then attack -> it must take damage
+  for (let i = 0; i < 40; i++) {
+    let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; });
+    if (p && Math.hypot(p.x - mob.x, p.y - mob.y) <= 1.5) break;
+    r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) });
+    await wait(200);
+  }
   const hpNear = mob.hp;
   r.send("attackmob", { id });
   await wait(200);
@@ -55,8 +59,13 @@ test("a hostile mob bites a player in range (server applies the damage)", async 
   r.state.mobs.forEach((m) => { if (!mob && ["wolf", "boar", "bear", "slime", "snake"].includes(m.type)) mob = m; });
   assert.ok(mob, "found a hostile mob");
   const me = () => { let p; r.state.players.forEach((pl, id) => { if (id === r.sessionId) p = pl; }); return p; };
-  // sit on top of the mob and wait for it to attack
-  r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) });
+  // walk onto the mob (server speed-clamps movement now), then wait for it to attack
+  for (let i = 0; i < 40; i++) {
+    let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; });
+    if (p && Math.hypot(p.x - mob.x, p.y - mob.y) <= 1.5) break;
+    r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) });
+    await wait(200);
+  }
   await wait(2000); // attack cooldowns are ~1-1.5s
   assert.ok(me().health < 100, "the mob damaged the player server-side");
   await r.leave();

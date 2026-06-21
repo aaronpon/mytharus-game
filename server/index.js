@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH } from "../js/world.js";
+import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -36,19 +36,39 @@ const ONLINE = new Map();   // acctKey -> { p, acct, client } for every authed p
 const ROOMS = new Set();    // all live MytharusRoom instances (to broadcast market updates)
 const persistMarketG = () => store.saveMarket(serializeMarket(MARKET));
 const broadcastMarketG = () => { const m = { listings: viewListings(MARKET) }; for (const r of ROOMS) r.broadcast("market", m); };
+// coalesce the DB write + global broadcast so a market-spam flood can't hammer SQLite or
+// fan out to every client per message (DoS amplification). At most ~4 syncs/sec.
+let marketSyncTimer = null;
+function scheduleMarketSync() {
+  if (marketSyncTimer) return;
+  marketSyncTimer = setTimeout(() => { marketSyncTimer = null; persistMarketG(); broadcastMarketG(); }, 250);
+  if (marketSyncTimer.unref) marketSyncTimer.unref();
+}
 // credit a seller's coins wherever they are (online on any map, or offline in the DB)
 function creditSellerG(key, amount) {
   const e = ONLINE.get(key);
   if (e) { e.acct.coins += amount; e.p.coins = e.acct.coins; store.saveAccount(key, e.acct.coins, e.acct.inv); e.client.send("econ", econ.snapshot(e.acct)); return; }
-  const a = store.getAccount(key); store.saveAccount(key, (a.coins | 0) + amount, a.inv);
+  const a = econ.ensureEcon(store.getAccount(key)); store.saveAccount(key, Math.max(0, Math.floor(a.coins + amount)), a.inv); // offline: full shape, no 32-bit |0 truncation
 }
 
 // load (or first-time provision) an account, normalised to the full server-authoritative
 // economy shape (coins + per-item inventory). Preserves any saved look.
+// SHARED per account key + refcounted: two simultaneous sessions of the same account get
+// the SAME `acct` object, so they can't dupe items by mutating independent copies. The
+// account is persisted + evicted only when the last session releases it.
+const ACCTS = new Map(); // key -> { acct, refs }
 function loadAccount(name) {
+  const cached = ACCTS.get(name);
+  if (cached) { cached.refs++; return cached.acct; }
   const a = econ.ensureEcon(store.getAccount(name));
   store.saveAccount(a.name, a.coins, a.inv);
+  ACCTS.set(name, { acct: a, refs: 1 });
   return a;
+}
+function releaseAccount(name) {
+  const c = ACCTS.get(name);
+  if (!c) return;
+  if (--c.refs <= 0) { store.saveAccount(name, c.acct.coins, c.acct.inv); ACCTS.delete(name); }
 }
 
 // ---- schema (non-decorator API, since this is plain JS) ----
@@ -102,8 +122,14 @@ class MytharusRoom extends Room {
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
     this.world = WORLD;    // shared authoritative world (collision)
-    // this room owns one 40x40 quadrant of the world (sharding for optimisation)
-    this.mapId = /^[0-2]_[0-2]$/.test(options.map || "") ? options.map : "1_1"; // cross cells; default centre
+    // this room owns one 40x40 quadrant of the world (sharding for optimisation).
+    // REJECT any map that isn't a real cross cell: filterBy(["map"]) keys rooms on the raw
+    // string, so accepting arbitrary maps lets an unauthenticated client spin up unlimited
+    // rooms (each with its own sim loop) -> DoS. Throwing here bounds rooms to the 5 cells.
+    const map = options.map || "1_1";
+    const [mc, mr] = String(map).split("_").map(Number);
+    if (!isCrossCell(mc, mr)) throw new Error("invalid map");
+    this.mapId = map;
     const b = mapBounds(this.mapId);
     this.bx0 = b.x0; this.by0 = b.y0; this.bx1 = b.x1; this.by1 = b.y1;
     ROOMS.add(this);
@@ -121,6 +147,8 @@ class MytharusRoom extends Room {
       client.send("econ", econ.snapshot(acct));
     };
     this.msgWin = new Map(); // per-client message-rate window (anti-flood)
+    this.lastMove = new Map(); // sessionId -> {x,y,t} for anti-teleport speed clamping
+    this.dmTimes = new Map();  // sessionId -> last DM ts (anti-spam)
     this._flood = (client) => {
       const now = Date.now();
       const r = this.msgWin.get(client.sessionId);
@@ -148,10 +176,11 @@ class MytharusRoom extends Room {
       drain(inv.items, ""); drain(inv.produce, "p_"); drain(inv.fish, "f_");
       if (total <= 0) return;
       const id = String(this.tombSeq++);
+      const ownerKey = this.acctKeys.get(client.sessionId) || p.name; // grace check by ACCOUNT, not spoofable display name
       const tomb = new Tombstone();
       tomb.x = Math.round(p.x); tomb.y = Math.round(p.y); tomb.owner = p.name; tomb.count = Math.min(65535, total);
       this.state.tombstones.set(id, tomb);
-      this.tombLoot.set(id, { loot, owner: p.name, at: Date.now() });
+      this.tombLoot.set(id, { loot, owner: ownerKey, at: Date.now() });
       const pl = this.state.players.get(client.sessionId);
       if (pl) this.afterEcon(client, pl, acct); // push the reduced inventory to the victim
     };
@@ -163,7 +192,8 @@ class MytharusRoom extends Room {
       const data = id && this.tombLoot.get(id);
       if (!p || !tomb || !data) return;
       if (Math.hypot(p.x - tomb.x, p.y - tomb.y) > 2.2) return;          // must be adjacent
-      if (data.owner !== p.name && Date.now() - data.at < 60000) return; // owner-only for 60s, then anyone
+      const myKey = this.acctKeys.get(client.sessionId) || (p && p.name);
+      if (data.owner !== myKey && Date.now() - data.at < 60000) return;  // owner-only (by account) for 60s, then anyone
       const acct = this.accts.get(client.sessionId);
       if (acct) { for (const k in data.loot) econ.give(acct, k, data.loot[k]); this.afterEcon(client, p, acct); }
       this.state.tombstones.delete(id); this.tombLoot.delete(id);
@@ -219,6 +249,9 @@ class MytharusRoom extends Room {
     });
     this.onMessage("dm", (client, m) => {
       if (this._flood(client)) return;
+      const now = Date.now();
+      if (now - (this.dmTimes.get(client.sessionId) || 0) < 800) return; // ~1 DM / 0.8s, anti-spam
+      this.dmTimes.set(client.sessionId, now);
       const from = this.state.players.get(client.sessionId); if (!from) return;
       const to = String((m && m.to) || "").trim(), text = String((m && m.text) || "").slice(0, 200);
       if (!to || !text) return;
@@ -231,7 +264,7 @@ class MytharusRoom extends Room {
     this.respawn = (p, client, by) => {
       if (client && inPvpZone(Math.round(p.x), Math.round(p.y))) this.dropTombstone(p, client); // dangerous realm -> drop loot
       p.health = 100; p.x = SPAWN.x; p.y = SPAWN.y; p.inside = false;
-      if (client) client.send("died", { by: by || "" });
+      if (client) { this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); client.send("died", { by: by || "" }); } // reset anti-teleport tracker
     };
     // PvE: client reports mob damage (low-stakes — only hurts the sender)
     this.onMessage("mobhit", (client, m) => {
@@ -352,7 +385,7 @@ class MytharusRoom extends Room {
         return client.send("market_error", { error: "no_items" });
       }
       this.afterEcon(client, p, acct); // inventory dropped
-      persistMarketG(); broadcastMarketG();
+      scheduleMarketSync();
       client.send("market_note", { kind: "listed", item: r.listing.item, qty: r.listing.qty, price: r.listing.price });
     });
 
@@ -374,7 +407,7 @@ class MytharusRoom extends Room {
       if (r.error) return client.send("market_error", { error: r.error });
       econ.give(acct, r.item, r.qty);
       this.afterEcon(client, p, acct);
-      persistMarketG(); broadcastMarketG();
+      scheduleMarketSync();
       client.send("market_note", { kind: "returned", item: r.item, qty: r.qty });
     });
 
@@ -392,7 +425,7 @@ class MytharusRoom extends Room {
       econ.give(acct, r.item, r.qty);       // buyer receives the goods (server-owned)
       this.afterEcon(client, p, acct);
       creditSellerG(r.seller, r.cost);      // pay the seller (any map, or offline)
-      persistMarketG(); broadcastMarketG();
+      scheduleMarketSync();
       client.send("market_note", { kind: "bought", item: r.item, qty: r.qty, cost: r.cost });
     });
 
@@ -401,9 +434,22 @@ class MytharusRoom extends Room {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
-      const x = num(m.x, -64, 320), y = num(m.y, -64, 320);
-      if (x !== null) p.x = x;
-      if (y !== null) p.y = y;
+      let x = num(m.x, -64, 320), y = num(m.y, -64, 320);
+      // anti-teleport: clamp displacement to a plausible max speed since the last move, so a
+      // tampered client can't jump across the map to defeat proximity gates (loot/spin/attack/PvP).
+      if (x !== null || y !== null) {
+        const nx = x !== null ? x : p.x, ny = y !== null ? y : p.y;
+        const now = Date.now(), last = this.lastMove.get(client.sessionId);
+        let fx = nx, fy = ny;
+        if (last) {
+          const dt = Math.min(1, Math.max(0.02, (now - last.t) / 1000));
+          const maxD = 12 * dt + 2; // ~12 tiles/s (generous vs. mounted walking) + slack
+          const dist = Math.hypot(nx - last.x, ny - last.y);
+          if (dist > maxD) { const s = maxD / dist; fx = last.x + (nx - last.x) * s; fy = last.y + (ny - last.y) * s; }
+        }
+        p.x = fx; p.y = fy;
+        this.lastMove.set(client.sessionId, { x: fx, y: fy, t: now });
+      }
       if (typeof m.facing === "number" && Number.isFinite(m.facing)) p.facing = m.facing & 3;
       if (typeof m.moving === "boolean") p.moving = m.moving;
       if (typeof m.inside === "boolean") p.inside = m.inside;
@@ -560,6 +606,7 @@ class MytharusRoom extends Room {
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
     }
     this.state.players.set(client.sessionId, p);
+    this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); // seed anti-teleport tracker
     client.send("market", { listings: viewListings(MARKET) }); // current (global) marketplace
   }
 
@@ -580,12 +627,15 @@ class MytharusRoom extends Room {
     if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
     const key = this.acctKeys.get(client.sessionId);
     if (key && ONLINE.get(key) && ONLINE.get(key).client === client) ONLINE.delete(key); // global registry
+    if (key) releaseAccount(key); // refcounted shared account: persist + evict on last session
     this.accts.delete(client.sessionId);
     this.acctKeys.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     if (this.srcAt) this.srcAt.delete(client.sessionId);
     if (this.chatTimes) this.chatTimes.delete(client.sessionId);
     if (this.msgWin) this.msgWin.delete(client.sessionId);
+    if (this.lastMove) this.lastMove.delete(client.sessionId);
+    if (this.dmTimes) this.dmTimes.delete(client.sessionId);
     console.log(`- ${p ? p.name : client.sessionId} left map ${this.mapId} (${this.state.players.size} here)`);
   }
 

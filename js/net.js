@@ -68,7 +68,7 @@ export class Net {
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
       this.client = new ClientCtor(ENDPOINT);
-      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "0_0" };
+      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "1_1" };
       this._left = false;
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
       this._bind(room);
@@ -76,9 +76,8 @@ export class Net {
       return true;
     } catch (e) {
       this.connected = false;
-      console.warn("[net] connect failed, staying single-player:", e && e.message);
-      if (this.onSystem) this.onSystem("Offline (single-player)");
-      return false;
+      console.warn("[net] connect failed:", e && e.message);
+      return false; // caller must surface an error — the game is online-only, no offline fallback
     }
   }
 
@@ -130,6 +129,7 @@ export class Net {
       this.reconnectionToken = room.reconnectionToken; // latest token for resume
       this.connected = false;
       if (this._left) return;                  // intentional logout -> don't reconnect
+      if (this.onDisconnect) this.onDisconnect(); // pause play + show overlay (online-only)
       if (this.onSystem) this.onSystem("Connection lost — reconnecting…");
       this._recover(0);
     });
@@ -139,7 +139,7 @@ export class Net {
   // fresh join (e.g. the server restarted), with exponential backoff.
   async _recover(attempt) {
     if (this._left || this.connected) return;
-    if (attempt > 10) { if (this.onSystem) this.onSystem("Offline (single-player)"); return; }
+    // online-only: keep retrying forever (capped backoff) — never fall back to offline play
     try {
       const room = (this.reconnectionToken && attempt < 3)
         ? await this.client.reconnect(this.reconnectionToken)

@@ -20,6 +20,17 @@ const join = (name, opts = {}) => new Client(URL).joinOrCreate("mytharus", { nam
 const PORT = 2599;
 const URL = `ws://localhost:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// the server now speed-clamps movement (anti-teleport), so tests must WALK to a spot in
+// steps instead of jumping there. Sends the target repeatedly; the server advances toward
+// it each tick and lands exactly once within reach.
+async function walkTo(room, tx, ty) {
+  for (let i = 0; i < 50; i++) {
+    let p; room.state.players.forEach((pl, id) => { if (id === room.sessionId) p = pl; });
+    if (p && Math.hypot(p.x - tx, p.y - ty) < 1.0) return;
+    room.send("move", { x: tx, y: ty });
+    await wait(200);
+  }
+}
 let gameServer;
 
 before(async () => { gameServer = createServer(); await gameServer.listen(PORT); });
@@ -34,11 +45,12 @@ test("two clients join, see each other, and movement syncs", async () => {
   assert.deepEqual(names(r1, r1.sessionId), ["Bob"], "Alice should see Bob");
   assert.deepEqual(names(r2, r2.sessionId), ["Alice"], "Bob should see Alice");
 
-  r1.send("move", { x: 50, y: 52, facing: 2, moving: true });
+  // a small, plausible step (the server speed-clamps big jumps now)
+  r1.send("move", { x: 42, y: 38, facing: 2, moving: true });
   await wait(250);
   let seen = null;
   r2.state.players.forEach((p, id) => { if (id === r1.sessionId) seen = { x: p.x, y: p.y, facing: p.facing }; });
-  assert.deepEqual(seen, { x: 50, y: 52, facing: 2 }, "Bob sees Alice's new position");
+  assert.deepEqual(seen, { x: 42, y: 38, facing: 2 }, "Bob sees Alice's new position");
 
   await r1.leave(); await r2.leave();
 });
@@ -93,21 +105,19 @@ test("server refuses a purchase you can't afford", async () => {
 });
 
 test("PvP only lands inside the arena (server-validated)", async () => {
-  const a = await join("Atk");
-  const b = await join("Def");
+  // spawn both inside the Wilderness PvP zone (N arm: x22..58, y0..22), adjacent
+  const a = await join("Atk", { x: 40, y: 10 });
+  const b = await join("Def", { x: 41, y: 10 });
   await wait(250);
   const defHp = () => { let h; b.state.players.forEach((p, id) => { if (id === b.sessionId) h = p.health; }); return h; };
-  // both inside the Wilderness PvP zone (N arm: x22..58, y0..22), adjacent
-  a.send("move", { x: 40, y: 10 }); b.send("move", { x: 41, y: 10 });
-  await wait(250);
   assert.equal(defHp(), 100);
   a.send("attackPlayer", { target: b.sessionId });
   await wait(250);
   assert.ok(defHp() < 100, "PvP hit landed in the wilderness");
 
-  // defender leaves the zone (to the safe centre) -> further hits do nothing
-  b.send("move", { x: 40, y: 40 });
-  await wait(300);
+  // defender walks out to the safe centre -> further hits do nothing
+  await walkTo(b, 40, 40);
+  await wait(200);
   const h1 = defHp();
   a.send("attackPlayer", { target: b.sessionId });
   await wait(250);
@@ -144,14 +154,14 @@ test("marketplace: listing escrows server-owned goods; buy transfers coins + ite
   assert.ok(aEcon && aEcon.items.wood >= 5, "seller gathered wood server-side");
 
   a.send("market_list", { item: "wood", qty: 5, price: 10 });
-  await wait(300);
+  await wait(450); // market broadcast is debounced (~250ms)
   const lst = listings.find((l) => l.item === "wood" && l.name === "Seller1");
   assert.ok(lst, "listing visible with seller name");
   assert.equal(aEcon.items.wood, 1, "listed wood (5 of 6) was escrowed out of the seller's inventory");
 
   const aBefore = coins(a), bBefore = coins(b);
   b.send("market_buy", { id: lst.id, qty: 2 }); // 2 * 10 = 20
-  await wait(300);
+  await wait(450);
   assert.equal(coins(b), bBefore - 20, "buyer charged");
   assert.equal(coins(a), aBefore + 20, "seller paid (coins conserved, not minted)");
   assert.equal(bEcon && bEcon.items.wood, 2, "buyer received the goods server-side");
@@ -177,7 +187,7 @@ test("marketplace security: can't list goods you don't own; no self-buy/overspen
   // give Sec1 real stone, then list it pricey to test buy/cancel guards
   for (let i = 0; i < 2; i++) { a.send("econ_gather", { kind: "stone" }); await wait(300); }
   a.send("market_list", { item: "stone", qty: 1, price: 1000000 });
-  await wait(250);
+  await wait(450); // market broadcast is debounced (~250ms) to throttle spam
   const lst = listings.find((l) => l.name === "Sec1");
   assert.ok(lst, "real listing created");
   a.send("market_buy", { id: lst.id, qty: 1 });  // own listing
