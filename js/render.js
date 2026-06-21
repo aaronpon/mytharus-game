@@ -456,8 +456,8 @@ export class Renderer {
     if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
     if (world.spinner) ents.push({ d: world.spinner.x + world.spinner.y, gx: world.spinner.x, gy: world.spinner.y, kind: "spinner" });
     if (world.npcs && !env.inside) for (const n of world.npcs) ents.push({ d: n.x + n.y + 0.04, gx: n.x, gy: n.y, kind: "npc", data: n });
-    if (world.caveMouth && !env.inside) ents.push({ d: world.caveMouth.x + world.caveMouth.y, gx: world.caveMouth.x, gy: world.caveMouth.y, kind: "cavemouth" });
-    if (world.caveExit && !env.inside) ents.push({ d: world.caveExit.x + world.caveExit.y + 0.05, gx: world.caveExit.x, gy: world.caveExit.y, kind: "caveexit" });
+    if (world.caveMouth) ents.push({ d: world.caveMouth.x + world.caveMouth.y, gx: world.caveMouth.x, gy: world.caveMouth.y, kind: "cavemouth" }); // town surface
+    if (world.caveExit) ents.push({ d: world.caveExit.x + world.caveExit.y + 0.05, gx: world.caveExit.x, gy: world.caveExit.y, kind: "caveexit" }); // inside the mine
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
       // the porch / front-left (lower x+y than the door) still draws in front of the

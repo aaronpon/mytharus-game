@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js";
 import { Camera, gridToWorld } from "./iso.js";
 import { Renderer } from "./render.js";
 import { Net } from "./net.js";
@@ -19,8 +19,10 @@ function getInterior(kind) {
   return interiors[k];
 }
 let activeInterior = null; // the interior room we're currently inside
+const caveWorld = makeCaveWorld(); // the standalone mine (loads when you enter the cave mouth)
 let activeWorld = world;   // swaps to an interior while indoors
 let inside = false;
+let caveReturn = null;     // where to drop the player when they leave the mine
 let returnPos = null; // where to drop the player when they leave an interior
 const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" };
 // ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
@@ -322,7 +324,7 @@ function updateFishing(dt) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 11; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 12; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -868,21 +870,27 @@ function checkDoor() {
   if (!inside) {
     if (world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) { returnPos = world.spawn; enterHouse("house", "Entered your house"); return; }
     if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building")); return; }
-    if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCaveWarp(); return; } // step into the cave mouth
-  } else if (activeInterior && px === activeInterior.exit.x && py === activeInterior.exit.y) exitHouse();
+    if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCave(); return; } // step into the cave mouth
+  } else if (activeInterior && px === activeInterior.exit.x && py === activeInterior.exit.y) {
+    if (activeInterior.isCave) exitCave(); else exitHouse();
+  }
 }
-// the cave is a SEALED part of the world; you warp through its mouth (server validates the warp)
-function enterCaveWarp() {
-  if (net.connected) net.sendWarp("cave");
-  placePlayer(world.caveEntry.x, world.caveEntry.y); player.facing = 1;
-  playSfx("door"); env.secFlash = 0.55; flash("You descend into the mine");
+// the mine is a SEPARATE world that loads on entry (its own server room, so ore is verified).
+function enterCave() {
+  caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.caveMouthOut.x, y: world.caveMouthOut.y };
+  activeInterior = caveWorld; inside = true; activeWorld = caveWorld;
+  const s = caveWorld.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
+  if (net.connected) net.switchMap("cave", s.x, s.y);
+  playSfx("door"); env.secFlash = 0.6; flash("You descend into the mine");
 }
-function exitCaveWarp() {
-  if (net.connected) net.sendWarp("surface");
-  placePlayer(world.caveMouthOut.x, world.caveMouthOut.y); player.facing = 0;
-  playSfx("door"); env.secFlash = 0.55; flash("You climb back to the surface");
+function exitCave() {
+  inside = false; activeInterior = null; activeWorld = world;
+  const r = caveReturn || { map: "1_1", x: world.caveMouth.x, y: world.caveMouth.y + 1 };
+  clientMap = r.map; placePlayer(r.x, r.y); player.facing = 0;
+  if (net.connected) net.switchMap(r.map, r.x, r.y);
+  playSfx("door"); env.secFlash = 0.6; flash("You climb back to the surface");
 }
-function nearCaveExit() { return !inside && world.caveExit && Math.hypot(world.caveExit.x - player.gx, world.caveExit.y - player.gy) <= 1.6; }
+function nearCaveExit() { return inside && activeInterior && activeInterior.isCave && Math.hypot(activeInterior.exit.x - player.gx, activeInterior.exit.y - player.gy) <= 1.6; }
 
 // Tile directly in front of the player, based on facing.
 function frontTile() {
@@ -899,7 +907,7 @@ function interact() {
     const tomb = env.tombstones.find((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
     if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted your tombstone"); return; }
   }
-  if (nearCaveExit()) { exitCaveWarp(); return; }
+  if (nearCaveExit()) { exitCave(); return; }
   if (nearNpc()) { talkToNpc(); return; }
   if (nearSpinner()) { doSpin(); return; }
   if (nearBin()) { openShop(); return; }
@@ -1237,7 +1245,7 @@ function update(dt) {
   env.navMark = player.nav ? { x: player.nav.x, y: player.nav.y } : null; // click-to-walk destination marker
   // mark each NPC with a "!" when it still has something for you (a tool, or the tutorial)
   if (world.npcs) for (const n of world.npcs) n._gift = n.role === "tutor" ? (quests.tutorialStep < TUTORIAL.length) : !!(n.tools && n.tools.some((t) => !player.tools[t]));
-  env.inCave = !inside && !!world.cave && player.gx >= world.cave.x0 && player.gx <= world.cave.x1 && player.gy >= world.cave.y0 && player.gy <= world.cave.y1; // torch-lit gloom underground
+  env.inCave = inside && !!activeInterior && !!activeInterior.isCave; // torch-lit gloom underground
 
   updateHud();
   updateContextHint();

@@ -331,7 +331,7 @@ export class World {
     const teachers = [
       { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
-      { hx: 52, hy: 39, model: "hut",     nx: 50, ny: 40, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
+      { hx: 51, hy: 28, model: "hut",     nx: 48, ny: 31, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 50, hy: 41, model: "hut",     nx: 48, ny: 43, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
       { hx: 33, hy: 42, model: "cottage", nx: 36, ny: 44, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 },  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
     ];
@@ -348,31 +348,13 @@ export class World {
       this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
     }
 
-    // ---- the Mine: a SEALED dark cave in the MAIN map (town/centre), reached via its mouth ----
-    // REAL world tiles in the town room → ore is server-verified. Ore is scattered ORGANICALLY
-    // (deterministic hash, so server+client agree) with distinct types: stone / coal / iron / gold.
-    const cv = { x0: 44, y0: 24, x1: 55, y1: 37 };
-    this.cave = cv;
-    const ch = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + s * 1013904223) >>> 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-    for (let y = cv.y0; y <= cv.y1; y++) for (let x = cv.x0; x <= cv.x1; x++) {
-      if (!this.inBounds(x, y)) continue;
-      const i = this.idx(x, y);
-      this.ground[i] = T.CAVE; this.props[i] = null;
-      const edge = x === cv.x0 || x === cv.x1 || y === cv.y0 || y === cv.y1;
-      if (edge) { this.props[i] = { type: "rock", hp: 6, variant: (x + y) % 3, ore: null }; continue; } // sealed wall
-      if (ch(x, y, 7) < 0.46) {                                          // organic ore density (you mine through it)
-        const o = ch(x, y, 13);
-        const ore = o > 0.96 ? "gold" : o > 0.80 ? "iron" : o > 0.45 ? "coal" : null; // null = plain stone
-        this.props[i] = { type: "rock", hp: ore === "gold" ? 5 : 3, variant: Math.floor(ch(x, y, 21) * 3), ore };
-      }
+    // ---- the Mine entrance: ONLY the cave-mouth object sits on the town surface; the cave
+    // itself is a SEPARATE world (makeCaveWorld) that loads when you step into the mouth. ----
+    this.caveMouth = { x: 49, y: 30 };          // the cave-mouth object on the grass (by Doran)
+    this.caveMouthOut = { x: 49, y: 31 };       // where the ladder drops you back (just below the mouth)
+    for (let y = 28; y <= 32; y++) for (let x = 47; x <= 51; x++) if (this.inBounds(x, y)) { // clear a grassy apron round the mouth
+      const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
     }
-    this.caveEntry = { x: 49, y: 36 };          // you arrive here inside (near the south wall)
-    this.caveExit = { x: 49, y: 35 };           // ladder out, just inside
-    this.caveMouth = { x: 49, y: 39 };          // the cave-mouth object on grass, south of the cave (by Doran)
-    this.caveMouthOut = { x: 50, y: 39 };       // exit drops you beside the mouth (won't re-enter)
-    for (let y = 34; y <= 36; y++) for (let x = 48; x <= 50; x++) if (this.inBounds(x, y)) this.props[this.idx(x, y)] = null; // clear a starting pocket around the entry
-    for (const c of [this.caveEntry, this.caveExit]) this.props[this.idx(c.x, c.y)] = null; // entry/exit clear
-    if (this.inBounds(this.caveMouth.x, this.caveMouth.y)) this.props[this.idx(this.caveMouth.x, this.caveMouth.y)] = null;
   }
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }
@@ -511,6 +493,39 @@ export function makeInterior(kind = "house") {
       const p = props[idx(x, y)];
       return !!(p && INTERIOR_SOLID[p.type]);
     },
+    till() { return false; }, plant() { return false; }, water() { return false; },
+    harvest() { return null; }, hitProp() { return null; }, newDay() {},
+  };
+}
+
+// A standalone underground MINE world that loads when you step into the cave mouth (its own
+// Colyseus room server-side, so ore is server-verified). DETERMINISTIC (server + client build
+// the identical layout) — dark floor, rock walls, ore scattered organically with distinct types.
+export function makeCaveWorld() {
+  const w = 26, h = 22;
+  const ground = new Uint8Array(w * h).fill(T.CAVE);
+  const props = new Array(w * h).fill(null);
+  const idx = (x, y) => y * w + x;
+  const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+  const ch = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + s * 1013904223) >>> 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = idx(x, y);
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { props[i] = { type: "rock", hp: 8, variant: (x + y) % 3, ore: null }; continue; } // sealed wall
+    if (ch(x, y, 7) < 0.44) {                                          // organic ore (you mine through it)
+      const o = ch(x, y, 13);
+      const ore = o > 0.96 ? "gold" : o > 0.80 ? "iron" : o > 0.45 ? "coal" : null;
+      props[i] = { type: "rock", hp: ore === "gold" ? 5 : 3, variant: Math.floor(ch(x, y, 21) * 3), ore };
+    }
+  }
+  const exit = { x: w >> 1, y: h - 2 };                                // ladder back to the surface
+  const spawnInside = { x: w >> 1, y: h - 3 };                         // you arrive here
+  for (let y = h - 4; y <= h - 2; y++) for (let x = (w >> 1) - 2; x <= (w >> 1) + 2; x++) if (inBounds(x, y)) props[idx(x, y)] = null; // starting pocket
+  return {
+    kind: "cave", isCave: true, w, h, ground, props, crops: new Map(),
+    exit, spawnInside, caveExit: exit,
+    idx, inBounds,
+    isWater() { return false; },
+    isSolid(x, y) { if (!inBounds(x, y)) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall")); },
     till() { return false; }, plant() { return false; }, water() { return false; },
     harvest() { return null; }, hitProp() { return null; }, newDay() {},
   };

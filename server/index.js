@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T } from "../js/world.js";
+import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -23,6 +23,7 @@ const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 
 const WORLD_SEED = 1337;
 const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision); shared by all maps
+const CAVE_WORLD = makeCaveWorld();          // the standalone underground mine (its own room/world)
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
@@ -136,11 +137,16 @@ class MytharusRoom extends Room {
     // string, so accepting arbitrary maps lets an unauthenticated client spin up unlimited
     // rooms (each with its own sim loop) -> DoS. Throwing here bounds rooms to the 5 cells.
     const map = options.map || "1_1";
-    const [mc, mr] = String(map).split("_").map(Number);
-    if (!isCrossCell(mc, mr)) throw new Error("invalid map");
-    this.mapId = map;
-    const b = mapBounds(this.mapId);
-    this.bx0 = b.x0; this.by0 = b.y0; this.bx1 = b.x1; this.by1 = b.y1;
+    if (map === "cave") {                       // the standalone mine: its own world, not a cross cell
+      this.mapId = "cave"; this.world = CAVE_WORLD;
+      this.bx0 = 0; this.by0 = 0; this.bx1 = CAVE_WORLD.w; this.by1 = CAVE_WORLD.h;
+    } else {
+      const [mc, mr] = String(map).split("_").map(Number);
+      if (!isCrossCell(mc, mr)) throw new Error("invalid map");
+      this.mapId = map;
+      const b = mapBounds(this.mapId);
+      this.bx0 = b.x0; this.by0 = b.y0; this.bx1 = b.x1; this.by1 = b.y1;
+    }
     ROOMS.add(this);
     this.mobAI = new Map(); // mob id -> server-only AI state {wt,wd,at}
     this.mobSeq = 1;
@@ -589,7 +595,7 @@ class MytharusRoom extends Room {
 
     // ---- spawn THIS piece's biome mobs + run its AI loop ----
     // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
-    if (!process.env.MYTHARUS_NO_MOBS) {
+    if (!process.env.MYTHARUS_NO_MOBS && this.mapId !== "cave") { // the mine has no mobs (yet)
       const biome = pieceBiome(this.mapId);
       const table = BIOME_SPAWN[biome] || {};
       for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
