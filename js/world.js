@@ -14,6 +14,7 @@ export const T = {
   DGRASS: 9,  // dark-forest floor
   LAVA:   10, // molten lava (solid — can't walk on)
   CHARCOAL: 11, // scorched rock around the lava pit
+  CAVE: 12, // dark cave/mine floor
 };
 
 // Map sharding — a CROSS: a 3×3 grid of cells where only the centre + 4 arms are real
@@ -330,7 +331,7 @@ export class World {
     const teachers = [
       { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
-      { hx: 12, hy: 36, model: "hut",     nx: 13, ny: 40, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
+      { hx: 16, hy: 33, model: "hut",     nx: 15, ny: 38, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 50, hy: 41, model: "hut",     nx: 48, ny: 43, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
       { hx: 33, hy: 42, model: "cottage", nx: 36, ny: 44, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 },  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
     ];
@@ -345,6 +346,21 @@ export class World {
       this.houses.push(b);
       this.doors.push({ x: t.hx + (foot >> 1), y: t.hy + foot - 1, model: t.model });
       this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
+    }
+
+    // ---- the Mine: a dark rock-walled cave west of Doran, full of ore you can mine ----
+    // (REAL world tiles in the snow-arm room, so the ore is server-verified like surface rock).
+    // Deterministic layout (no RNG) so the server + client agree on every rock.
+    const cv = { x0: 2, y0: 30, x1: 13, y1: 43 };
+    this.cave = cv;
+    for (let y = cv.y0; y <= cv.y1; y++) for (let x = cv.x0; x <= cv.x1; x++) {
+      if (!this.inBounds(x, y)) continue;
+      const i = this.idx(x, y);
+      this.ground[i] = T.CAVE; this.props[i] = null;
+      const edge = x === cv.x0 || x === cv.x1 || y === cv.y0 || y === cv.y1;
+      const mouth = x === cv.x1 && (y === 36 || y === 37);                 // 2-tile entrance on the east wall
+      if (edge && !mouth) this.props[i] = { type: "rock", hp: 5, variant: (x + y) % 3 };          // cave wall (solid)
+      else if (!edge && x % 2 === 0 && y % 2 === 1) this.props[i] = { type: "rock", hp: 3, variant: (x * 2 + y) % 3 }; // ore vein (walkable lanes between)
     }
   }
 

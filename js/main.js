@@ -324,7 +324,7 @@ function updateFishing(dt) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 8; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 9; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -1214,6 +1214,7 @@ function update(dt) {
   env.navMark = player.nav ? { x: player.nav.x, y: player.nav.y } : null; // click-to-walk destination marker
   // mark each NPC with a "!" when it still has something for you (a tool, or the tutorial)
   if (world.npcs) for (const n of world.npcs) n._gift = n.role === "tutor" ? (quests.tutorialStep < TUTORIAL.length) : !!(n.tools && n.tools.some((t) => !player.tools[t]));
+  env.inCave = !inside && !!world.cave && player.gx >= world.cave.x0 && player.gx <= world.cave.x1 && player.gy >= world.cave.y0 && player.gy <= world.cave.y1; // torch-lit gloom underground
 
   updateHud();
   updateContextHint();
