@@ -597,12 +597,11 @@ canvas.addEventListener("wheel", (e) => {
   }
 }, { passive: false });
 
-// select a hotbar tool and equip it in hand (locked tools must be earned from a teacher NPC)
+// select a hotbar tool and equip it in hand (any slot is selectable; using a tool you don't
+// own simply does nothing — the action, not the hotbar, is gated)
 function selectTool(i) {
-  const t = TOOLS[i];
-  if (!player.tools[t.id]) { playSfx("hurt"); toast(`🔒 You don't have the ${t.lbl} yet — find its teacher`); return; }
   selectedTool = i;
-  player.equip = { kind: "tool", tool: t.id };
+  player.equip = { kind: "tool", tool: TOOLS[i].id };
   updateHotbar();
 }
 // grant a tool from an NPC
@@ -657,6 +656,13 @@ function handleTap(sx, sy) {
   const t = tileAt(sx, sy);
   if (!activeWorld.inBounds(t.x, t.y)) return;
   mouse.x = sx; mouse.y = sy;
+  // clicking on (or near) an NPC -> walk over and talk
+  const npc = !inside && world.npcs && world.npcs.find((n) => Math.hypot(n.x - t.x, n.y - t.y) <= 2.0);
+  if (npc) {
+    if (Math.hypot(npc.x - player.gx, npc.y - player.gy) <= 1.8) { player.nav = null; player.pendingTalk = null; talkToNpc(); }
+    else { player.nav = { x: npc.x, y: npc.y }; player.pendingTalk = npc; }
+    return;
+  }
   const tool = TOOLS[selectedTool].id;
   const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
   const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
@@ -665,6 +671,7 @@ function handleTap(sx, sy) {
     player.nav = null;
     useToolAt(t);
   } else {
+    if (inRange(t.x, t.y) && !player.tools[tool] && toolWorksOnTile(tool, t)) flash(`You don't have the ${TOOLS[selectedTool].lbl} yet — a teacher can give it`);
     player.nav = { x: t.x, y: t.y }; // tap-to-walk
   }
 }
@@ -907,9 +914,13 @@ function interact() {
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
-  if (activeWorld.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f)) {
+  const heldTool = TOOLS[selectedTool].id;
+  if (activeWorld.inBounds(f.x, f.y) && validForTool(heldTool, f)) {
     useToolAt(f);
     return;
+  }
+  if (activeWorld.inBounds(f.x, f.y) && !player.tools[heldTool] && toolWorksOnTile(heldTool, f)) {
+    flash(`You don't have the ${TOOLS[selectedTool].lbl} yet — a teacher can give it`); return;
   }
   // fallback: harvest under the cursor / last tap
   const t = env.target;
@@ -1055,6 +1066,10 @@ function update(dt) {
         }
         if (!moved) player.nav = null; // blocked / stuck
       }
+    }
+    if (player.pendingTalk && !player.nav) { // reached (or gave up reaching) a clicked NPC
+      if (Math.hypot(player.pendingTalk.x - player.gx, player.pendingTalk.y - player.gy) <= 1.8) talkToNpc();
+      player.pendingTalk = null;
     }
   }
   if (player.moving) {
@@ -1234,8 +1249,9 @@ function update(dt) {
   updateContextHint();
 }
 
-function validForTool(tool, t) {
-  if (!player.tools[tool]) return false; // must actually own the tool (gated until a teacher gives it)
+// whether a tool would work on a tile, IGNORING ownership (for "you don't have it" hints)
+function validForTool(tool, t) { return !!player.tools[tool] && toolWorksOnTile(tool, t); }
+function toolWorksOnTile(tool, t) {
   if (!activeWorld.inBounds(t.x, t.y)) return false;
   const i = activeWorld.idx(t.x, t.y);
   const g = activeWorld.ground[i], prop = activeWorld.props[i];
@@ -1329,14 +1345,11 @@ function updateHotbar() {
     d.classList.toggle("active", i === selectedTool);
     const lbl = d.querySelector(".lbl");
     const qty = d.querySelector(".qty");
-    const locked = !player.tools[tool.id];
-    d.classList.toggle("locked", locked);
-    d.style.opacity = locked ? "0.4" : "";
     if (tool.id === "seed") {
-      lbl.textContent = locked ? "🔒" : CROPS[inv.selectedSeed].name;
-      qty.textContent = locked ? "" : inv.seeds[inv.selectedSeed];
+      lbl.textContent = CROPS[inv.selectedSeed].name;
+      qty.textContent = inv.seeds[inv.selectedSeed];
     } else {
-      lbl.textContent = locked ? "🔒" : tool.lbl;
+      lbl.textContent = tool.lbl;
       qty.textContent = "";
     }
   });
