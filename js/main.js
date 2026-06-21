@@ -76,7 +76,7 @@ const SKILLS = [
   { id: "cooking", name: "Cooking", ico: "🍳" },
   { id: "farming", name: "Farming", ico: "🌾" },
 ];
-const SKILL_CAP = 50;
+const SKILL_CAP = 99; // RuneScape-style level cap
 player.skills = {};
 for (const s of SKILLS) player.skills[s.id] = { xp: 0 };
 // cumulative XP to REACH a level — early levels quick, later ones slow
@@ -1986,15 +1986,23 @@ const skillsBody = document.getElementById("skills-body");
 const skillsTotalEl = document.getElementById("skills-total");
 function renderSkills() {
   let total = 0;
-  const rows = SKILLS.map((s) => {
-    const xp = player.skills[s.id].xp, l = skillLevel(xp); total += l;
+  // RuneScape-style grid: icon + level/99 + a thin XP bar; hover shows XP & XP-to-next
+  skillsBody.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:7px;padding:4px";
+  const cells = SKILLS.map((s) => {
+    const xp = Math.floor(player.skills[s.id].xp), l = skillLevel(xp); total += l;
     const cur = xpForLevel(l), next = xpForLevel(l + 1);
-    const pct = l >= SKILL_CAP ? 100 : Math.max(2, Math.floor(((xp - cur) / (next - cur)) * 100));
-    const tag = l >= SKILL_CAP ? "MAX" : `Lv ${l}`;
-    return `<div class="skill-row"><div class="skill-ico">${s.ico}</div><div class="skill-meta"><div class="skill-name"><span>${s.name}</span><span class="skill-lvl">${tag}</span></div><div class="skill-bar"><div class="skill-fill" style="width:${pct}%"></div></div></div></div>`;
+    const pct = l >= SKILL_CAP ? 100 : Math.max(3, Math.round(((xp - cur) / (next - cur)) * 100));
+    const toNext = l >= SKILL_CAP ? "MAX level" : `${(next - xp).toLocaleString()} XP to level ${l + 1}`;
+    return `<div title="${s.name} · Level ${l}/${SKILL_CAP}&#10;${xp.toLocaleString()} XP&#10;${toNext}" style="display:flex;align-items:center;gap:7px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:7px 8px;cursor:default">
+      <span style="font-size:21px;filter:drop-shadow(0 1px 1px #000)">${s.ico}</span>
+      <span style="display:flex;flex-direction:column;line-height:1.1;flex:1;min-width:0">
+        <span style="color:#ffd24a;font-weight:700;font-size:16px;text-shadow:0 1px 0 #000">${l}<span style="color:#9a8048;font-size:11px;font-weight:600">/${SKILL_CAP}</span></span>
+        <span style="height:4px;background:#15110a;border-radius:2px;overflow:hidden;margin-top:4px"><i style="display:block;height:100%;width:${pct}%;background:linear-gradient(#7fe04a,#4fa030)"></i></span>
+      </span>
+    </div>`;
   }).join("");
-  skillsBody.innerHTML = rows;
-  skillsTotalEl.textContent = `Total Lv ${total}`;
+  skillsBody.innerHTML = cells;
+  skillsTotalEl.textContent = `Total Level ${total}`;
 }
 function openSkills() { renderSkills(); skillsEl.classList.remove("hidden"); }
 function closeSkills() { skillsEl.classList.add("hidden"); }
