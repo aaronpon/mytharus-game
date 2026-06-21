@@ -38,6 +38,8 @@ function updateMapName() {
   const n = (inside && activeInterior && activeInterior.isCave) ? "The Mines" : inside ? lastMapName : (MAP_NAMES[clientMap] || "Mainland");
   if (n && n !== lastMapName) { lastMapName = n; el.textContent = n; el.style.opacity = "1"; }
 }
+// preload the RPG font so the canvas (not just the DOM) renders with it
+try { if (document.fonts && document.fonts.load) { document.fonts.load("700 24px Cinzel"); document.fonts.load("400 14px Cinzel"); } } catch { /* ignore */ }
 const renderer = new Renderer(canvas);
 
 const player = {
@@ -597,8 +599,8 @@ function showConnLost() {
   connLost = true;
   if (!connEl) {
     connEl = document.createElement("div");
-    connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.74);color:#e8ecdd;font:600 19px sans-serif;text-align:center;backdrop-filter:blur(2px)";
-    connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connection lost<br><span style="font:400 14px sans-serif;opacity:.82">Reconnecting to the server…</span></div>`;
+    connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.74);color:#e8ecdd;font:600 19px Cinzel, serif;text-align:center;backdrop-filter:blur(2px)";
+    connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connection lost<br><span style="font:400 14px Cinzel, serif;opacity:.82">Reconnecting to the server…</span></div>`;
     document.body.appendChild(connEl);
   }
   connEl.style.display = "flex";
@@ -750,17 +752,21 @@ function handleTap(sx, sy) {
       return;
     }
   }
-  // tap water with a rod -> auto-cast (walk to the shore first if needed)
-  if (!hasMob && !hasFoe && activeWorld.ground[activeWorld.idx(t.x, t.y)] === T.WATER && player.tools.rod) {
+  const toolLbl = (id) => (TOOLS.find((x) => x.id === id) || {}).lbl || id;
+  // tap water -> cast, but ONLY with the fishing rod SELECTED in the hotbar
+  if (!hasMob && !hasFoe && activeWorld.ground[activeWorld.idx(t.x, t.y)] === T.WATER) {
+    if (tool !== "rod") { flash("Select your fishing rod to fish"); player.nav = { x: t.x, y: t.y }; return; }
+    if (!player.tools.rod) { flash("You don't have a fishing rod yet — see Wren"); return; }
     if (inRange(t.x, t.y)) { player.nav = null; startFishing(t); }
     else { player.nav = { x: t.x, y: t.y }; pendingFish = { x: t.x, y: t.y }; }
     return;
   }
-  // click a resource (tree/rock/ore/bush) -> walk to it + auto-mine on a timer (uses its own tool)
+  // click a resource (tree/rock/ore/bush) -> mine/chop, but ONLY with the matching tool SELECTED
   const gk = (!hasMob && !hasFoe) ? gatherKindAt(t) : null;
   if (gk) {
     const need = gatherToolFor(gk);
-    if (!player.tools[need]) { flash(`You need the ${(TOOLS.find((x) => x.id === need) || {}).lbl || need} — a teacher can give it`); player.nav = { x: t.x, y: t.y }; return; }
+    if (tool !== need) { flash(`Select your ${toolLbl(need)} first`); player.nav = { x: t.x, y: t.y }; return; }
+    if (!player.tools[need]) { flash(`You don't have the ${toolLbl(need)} yet — a teacher can give it`); player.nav = { x: t.x, y: t.y }; return; }
     gathering = null;
     if (inRange(t.x, t.y)) { player.nav = null; pendingGather = null; startGather(t.x, t.y, gk); }
     else { player.nav = { x: t.x, y: t.y }; pendingGather = { x: t.x, y: t.y, kind: gk }; }
@@ -1019,9 +1025,9 @@ function interact() {
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
-  const gf = gatherKindAt(f); // a resource in front -> auto-mine it on the timer
-  if (gf && player.tools[gatherToolFor(gf)]) { startGather(f.x, f.y, gf); return; }
   const heldTool = TOOLS[selectedTool].id;
+  const gf = gatherKindAt(f); // a resource in front -> mine it, but only with the matching tool SELECTED
+  if (gf && heldTool === gatherToolFor(gf) && player.tools[heldTool]) { startGather(f.x, f.y, gf); return; }
   if (activeWorld.inBounds(f.x, f.y) && validForTool(heldTool, f)) {
     useToolAt(f);
     return;
@@ -1396,15 +1402,8 @@ function toolWorksOnTile(tool, t) {
 }
 
 function computeAmbient() {
-  // returns tint overlay by time of day. Muted, PZ-ish.
-  const h = env.timeMin / 60;
-  let r, g, b, a;
-  if (h < 4.5 || h >= 21.5) { r = 16; g = 22; b = 48; a = 0.62; }          // deep night
-  else if (h < 6.5) { const t = (h - 4.5) / 2; r = 30 + t * 40; g = 26; b = 50 - t * 30; a = 0.62 - t * 0.42; } // dawn warm
-  else if (h < 17.5) { r = 0; g = 0; b = 0; a = 0; }                        // day, clear
-  else if (h < 20) { const t = (h - 17.5) / 2.5; r = 80; g = 40; b = 20; a = t * 0.34; } // dusk orange
-  else { const t = (h - 20) / 1.5; r = 60 - t * 44; g = 30 - t * 8; b = 30 + t * 18; a = 0.34 + t * 0.28; } // to night
-  env.ambient = { r: r | 0, g: g | 0, b: b | 0, a };
+  // day/night cycle removed (user request) — always clear, full daylight, no tint
+  env.ambient = { r: 0, g: 0, b: 0, a: 0 };
 }
 
 // ---------------- HUD ----------------
@@ -1481,7 +1480,7 @@ function showDeath(by) {
   let el = document.getElementById("death-msg");
   if (!el) {
     el = document.createElement("div"); el.id = "death-msg";
-    el.style.cssText = "position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(50,0,0,0.55);color:#fff;font-family:Georgia,serif;pointer-events:none;opacity:0;transition:opacity .35s";
+    el.style.cssText = "position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(50,0,0,0.55);color:#fff;font-family:Cinzel,Georgia,serif;pointer-events:none;opacity:0;transition:opacity .35s";
     el.innerHTML = '<div style="font-size:44px;font-weight:800;color:#ff4a4a;text-shadow:0 3px 8px #000,0 0 3px #000">You have died</div><div id="death-sub" style="font-size:17px;margin-top:12px;color:#f0d4d4;text-shadow:0 2px 4px #000"></div>';
     document.body.appendChild(el);
   }
@@ -1675,14 +1674,14 @@ function showDashboard(name, token) {
   let el = document.getElementById("dashboard");
   if (!el) {
     el = document.createElement("div"); el.id = "dashboard";
-    el.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1a2a1a,#0c140e);font-family:Georgia,serif;color:#eee";
+    el.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1a2a1a,#0c140e);font-family:Cinzel,Georgia,serif;color:#eee";
     el.innerHTML = `<div style="background:rgba(38,32,22,0.94);border:2px solid #6b5232;border-radius:14px;padding:22px 26px;max-width:440px;width:92%;box-shadow:0 12px 44px #000b">
       <div style="text-align:center;font-size:32px;font-weight:800;color:#ffe09a;text-shadow:0 2px 6px #000;letter-spacing:1px">Mytharus</div>
       <div id="dash-welcome" style="text-align:center;color:#cbe0b0;margin:4px 0 16px;font-size:15px"></div>
       <div style="font-weight:700;color:#ffd24a;margin-bottom:6px;font-size:14px">📜 Latest Updates</div>
       <ul id="dash-news" style="margin:0 0 16px;padding-left:20px;font-size:13px;line-height:1.55;color:#dcd2c0"></ul>
       <div id="dash-status" style="text-align:center;font-size:13px;color:#9fd08a;margin-bottom:14px">● Server online</div>
-      <button id="dash-play" style="display:block;width:100%;padding:14px;font-size:19px;font-weight:800;font-family:Georgia,serif;background:linear-gradient(#3a8a4a,#2c6c38);color:#fff;border:none;border-radius:10px;cursor:pointer;box-shadow:0 4px 0 #205028">▶  Play Now</button>
+      <button id="dash-play" style="display:block;width:100%;padding:14px;font-size:19px;font-weight:800;font-family:Cinzel,Georgia,serif;background:linear-gradient(#3a8a4a,#2c6c38);color:#fff;border:none;border-radius:10px;cursor:pointer;box-shadow:0 4px 0 #205028">▶  Play Now</button>
     </div>`;
     document.body.appendChild(el);
   }
@@ -1773,7 +1772,7 @@ function openLeaderboard() {
 function renderLeaderboard(rows) {
   if (!lbEl) {
     lbEl = document.createElement("div");
-    lbEl.style.cssText = "position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:60;background:rgba(20,24,18,.95);color:#e8ecdd;border:2px solid #6b5a3a;border-radius:10px;padding:14px 18px;min-width:240px;font:14px monospace;box-shadow:0 8px 28px rgba(0,0,0,.5);cursor:pointer";
+    lbEl.style.cssText = "position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:60;background:rgba(20,24,18,.95);color:#e8ecdd;border:2px solid #6b5a3a;border-radius:10px;padding:14px 18px;min-width:240px;font:14px Cinzel, serif;box-shadow:0 8px 28px rgba(0,0,0,.5);cursor:pointer";
     lbEl.addEventListener("click", () => { lbEl.style.display = "none"; });
     document.body.appendChild(lbEl);
   }
@@ -2335,7 +2334,7 @@ function buildWardrobe() {
   wardrobeEl = document.createElement("div");
   wardrobeEl.style.cssText = "position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);z-index:60;";
   const box = document.createElement("div");
-  box.style.cssText = "background:#2a2620;border:2px solid #6a5a40;border-radius:10px;padding:14px 16px;width:88%;max-width:330px;max-height:88vh;overflow:auto;color:#eee;font-family:sans-serif;";
+  box.style.cssText = "background:#2a2620;border:2px solid #6a5a40;border-radius:10px;padding:14px 16px;width:88%;max-width:330px;max-height:88vh;overflow:auto;color:#eee;font-family:Cinzel,Georgia,serif;";
   const head = document.createElement("div"); head.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;";
   head.innerHTML = '<b style="font-size:16px">👕 Wardrobe</b>';
   const x = document.createElement("button"); x.textContent = "✕"; x.style.cssText = "background:#5a4a30;border:none;color:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;"; x.addEventListener("click", closeWardrobe); head.appendChild(x);

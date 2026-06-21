@@ -512,7 +512,7 @@ export class Renderer {
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "trader") this._trader(cx, cy, z);
       else if (e.kind === "bank") this._bank(cx, cy, z);
-      else if (e.kind === "player") { const pl = env.fishing ? { ...player, equip: { kind: "tool", tool: "rod" }, swingTool: null } : player; this._player(cx, cy, z, pl); this._chatBubble(cx, cy, z, env, env.selfName); }
+      else if (e.kind === "player") { this._player(cx, cy, z, player); this._chatBubble(cx, cy, z, env, env.selfName); }
       else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
       else if (e.kind === "building") this._quadHouse(cam, z, e.data);
@@ -550,7 +550,7 @@ export class Renderer {
     // ---- floating "+1 item" texts (rising, fading) ----
     if (env.floaters && env.floaters.length) {
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.font = `bold ${Math.max(11, 12 * z)}px monospace`;
+      ctx.font = `bold ${Math.max(11, 12 * z)}px Cinzel, serif`;
       ctx.lineWidth = 3 * z;
       for (const f of env.floaters) {
         const s = cam.worldToScreen(f.wx, f.wy);
@@ -576,7 +576,7 @@ export class Renderer {
       ctx.fillStyle = "#c93b34"; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, Math.PI, 0); ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, 0, Math.PI * 2); ctx.stroke();
       if (env.fishing.state === "bite") {
-        ctx.fillStyle = "#ffd83a"; ctx.font = `bold ${11 * z}px monospace`;
+        ctx.fillStyle = "#ffd83a"; ctx.font = `bold ${11 * z}px Cinzel, serif`;
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText("!", s.x, by - 11 * z);
         ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
@@ -994,7 +994,7 @@ export class Renderer {
     ctx.fillStyle = "#e8c33a";
     ctx.beginPath(); ctx.arc(cx, cy - 22 * z, 3.4 * z, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = "#9a7b1e"; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = "#7a5e12"; ctx.font = `bold ${Math.max(5, 5 * z)}px monospace`;
+    ctx.fillStyle = "#7a5e12"; ctx.font = `bold ${Math.max(5, 5 * z)}px Cinzel, serif`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("$", cx, cy - 21.6 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
@@ -1012,7 +1012,7 @@ export class Renderer {
     ctx.strokeStyle = "#cfd4d7"; ctx.lineWidth = Math.max(1, 1.2 * z);
     for (let a = 0; a < 6; a++) { const an = (a / 6) * Math.PI * 2; ctx.beginPath(); ctx.moveTo(cx, cy - 9 * z); ctx.lineTo(cx + Math.cos(an) * 6 * z, cy - 9 * z + Math.sin(an) * 6 * z); ctx.stroke(); }
     ctx.fillStyle = "#cfd4d7"; ctx.beginPath(); ctx.arc(cx, cy - 9 * z, 1.8 * z, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#e8c33a"; ctx.font = `bold ${Math.max(6, 6 * z)}px monospace`;
+    ctx.fillStyle = "#e8c33a"; ctx.font = `bold ${Math.max(6, 6 * z)}px Cinzel, serif`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText("BANK", cx, cy - 26 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
@@ -1219,9 +1219,9 @@ export class Renderer {
       ctx.save();
       ctx.transform(ux / Wpx, uy / Wpx, dvx / Hpx, dvy / Hpx, q0.x, q0.y); // board-local: x→right along wall, y→down
       ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#3a2a16";
-      let fs = Hpx * 0.66; ctx.font = `bold ${fs}px sans-serif`;
+      let fs = Hpx * 0.66; ctx.font = `bold ${fs}px Cinzel, serif`;
       const tw = ctx.measureText(label).width;
-      if (tw > Wpx * 0.86) { fs = fs * Wpx * 0.86 / tw; ctx.font = `bold ${fs}px sans-serif`; }
+      if (tw > Wpx * 0.86) { fs = fs * Wpx * 0.86 / tw; ctx.font = `bold ${fs}px Cinzel, serif`; }
       ctx.fillText(label, Wpx / 2, Hpx / 2);
       ctx.restore(); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
@@ -1231,7 +1231,7 @@ export class Renderer {
     ctx.fillStyle = "#2a1d11"; ctx.fillRect(p.x - 10 * z, p.y - 8 * z, 20 * z, 13 * z);
     ctx.fillStyle = "#5a4028"; ctx.fillRect(p.x - 8.5 * z, p.y - 6.5 * z, 17 * z, 10 * z);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    if (kind === "bank") { ctx.fillStyle = "#e6c64e"; ctx.font = `bold ${8 * z}px sans-serif`; ctx.fillText("$", p.x, p.y - 0.5 * z); }
+    if (kind === "bank") { ctx.fillStyle = "#e6c64e"; ctx.font = `bold ${8 * z}px Cinzel, serif`; ctx.fillText("$", p.x, p.y - 0.5 * z); }
     else if (kind === "store") { ctx.fillStyle = "#caa15a"; ctx.fillRect(p.x - 4 * z, p.y - 2.5 * z, 8 * z, 6 * z); ctx.fillStyle = "#8a6a3a"; ctx.fillRect(p.x - 4 * z, p.y - 2.5 * z, 8 * z, 1.6 * z); }
     else if (kind === "armory") { ctx.strokeStyle = "#d2d6da"; ctx.lineWidth = Math.max(1.5, 1.7 * z); ctx.beginPath(); ctx.moveTo(p.x - 4 * z, p.y + 3 * z); ctx.lineTo(p.x + 4 * z, p.y - 4 * z); ctx.moveTo(p.x + 4 * z, p.y + 3 * z); ctx.lineTo(p.x - 4 * z, p.y - 4 * z); ctx.stroke(); }
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
@@ -1353,7 +1353,7 @@ export class Renderer {
     if (!b || b.until <= env.tNow) return;
     const ctx = this.ctx;
     const text = b.text.length > 48 ? b.text.slice(0, 46) + "…" : b.text;
-    ctx.font = `${Math.max(10, 11 * z)}px monospace`;
+    ctx.font = `${Math.max(10, 11 * z)}px Cinzel, serif`;
     const tw = ctx.measureText(text).width;
     const pad = 6 * z, bw = tw + pad * 2, bh = 16 * z;
     const bx = cx - bw / 2, by = cy - 50 * z;
@@ -1581,7 +1581,7 @@ export class Renderer {
     // name tag
     const ctx = this.ctx;
     const name = (o.name || "farmer").slice(0, 16);
-    ctx.font = `bold ${Math.max(9, 9 * z)}px monospace`;
+    ctx.font = `bold ${Math.max(9, 9 * z)}px Cinzel, serif`;
     ctx.textAlign = "center";
     const tw = ctx.measureText(name).width;
     const ty = cy - 30 * z;
@@ -1739,11 +1739,11 @@ export class Renderer {
       ctx.fillRect(fx - 2 * z, fy + 7 * z, 4 * z, 2.2 * z);
     }
     const name = npc.name || "Guide";
-    ctx.font = `${Math.max(9, 9 * z)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = `${Math.max(9, 9 * z)}px Cinzel, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const tw = ctx.measureText(name).width;
     ctx.fillStyle = "rgba(18,20,16,0.62)"; ctx.fillRect(cx - tw / 2 - 4, by - 34 * z, tw + 8, 12 * z);
     ctx.fillStyle = "#e3e7d6"; ctx.fillText(name, cx, by - 28 * z);
-    if (npc._gift) { ctx.fillStyle = "#ffe14a"; ctx.font = `bold ${Math.max(12, 13 * z)}px sans-serif`; ctx.fillText("!", cx, by - 42 * z - Math.abs(Math.sin((this._now || 0) * 4)) * 2 * z); }
+    if (npc._gift) { ctx.fillStyle = "#ffe14a"; ctx.font = `bold ${Math.max(12, 13 * z)}px Cinzel, serif`; ctx.fillText("!", cx, by - 42 * z - Math.abs(Math.sin((this._now || 0) * 4)) * 2 * z); }
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
@@ -1772,7 +1772,7 @@ export class Renderer {
     ctx.moveTo(cx - 3 * z, cy + 2 * z); ctx.lineTo(cx - 3 * z, cy - 14 * z); ctx.moveTo(cx + 3 * z, cy + 2 * z); ctx.lineTo(cx + 3 * z, cy - 14 * z);
     for (let r = 0; r < 6; r++) { const ry = cy + 1 * z - r * 2.6 * z; ctx.moveTo(cx - 3 * z, ry); ctx.lineTo(cx + 3 * z, ry); }
     ctx.stroke();
-    ctx.fillStyle = "#eef4fa"; ctx.font = `bold ${Math.max(11, 12 * z)}px sans-serif`; ctx.textAlign = "center"; ctx.fillText("↑", cx, cy - 17 * z); ctx.textAlign = "start";
+    ctx.fillStyle = "#eef4fa"; ctx.font = `bold ${Math.max(11, 12 * z)}px Cinzel, serif`; ctx.textAlign = "center"; ctx.fillText("↑", cx, cy - 17 * z); ctx.textAlign = "start";
   }
 
   // a death-drop headstone (glows so you can find your loot)

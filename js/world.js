@@ -330,7 +330,7 @@ export class World {
     // (added LAST so the homes sit on top of the finished biome terrain). Each teacher
     // hands you the skill's tool and is rendered as a player-style character.
     const teachers = [
-      { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], face: "se", look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
+      { hx: 37, hy: 44, model: "cottage", nx: 38, ny: 47, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
       { hx: 51, hy: 28, model: "hut",     nx: 48, ny: 31, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 53, hy: 49, model: "hut",     nx: 51, ny: 52, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
