@@ -390,7 +390,24 @@ class MytharusRoom extends Room {
       this.afterEcon(client, p, acct);
       client.send("gathered", { x: Math.round(Number(m.x)), y: Math.round(Number(m.y)), items: got });
     });
-    this.onMessage("econ_harvest", this.onSource((p, a, m) => econ.harvest(a, String(m.crop || "")))); // TODO Stage 3: server-owned crops
+    // FARMING is server-owned: planting records a crop on the account with a ripen time,
+    // and harvest only pays out for a REAL, RIPE crop the player actually planted — so
+    // harvest can't be spammed to mint produce. (GROW_UNIT shrinks under a test flag.)
+    const GROW_UNIT = process.env.MYTHARUS_FAST_GROW ? 150 : 300000; // ms per stage-day (~5min live)
+    const cropKey = (p, m) => {
+      const x = Math.round(Number(m && m.x)), y = Math.round(Number(m && m.y));
+      if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(p.x - x, p.y - y) > 1.9) return null;
+      return x + "," + y;
+    };
+    this.onMessage("econ_harvest", this.onEcon((p, a, m) => {
+      const crop = String((m && m.crop) || ""); const key = cropKey(p, m);
+      if (!CROPS[crop] || !key) return false;
+      a.inv.crops = a.inv.crops || {};
+      const c = a.inv.crops[key];
+      if (!c || c.crop !== crop || Date.now() < c.ripeAt) return false; // must be a real, ripe crop you planted
+      delete a.inv.crops[key];
+      return econ.harvest(a, crop);
+    }));
     this.onMessage("econ_fish", (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now();
@@ -403,7 +420,15 @@ class MytharusRoom extends Room {
       this.afterEcon(client, p, acct);
     });
     // SINKS / transforms
-    this.onMessage("econ_plant", this.onEcon((p, a, m) => econ.plantSeed(a, String(m.crop || ""))));
+    this.onMessage("econ_plant", this.onEcon((p, a, m) => {
+      const crop = String((m && m.crop) || ""); const key = cropKey(p, m);
+      if (!CROPS[crop] || !key) return false;
+      a.inv.crops = a.inv.crops || {};
+      if (a.inv.crops[key]) return false;               // a crop already grows here
+      if (!econ.plantSeed(a, crop)) return false;       // consumes a seed you actually own
+      a.inv.crops[key] = { crop, ripeAt: Date.now() + (CROPS[crop].stages - 1) * CROPS[crop].daysPerStage * GROW_UNIT };
+      return true;
+    }));
     this.onMessage("econ_cook", this.onEcon((p, a, m) => econ.cook(a, String(m.id || ""))));
     this.onMessage("econ_fire", this.onEcon((p, a) => econ.makeFire(a, FIRE_FLINT, FIRE_WOOD)));
     this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
@@ -587,13 +612,15 @@ class MytharusRoom extends Room {
   updateMobs(dt) {
     if (dt <= 0 || dt > 0.5) return; // ignore pauses/huge steps
     const players = [];
-    this.state.players.forEach((p) => { if (!p.inside) players.push(p); });
+    this.state.players.forEach((p) => { if (!p.inside && p.connected) players.push(p); });
+    if (!players.length) return; // OPTIMISATION: nobody outdoors -> freeze all mobs (nothing to render/simulate)
     this.state.mobs.forEach((m, key) => {
       const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
       const ai = this.mobAI.get(key); if (!ai) return;
       if (ai.at > 0) ai.at -= dt;
       let near = null, nd = 1e9;
       for (const p of players) { const d = Math.hypot(p.x - m.x, p.y - m.y); if (d < nd) { nd = d; near = p; } }
+      if (nd > 24) { if (m.moving) m.moving = false; return; } // OPTIMISATION: off-screen for everyone -> skip AI + movement
       let mvx = 0, mvy = 0, chasing = false;
       const wander = () => { ai.wt -= dt; if (ai.wt <= 0) { ai.wt = 1 + Math.random() * 2.5; ai.wd = Math.random() * Math.PI * 2; } mvx = Math.cos(ai.wd) * 0.5; mvy = Math.sin(ai.wd) * 0.5; };
       if (def.passive) {

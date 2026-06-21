@@ -703,7 +703,7 @@ function useToolAt(t) {
   // a ripe crop harvests with ANY tool (just tap it)
   if (ripeCropAt(t)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
+    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
     return;
   }
 
@@ -720,7 +720,7 @@ function useToolAt(t) {
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
+    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s, x: t.x, y: t.y }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
       swing("axe"); shakeProp(t.x, t.y); acted = true;
@@ -753,7 +753,7 @@ function useToolAt(t) {
     }
   } else if (tool === "hand") {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
+    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand");
       if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry", x: t.x, y: t.y }, () => { inv.berry++; }); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
@@ -885,7 +885,7 @@ function interact() {
   const t = env.target;
   if (t && inRange(t.x, t.y)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); }
+    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); }
   }
 }
 

@@ -217,15 +217,12 @@ test("inventory is server-authoritative: gather/harvest/sell go through the serv
   const coins0 = s.coins;
   r.send("econ_gather", { kind: "wood", x: tree.x, y: tree.y });  // +2 wood from a real tree
   await wait(300);
-  r.send("econ_harvest", { crop: "turnip" }); // +1 turnip produce
-  await wait(300);
-  assert.equal(s.items.wood, 2, "server granted exactly 2 wood");
-  assert.equal(s.produce.turnip, 1, "server granted 1 turnip");
-  r.send("econ_sell", { id: "p_turnip", qty: 1 }); // sell the turnip (not a source -> no cooldown)
+  assert.equal(s.items.wood, 2, "server granted exactly 2 wood from a real tree");
+  r.send("econ_sell", { id: "wood", qty: 2 }); // sell the gathered wood
   await wait(250);
-  assert.equal(s.produce.turnip, 0, "turnip sold");
+  assert.equal(s.items.wood, 0, "wood sold");
   assert.ok(s.coins > coins0, "selling credited coins server-side");
-  await r.leave();
+  await r.leave(); // (farming plant->grow->harvest is covered by farming.test.js)
 });
 
 test("appearance syncs to other players and persists across reconnect", async () => {
