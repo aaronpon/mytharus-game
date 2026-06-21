@@ -381,7 +381,7 @@ function finishGather(g, res) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 16; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 17; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -1863,7 +1863,7 @@ function talkToNpc() {
     if (step) intro.push(`Your next task: ${step.desc.split(" (")[0]}. See it done for ${step.gold} coins.`);
     openDialog(npc.name, intro, [
       { label: "Where do I find the teachers?", reply: ["Maren farms just south of here. Bjorn's lodge is east among the trees, Doran's hut west in the crags, and Wren's by the water.", "Visit each and they'll hand you the tools of their trade."] },
-      { label: "How do I earn coin?", reply: ["Gather wood, stone, fish and crops, then sell at the market or the shops by the fountain. The wheel pays a prize each day, too."] },
+      { label: "How do I earn coin?", reply: ["Gather wood, stone, fish and crops, then sell at the market or the shops by the fountain."] },
       { label: "Farewell.", reply: null },
     ]);
     return;

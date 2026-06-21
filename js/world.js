@@ -232,9 +232,7 @@ export class World {
       { x: fpx - 10, y: fpy - 8, foot: 4, model: "bank" },    // NW
       { x: fpx + 5, y: fpy - 7, foot: 3, model: "armory" },   // NE
       { x: fpx - 9, y: fpy + 4, foot: 3, model: "store" },    // SW
-      { x: fc.x - 18, y: fc.y - 5, foot: 3, model: "cottage" },
-      { x: fc.x - 18, y: fc.y + 3, foot: 3, model: "cabin" },
-    ];
+    ]; // (decorative no-NPC cottage + cabin removed — purposeless clutter by the bank)
     for (const b of this.houses) {
       // clear an apron, then lay a stone foundation under the footprint
       for (let y = b.y - 1; y <= b.y + b.foot; y++)
@@ -320,9 +318,7 @@ export class World {
     const pave = (x0, y0, x1, y1) => { let x = x0, y = y0; for (let n = 0; n < 40; n++) { if (this.inBounds(x, y) && this.ground[this.idx(x, y)] !== T.WATER) { this.props[this.idx(x, y)] = null; this.ground[this.idx(x, y)] = T.STONE; } if (x === x1 && y === y1) break; if (x !== x1) x += Math.sign(x1 - x); else if (y !== y1) y += Math.sign(y1 - y); } };
     for (const o of [this.bank, this.trader, this.bin]) { pave(fx, fy, o.x, o.y); pave(fx - 1, fy, o.x, o.y); }
 
-    // casino spinner wheel on the plaza (free spin every 12h)
-    this.spinner = { x: fx + 6, y: fy };
-    if (this.inBounds(this.spinner.x, this.spinner.y)) { const i = this.idx(this.spinner.x, this.spinner.y); this.props[i] = null; this.ground[i] = T.STONE; }
+    // (casino spinner wheel removed — user request)
 
     this.bed = null; // the bed lives inside the house now
 
@@ -357,13 +353,7 @@ export class World {
       const i = this.idx(x, y);
       if (this.ground[i] === T.WATER) { this.ground[i] = T.GRASS; this.props[i] = null; }
     }
-    const pcx = 52, pcy = 44, prx = 5, pry = 3.5;    // pond on the EAST side of the mainland (by Wren), clear of the centre fountain
-    this.pond = { x: pcx, y: pcy };
-    for (let y = pcy - 6; y <= pcy + 6; y++) for (let x = pcx - 12; x <= pcx + 12; x++) {
-      if (!this.inBounds(x, y)) continue;
-      const dx = (x - pcx) / prx, dy = (y - pcy) / pry;
-      if (dx * dx + dy * dy <= 1) { const i = this.idx(x, y); this.ground[i] = T.WATER; this.props[i] = null; } // oval pond
-    }
+    // (pond removed — user request; the mainland stays dry)
 
     // ---- the Mine entrance: ONLY the cave-mouth object sits on the town surface; the cave
     // itself is a SEPARATE world (makeCaveWorld) that loads when you step into the mouth. ----
@@ -384,7 +374,6 @@ export class World {
     const p = this.props[this.idx(x, y)];
     if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree" || p.type === "shack")) return true;
     if (this.fountain && Math.abs(x - this.fountain.x) + Math.abs(y - this.fountain.y) <= 1) return true; // round basin: block the centre + 4 edges, leave the corners walkable so you can walk around it
-    if (this.spinner && x === this.spinner.x && y === this.spinner.y) return true; // casino wheel (interact adjacent)
     if (this.npcs) { for (const n of this.npcs) if (x === n.x && y === n.y) return true; } // NPCs (interact adjacent)
     // (bin/trader/bank interaction tiles are walkable now — no floating stalls; you trade
     //  by standing near each shop's door, proximity-checked client-side)
