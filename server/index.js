@@ -672,6 +672,17 @@ class MytharusRoom extends Room {
       // display the client's name only if it matches the token account (case aside)
       const display = (typeof options.name === "string" && options.name.toLowerCase() === authed) ? options.name : authed;
       p.name = display.slice(0, 16);
+      // EVICT any existing session for this account (a held reconnection seat OR a live dup)
+      // so a quick disconnect+rejoin can't leave a ghost / show the player twice.
+      const prev = ONLINE.get(authed);
+      if (prev && prev.client && prev.client.sessionId !== client.sessionId) {
+        const oldSid = prev.client.sessionId;
+        this.state.players.delete(oldSid);                 // drop the ghost (same-map rejoin lands in this room)
+        this.accts.delete(oldSid); this.acctKeys.delete(oldSid);
+        if (this.lastMove) this.lastMove.delete(oldSid);
+        prev.client._evicted = true;                        // its onLeave must NOT re-hold the seat
+        try { prev.client.leave(1000); } catch (e) { /* may be a held/awaiting client */ }
+      }
       const acct = loadAccount(authed); // account is keyed by the TOKEN, not the display name
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
@@ -698,7 +709,7 @@ class MytharusRoom extends Room {
     // persist immediately so a crash during the grace window can't lose progress
     if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
     if (p) p.connected = false;
-    if (!consented) {
+    if (!consented && !client._evicted) { // evicted by a newer session of the same account -> don't re-hold
       try {
         await this.allowReconnection(client, 40); // hold their seat + state for ~40s
         if (p) p.connected = true;

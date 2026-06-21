@@ -39,3 +39,16 @@ test("unexpected disconnect holds the seat; reconnect restores session + invento
   assert.equal(econ2 && econ2.items.wood, 2, "inventory preserved across reconnect");
   await room2.leave();
 });
+
+test("a fresh rejoin evicts a held session — the player isn't shown twice", async () => {
+  const a = await new Client(URL).joinOrCreate("mytharus", { name: "Dup", token: sign("Dup"), map: "1_1" });
+  await wait(300);
+  await a.leave(false);          // UNEXPECTED drop -> server holds the seat (reconnection grace)
+  await wait(200);
+  // a quick FRESH join (not a token reconnect) for the same account
+  const b = await new Client(URL).joinOrCreate("mytharus", { name: "Dup", token: sign("Dup"), map: "1_1" });
+  await wait(450);
+  let dup = 0; b.state.players.forEach((p) => { if (p.name === "Dup") dup++; });
+  assert.equal(dup, 1, "only one Dup in the room — the held ghost was evicted");
+  await b.leave();
+});
