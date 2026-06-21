@@ -1299,20 +1299,26 @@ export class Renderer {
     }
   }
 
-  // conical snow-laden spruce — stacked shrinking tiers + snowy caps, size-jittered
+  // snow-laden spruce — soft stacked bough layers (drooping ellipses), snow heaped on top
   _pineShape(cx, cy, z, v, gx, gy) {
-    const s = 0.8 + hash2(gx, gy, 41) * 0.55;
-    const trunkH = (9 + (v % 3) * 2) * s;
-    this.box(cx, cy, z, trunkH, "#5a4330", 0.24, true);
-    let ty = cy - trunkH * z;
-    const tiers = 4 + (v % 2);
+    const ctx = this.ctx, s = 0.85 + hash2(gx, gy, 41) * 0.45;
+    this._shadow(cx, cy, z, 6 * s);
+    const trunkH = (5 + (v % 2) * 2) * s;
+    this.box(cx, cy, z, trunkH, "#4a3526", 0.16, true);                       // slim trunk
+    let ty = cy - trunkH * z - 2 * z;
+    const tiers = 5;
     for (let i = 0; i < tiers; i++) {
-      const fp = (0.92 - i * (0.62 / tiers)) * s;            // shrink upward -> cone
-      this.box(cx, ty, z, 6.5 * s, i % 2 ? "#387d55" : "#2e6a4a", fp, true); // green tier
-      this.box(cx, ty + 1.5 * s * z, z, 1.6 * s, "#e6f0f6", fp * 0.96, true); // snow ledge under it
-      ty -= 5 * s * z;
+      const t = i / (tiers - 1);
+      const rw = (17 - t * 13) * s * z, rh = rw * 0.42;                       // bough radius, tapering up
+      ctx.fillStyle = "#234a30";                                              // shaded under-bough
+      ctx.beginPath(); ctx.ellipse(cx, ty + rh * 0.4, rw, rh, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = i % 2 ? "#357149" : "#2c5e3c";                          // green needles
+      ctx.beginPath(); ctx.ellipse(cx, ty, rw, rh, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#eef6fc";                                             // snow heaped on the bough
+      ctx.beginPath(); ctx.ellipse(cx, ty - rh * 0.45, rw * 0.86, rh * 0.72, 0, 0, 7); ctx.fill();
+      ty -= 6.5 * s * z;
     }
-    this.box(cx, ty, z, 4 * s, "#eef5fa", 0.16 * s, true);   // snowy pointed tip
+    ctx.fillStyle = "#f6fbff"; ctx.beginPath(); ctx.ellipse(cx, ty + 2 * z, 5 * s * z, 4 * s * z, 0, 0, 7); ctx.fill(); // snowy peak
   }
 
   // twisted dark-forest tree — leaning trunk, sparse irregular dark canopy, a dead branch

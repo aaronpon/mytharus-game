@@ -1351,11 +1351,19 @@ function updateContextHint() {
   // Fire button only when you can actually build one; Use button only when something's usable
   elFire.classList.toggle("hidden", inside || inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood);
   const f = frontTile();
-  const useAvail = atBin || nearTrader() || nearBank() || nearBed() || ripeCropNear() || !!fishing ||
+  const nearTomb = !inside && net.connected && env.tombstones && env.tombstones.some((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
+  const useAvail = atBin || nearTrader() || nearBank() || nearBed() || nearNpc() || nearSpinner() || nearTomb || ripeCropNear() || !!fishing ||
     (activeWorld.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f));
   elUse.classList.toggle("hidden", !useAvail);
   if (performance.now() < hintTimer) return; // a flash() message is showing
-  if (atBin) {
+  const npc = currentNpc();
+  if (npc) {
+    elHint.textContent = `${npc.name} — Use/E to talk`;
+    elHint.classList.add("show");
+  } else if (nearSpinner()) {
+    elHint.textContent = "Wheel of Fortune — Use/E to spin";
+    elHint.classList.add("show");
+  } else if (atBin) {
     elHint.textContent = "Market — Use/E to open (buy & sell)";
     elHint.classList.add("show");
   } else if (nearTrader()) {
