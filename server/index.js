@@ -345,8 +345,9 @@ class MytharusRoom extends Room {
         this.state.mobs.delete(key);
         this.mobAI.delete(key);
         const acct = this.accts.get(client.sessionId);
-        if (acct && def.meat > 0) { econ.give(acct, "meat", def.meat); this.afterEcon(client, p, acct); } // loot -> server inventory
-        client.send("mobkill", { type, meat: def.meat });
+        const meatN = def.meat > 0 ? (Math.random() < 0.3 ? 2 : 1) : 0; // 1-2 meat per kill (70/30)
+        if (acct && meatN) { econ.give(acct, "meat", meatN); this.afterEcon(client, p, acct); } // loot -> server inventory
+        client.send("mobkill", { type, meat: meatN });
         this.clock.setTimeout(() => this.spawnServerMob(type), 8000); // keep the population stable
       }
     });

@@ -30,6 +30,14 @@ const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "C
 const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
+// each map's display name, shown at the top of the screen
+const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines" };
+let lastMapName = "";
+function updateMapName() {
+  const el = document.getElementById("map-name"); if (!el) return;
+  const n = (inside && activeInterior && activeInterior.isCave) ? "The Mines" : inside ? lastMapName : (MAP_NAMES[clientMap] || "Mainland");
+  if (n && n !== lastMapName) { lastMapName = n; el.textContent = n; el.style.opacity = "1"; }
+}
 const renderer = new Renderer(canvas);
 
 const player = {
@@ -244,14 +252,12 @@ function attackMobs(t) {
     const s = mobSmooth.get(best.id); if (s) s.hurtT = 0.25;
     spawnParticles(best.x, best.y, def.blood, 6, 22);
     playSfx("hit");
-    gainXp("combat", 3);
-    flash(`Hit the ${def.label.toLowerCase()}`);
+    flash(`Hit the ${def.label.toLowerCase()}`); // combat XP is granted on the KILL (see onMobKill), not per hit
     return true;
   }
   const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // +1 dmg/combat level
   best.hp -= dmg; best.hurtT = 0.25;
-  playSfx("hit");
-  gainXp("combat", 3);
+  playSfx("hit"); // no per-hit XP — combat XP comes only on the kill
   const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
   if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
     best.x += kx / kl * 0.5; best.y += ky / kl * 0.5;
@@ -259,9 +265,10 @@ function attackMobs(t) {
   spawnParticles(best.x, best.y, def.blood, 6, 22);
   if (best.hp <= 0) {
     mobs.splice(mobs.indexOf(best), 1);
-    inv.meat = (inv.meat || 0) + def.meat;
+    const meatN = def.meat > 0 ? (Math.random() < 0.3 ? 2 : 1) : 0; // 1-2 meat per kill (70/30)
+    inv.meat = (inv.meat || 0) + meatN;
     playMobSfx(best.type); playSfx("coin");
-    flash(`${def.label} defeated!`); floatText(best.x, best.y, `+${def.meat} meat`, "#e09078");
+    flash(`${def.label} defeated!`); if (meatN) floatText(best.x, best.y, `+${meatN} meat`, "#e09078");
     spawnParticles(best.x, best.y, def.blood, 12, 30);
     gainXp("combat", Math.round((best.maxHp || 30) * 1.5)); // RuneScape-style: scales with the mob's HP
     if (Math.random() < 0.025) grantMount(); // rare mount drop
@@ -372,7 +379,7 @@ function finishGather(g, res) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 15; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 16; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -1365,6 +1372,7 @@ function update(dt) {
   env.inCave = inside && !!activeInterior && !!activeInterior.isCave; // torch-lit gloom underground
 
   updateHud();
+  updateMapName();
   updateContextHint();
 }
 
@@ -2128,7 +2136,7 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arriv
   if (m.meat) floatText(player.gx, player.gy, `+${m.meat} meat`, "#e09078");
   playMobSfx(m.type); playSfx("coin");
   flash(`${def.label} defeated!`);
-  gainXp("combat", 12);
+  gainXp("combat", Math.round((def.hp || 30) * 1.5)); // kill-only XP, scaled by the mob's HP
   if (Math.random() < 0.025) grantMount(); // rare mount drop
   if (questHook) questHook("kill", { mob: m.type });
   updateHud();

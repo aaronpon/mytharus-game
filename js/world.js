@@ -306,8 +306,8 @@ export class World {
     lane(cc.x0 - 2, cc.x0 + 2, my - 3, my + 3); // west opening
     lane(cc.x1 - 3, cc.x1 + 1, my - 3, my + 3); // east opening
 
-    // ---- a stone water fountain in the centre of the spawn plaza ----
-    const fx = fc.x - 1, fy = fc.y + 6;
+    // ---- a stone water fountain DEAD CENTRE of the mainland ----
+    const fx = 40, fy = 40;
     // dry out natural lakes around the spawn so the plaza reads cleanly (pond is farther SE)
     for (let dy = -9; dy <= 9; dy++) for (let dx = -10; dx <= 10; dx++) {
       const x = fx + dx, y = fy + dy;
@@ -357,7 +357,7 @@ export class World {
       const i = this.idx(x, y);
       if (this.ground[i] === T.WATER) { this.ground[i] = T.GRASS; this.props[i] = null; }
     }
-    const pcx = 40, pcy = 52, prx = 10, pry = 4;     // pond in the lower-middle of the plaza (clear of the fountain)
+    const pcx = 52, pcy = 44, prx = 5, pry = 3.5;    // pond on the EAST side of the mainland (by Wren), clear of the centre fountain
     this.pond = { x: pcx, y: pcy };
     for (let y = pcy - 6; y <= pcy + 6; y++) for (let x = pcx - 12; x <= pcx + 12; x++) {
       if (!this.inBounds(x, y)) continue;
