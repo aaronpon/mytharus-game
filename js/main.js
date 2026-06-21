@@ -531,6 +531,7 @@ const keys = new Set();
 let mouse = { x: 0, y: 0 };
 let started = false;
 let connLost = false; // server connection dropped -> game is paused (online-only, no offline play)
+let dialogOpen = false; // an NPC dialog box is open -> world input is captured by it
 let pointerTouch = false; // last input was touch -> hide the floor cursor
 // reconnect overlay: shown while the server is unreachable; play resumes only when back online
 let connEl = null;
@@ -547,6 +548,11 @@ function showConnLost() {
 function hideConnLost() { connLost = false; if (connEl) connEl.style.display = "none"; }
 
 addEventListener("keydown", (e) => {
+  if (dialogOpen) { // NPC dialog captures input: space/enter advances, Esc closes
+    if (e.key === "Escape") closeDialog();
+    else if (e.key === " " || e.key === "Enter") advanceDialog();
+    e.preventDefault(); return;
+  }
   if (!started || connLost) return;
   if (e.target && e.target.tagName === "INPUT") return; // typing in chat/username
   const k = e.key.toLowerCase();
@@ -574,7 +580,7 @@ addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
 canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; pointerTouch = false; });
 // desktop left-click: use the tool on an adjacent target, otherwise click-to-walk there
-canvas.addEventListener("mousedown", (e) => { if (started && e.button === 0) handleTap(e.clientX, e.clientY); });
+canvas.addEventListener("mousedown", (e) => { if (started && !connLost && !dialogOpen && e.button === 0) handleTap(e.clientX, e.clientY); });
 canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed(); });
 canvas.addEventListener("wheel", (e) => {
   if (!started || connLost) return;
@@ -1559,10 +1565,78 @@ function renderLeaderboard(rows) {
 
 // ---- casino spinner (free spin every 12h; server-authoritative when online) ----
 function nearNpc() { return !inside && world.npc && Math.hypot(world.npc.x - player.gx, world.npc.y - player.gy) <= 1.8; }
+// ---- RuneScape-style NPC dialog box (portrait + name + click-through pages + options) ----
+let dlg = null, convo = null;
+function drawPortrait(canvas) { // a blocky voxel elder head
+  const c = canvas.getContext("2d"); const px = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  px(0, 0, 96, 96, "#26314c");                              // backdrop
+  px(16, 76, 64, 20, "#4f6486"); px(40, 76, 16, 20, "#d4ac0d"); // robe + gold sash
+  px(40, 66, 16, 12, "#b88f63");                            // neck
+  px(28, 26, 40, 40, "#caa07a"); px(28, 26, 40, 5, "#d8b48a"); // head + brow highlight
+  px(24, 16, 48, 12, "#dcd6c8"); px(24, 26, 8, 30, "#dcd6c8"); px(64, 26, 8, 30, "#dcd6c8"); // grey hair/hood
+  px(32, 58, 32, 12, "#e6e0d2");                            // beard
+  px(38, 41, 7, 7, "#2a1c12"); px(53, 41, 7, 7, "#2a1c12"); // eyes
+}
+function buildDialog() {
+  const el = document.createElement("div");
+  el.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(680px,94vw);z-index:70;display:none;background:linear-gradient(#3a2c1a,#241a0e);border:3px solid #b58a4c;border-radius:12px;box-shadow:0 12px 34px rgba(0,0,0,.6);font-family:'Segoe UI',system-ui,sans-serif;color:#f3ead2;user-select:none;cursor:pointer";
+  el.innerHTML = `<div style="display:flex;gap:12px;padding:13px 15px">
+    <canvas width="96" height="96" style="width:92px;height:92px;flex:0 0 auto;background:#1c160d;border:2px solid #8a6a3a;border-radius:8px;image-rendering:pixelated"></canvas>
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+      <div class="dlg-name" style="font-weight:700;font-size:17px;color:#ffd24a;margin-bottom:5px;text-shadow:0 1px 0 #000"></div>
+      <div class="dlg-text" style="font-size:15px;line-height:1.45;flex:1"></div>
+      <div class="dlg-opts" style="display:none;flex-direction:column;gap:4px;margin-top:7px"></div>
+      <div class="dlg-foot" style="text-align:right;font-size:12px;color:#caa86a;margin-top:6px"></div>
+    </div></div>`;
+  document.body.appendChild(el);
+  dlg = { el, canvas: el.querySelector("canvas"), name: el.querySelector(".dlg-name"), text: el.querySelector(".dlg-text"), opts: el.querySelector(".dlg-opts"), foot: el.querySelector(".dlg-foot") };
+  drawPortrait(dlg.canvas);
+  el.addEventListener("click", (e) => { if (!e.target.closest(".dlg-opt")) advanceDialog(); });
+}
+function openDialog(name, pages, options) {
+  if (!dlg) buildDialog();
+  dialogOpen = true; convo = { pages: pages.slice(), page: 0, options: options || null };
+  dlg.name.textContent = name; dlg.el.style.display = "block"; playSfx("door");
+  renderDialog();
+}
+function renderDialog() {
+  dlg.text.textContent = convo.pages[convo.page] || "";
+  const last = convo.page >= convo.pages.length - 1;
+  if (last && convo.options) {
+    dlg.opts.innerHTML = "";
+    convo.options.forEach((o, i) => {
+      const b = document.createElement("div"); b.className = "dlg-opt"; b.textContent = `${i + 1}. ${o.label}`;
+      b.style.cssText = "padding:6px 9px;border-radius:6px;background:rgba(255,255,255,.06)";
+      b.onmouseenter = () => (b.style.background = "rgba(255,210,74,.25)"); b.onmouseleave = () => (b.style.background = "rgba(255,255,255,.06)");
+      b.onclick = (e) => { e.stopPropagation(); playSfx("door"); selectOption(o); };
+      dlg.opts.appendChild(b);
+    });
+    dlg.opts.style.display = "flex"; dlg.foot.textContent = "";
+  } else {
+    dlg.opts.style.display = "none"; dlg.foot.textContent = last && !convo.options ? "Click to close ▼" : "Click to continue ▼";
+  }
+}
+function advanceDialog() {
+  if (!convo) return;
+  if (convo.page < convo.pages.length - 1) { convo.page++; renderDialog(); return; }
+  if (convo.options) return;     // options are showing — wait for a choice
+  closeDialog();
+}
+function selectOption(o) {
+  if (o.reply) { convo.pages = o.reply.slice(); convo.page = 0; renderDialog(); } // reply, then options return
+  else closeDialog();
+}
+function closeDialog() { dialogOpen = false; convo = null; if (dlg) dlg.el.style.display = "none"; }
 function talkToNpc() {
   const step = TUTORIAL[quests.tutorialStep];
-  if (step) toast(`🧙 ${world.npc.name}: Next — ${step.desc.split(" (")[0]}. (reward $${step.gold})`);
-  else toast(`🧙 ${world.npc.name}: You've mastered the basics! Try the daily quests (J), the shops, and the wilds up north. Safe travels.`);
+  const intro = ["Well met, traveller. I am Elder Rowan, keeper of Mytharus."];
+  if (step) intro.push(`Your next task: ${step.desc.split(" (")[0]}. See it done and I'll reward you ${step.gold} coins.`);
+  else intro.push("You've learned the ways of the valley. The realms beyond are yours to roam.");
+  openDialog(world.npc.name || "Elder Rowan", intro, [
+    { label: "What lies beyond town?", reply: ["Four roads leave the square: snow to the west, green pastures east, desert south — and the wilds to the north.", "In the wilds, monsters roam and the fallen drop their belongings. Go armed, or not at all."] },
+    { label: "How do I earn coin?", reply: ["Chop wood, mine the rocks, fish the ponds, and raise crops.", "Sell your haul at the market or the shops by the fountain — and the wheel pays a prize each day."] },
+    { label: "Farewell.", reply: null },
+  ]);
 }
 function nearSpinner() { return !inside && world.spinner && Math.hypot(world.spinner.x - player.gx, world.spinner.y - player.gy) <= 1.8; }
 function doSpin() {
