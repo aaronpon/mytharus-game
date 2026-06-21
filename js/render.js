@@ -1682,24 +1682,24 @@ export class Renderer {
     const dir = facing === 2 ? 1 : -1;          // +1 = right face (D), -1 = left face (S)
     const fx = cx + dir * 4.5 * z;              // centre of the front face, to that side
     const fy = by - 18 * z;
-    // two eyes laid along the face's iso slope (outer eye lower, toward the front corner)
+    // two LEVEL eyes on the front face (kept flat — no iso slant)
     const eye = (sx) => {
-      const ex = fx + dir * sx * z, ey = fy + Math.abs(sx) * 0.55 * z;
+      const ex = fx + dir * sx * z, ey = fy;
       ctx.fillStyle = "#fbf6ee"; ctx.fillRect(ex - 1.4 * z, ey - 1.4 * z, 2.8 * z, 2.8 * z);
-      ctx.fillStyle = "#26303a"; ctx.fillRect(ex - 0.8 * z + dir * 0.5 * z, ey - 0.3 * z, 1.6 * z, 1.7 * z);
+      ctx.fillStyle = "#26303a"; ctx.fillRect(ex - 0.8 * z + dir * 0.4 * z, ey - 0.3 * z, 1.6 * z, 1.7 * z);
     };
-    eye(-2.2); eye(2.6);
-    // eyebrows above the eyes
+    eye(-2.2); eye(2.2);
+    // level eyebrows above the eyes
     ctx.strokeStyle = "#7a5a32"; ctx.lineWidth = Math.max(1, 1.1 * z); ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(fx + dir * -3.6 * z, fy - 2.4 * z); ctx.lineTo(fx + dir * -1 * z, fy - 2.9 * z);
-    ctx.moveTo(fx + dir * 1.4 * z, fy - 1.6 * z); ctx.lineTo(fx + dir * 4 * z, fy - 1.1 * z);
+    ctx.moveTo(fx + dir * -3.5 * z, fy - 2.4 * z); ctx.lineTo(fx + dir * -1 * z, fy - 2.4 * z);
+    ctx.moveTo(fx + dir * 1 * z, fy - 2.4 * z); ctx.lineTo(fx + dir * 3.5 * z, fy - 2.4 * z);
     ctx.stroke();
-    // smile along the front face, below the eyes
+    // gentle symmetric smile below the eyes
     ctx.strokeStyle = "#8a4a3a"; ctx.lineWidth = Math.max(1, 1.2 * z);
     ctx.beginPath();
-    ctx.moveTo(fx + dir * -1 * z, fy + 4 * z);
-    ctx.quadraticCurveTo(fx + dir * 1.4 * z, fy + 5.4 * z, fx + dir * 3.6 * z, fy + 5 * z);
+    ctx.moveTo(fx - 2.2 * z, fy + 3.4 * z);
+    ctx.quadraticCurveTo(fx, fy + 4.6 * z, fx + 2.2 * z, fy + 3.4 * z);
     ctx.stroke();
     // a cheek toward the front corner
     ctx.fillStyle = "rgba(228,120,120,0.3)";
