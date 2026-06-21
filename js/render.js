@@ -1591,7 +1591,11 @@ export class Renderer {
   _mob(cx, cy, z, m) {
     const t = m.type || "wolf";
     const model = MOB_MODELS[t] || MOB_MODELS.wolf;
-    const E = Math.max(2, Math.round(z * 1.6 * (model.scale || 1)));
+    const scale = model.scale || 1;
+    // cache the sprite at a FIXED voxel size, then draw it SCALED by zoom — so the mob grows/shrinks
+    // linearly with the world (the old z-based size clamped at a minimum, making mobs huge when zoomed out)
+    const E = Math.max(3, Math.round(3 * scale));
+    const f = (z * 1.6 * scale) / E;
     // walk cycle: cycle leg frames while moving, idle (planted) when still
     const frame = m.moving ? 1 + (Math.floor((m.animT || 0) * 9) % WALK_FRAMES) : 0;
     const spr = voxelSprite8(t, model, m.facing | 0, E, frame, LEG_H[t] || 0); // 8-dir + walk anim
@@ -1606,9 +1610,9 @@ export class Renderer {
     cx += lx; cy += ly;
     if (spr) {
       const bob = m.moving ? Math.abs(Math.sin((m.animT || 0) * 9)) * 2 * z : 0;
-      const dx = Math.round(cx - spr.ax), dy = Math.round(cy - spr.ay - bob);
-      this.ctx.drawImage(spr.canvas, dx, dy);
-      if (m.hurtT > 0) this._mobHurt(spr, dx, dy);
+      const dx = Math.round(cx - spr.ax * f), dy = Math.round(cy - spr.ay * f - bob);
+      this.ctx.drawImage(spr.canvas, dx, dy, spr.canvas.width * f, spr.canvas.height * f);
+      if (m.hurtT > 0) this._mobHurt(spr, dx, dy, f);
     } else { // no offscreen canvas (some test envs) -> slab fallback
       if (t === "boar") this._boar(cx, cy, z, m);
       else if (t === "chicken") this._chicken(cx, cy, z, m);
@@ -1786,7 +1790,7 @@ export class Renderer {
   }
 
   // brief red flash on hit — tint a copy of the sprite through itself as a mask
-  _mobHurt(spr, dx, dy) {
+  _mobHurt(spr, dx, dy, f = 1) {
     const c = spr.canvas;
     const t = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(c.width, c.height)
       : (typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width: c.width, height: c.height }) : null);
@@ -1795,7 +1799,7 @@ export class Renderer {
     tc.drawImage(c, 0, 0);
     tc.globalCompositeOperation = "source-atop";
     tc.fillStyle = "rgba(220,60,40,0.55)"; tc.fillRect(0, 0, c.width, c.height);
-    this.ctx.drawImage(t, dx, dy);
+    this.ctx.drawImage(t, dx, dy, c.width * f, c.height * f);
   }
 
   // shared quadruped rig: returns positioning helpers + animation state

@@ -104,6 +104,8 @@ let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 let gathering = null;   // active timed auto-mine: { x, y, kind, dur, t, swingAt }
 let pendingGather = null; // a clicked resource to start mining once we walk up to it
 let pendingFish = null;   // a clicked water tile to cast at once we reach the shore
+let combatTarget = null;  // id of a mob we're chasing + auto-attacking
+let attackCd = 0;         // client attack-swing cooldown (s)
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
 let regrowAccum = 0;
@@ -714,6 +716,16 @@ function handleTap(sx, sy) {
   const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
   const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
     env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+  // click a mob -> chase it and auto-attack until it's dead (RuneScape-style)
+  if (hasMob && !inside) {
+    const mb = (net.connected ? env.mobs : mobs).find((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
+    if (mb && mb.id != null) {
+      combatTarget = mb.id; pendingGather = null; pendingFish = null;
+      if (inRange(mb.x, mb.y)) { player.nav = null; attackMobs(mb); attackCd = 0.6; }
+      else player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) };
+      return;
+    }
+  }
   // tap water with a rod -> auto-cast (walk to the shore first if needed)
   if (!hasMob && !hasFoe && activeWorld.ground[activeWorld.idx(t.x, t.y)] === T.WATER && player.tools.rod) {
     if (inRange(t.x, t.y)) { player.nav = null; startFishing(t); }
@@ -916,7 +928,7 @@ function placePlayer(x, y) {
   player.gx = player.tx = player.fromx = x;
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
-  gathering = null; pendingGather = null; pendingFish = null; fishing = null; // a teleport cancels any auto-mine/fish
+  gathering = null; pendingGather = null; pendingFish = null; fishing = null; combatTarget = null; // a teleport cancels auto actions
   cam.follow(x, y);
 }
 function enterHouse(kind, label) {
@@ -1113,7 +1125,7 @@ function update(dt) {
     if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
-      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; // manual input cancels tap-nav + auto-mine/fish
+      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; combatTarget = null; // manual input cancels tap-nav/auto actions
       // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
       if (!stepTile(dx, dy) && dx && dy) {
         if (!stepTile(dx, 0)) stepTile(0, dy);
@@ -1151,6 +1163,13 @@ function update(dt) {
     }
   }
   tickGather(dt); // advance the auto-mine timer (also works while standing still)
+  if (attackCd > 0) attackCd -= dt;
+  if (combatTarget != null && !inside) { // chase + auto-attack the targeted mob
+    const mb = (net.connected ? env.mobs : mobs || []).find((m) => m.id === combatTarget);
+    if (!mb) { combatTarget = null; }
+    else if (inRange(mb.x, mb.y)) { player.nav = null; if (attackCd <= 0) { attackMobs(mb); attackCd = 0.6; } }
+    else { player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) }; } // walk toward it
+  }
   if (player.moving) {
     player.moveT += dt / (MOVE_TIME * (player.stepDist || 1)) * (player.mount ? 1.7 : 1); // mounts move ~70% faster
     player.animT += dt;
