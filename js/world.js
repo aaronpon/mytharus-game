@@ -333,7 +333,7 @@ export class World {
       { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
       { hx: 51, hy: 28, model: "hut",     nx: 48, ny: 31, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
-      { hx: 50, hy: 41, model: "hut",     nx: 48, ny: 43, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
+      { hx: 53, hy: 49, model: "hut",     nx: 51, ny: 52, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
       { hx: 33, hy: 42, model: "cottage", nx: 36, ny: 44, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 },  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
     ];
     this.npcs = [{ x: this.npc.x, y: this.npc.y, name: this.npc.name, role: "tutor", look: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" }, beard: true }];
@@ -347,6 +347,19 @@ export class World {
       this.houses.push(b);
       this.doors.push({ x: t.hx + (foot >> 1), y: t.hy + foot - 1, model: t.model });
       this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
+    }
+
+    // ---- spawn map: clear all the scattered natural water, then carve ONE big central pond ----
+    for (let y = 23; y <= 57; y++) for (let x = 23; x <= 57; x++) {
+      const i = this.idx(x, y);
+      if (this.ground[i] === T.WATER) { this.ground[i] = T.GRASS; this.props[i] = null; }
+    }
+    const pcx = 40, pcy = 52, prx = 10, pry = 4;     // pond in the lower-middle of the plaza (clear of the fountain)
+    this.pond = { x: pcx, y: pcy };
+    for (let y = pcy - 6; y <= pcy + 6; y++) for (let x = pcx - 12; x <= pcx + 12; x++) {
+      if (!this.inBounds(x, y)) continue;
+      const dx = (x - pcx) / prx, dy = (y - pcy) / pry;
+      if (dx * dx + dy * dy <= 1) { const i = this.idx(x, y); this.ground[i] = T.WATER; this.props[i] = null; } // oval pond
     }
 
     // ---- the Mine entrance: ONLY the cave-mouth object sits on the town surface; the cave
