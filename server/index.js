@@ -416,17 +416,14 @@ class MytharusRoom extends Room {
       m = m || {};
       const kind = String(m.kind || "");
       let got = null, node;
-      if (kind === "wood" && gatherNode(p, m, "tree")) { econ.gather(acct, "wood"); got = { wood: 2 }; }
+      const y12 = () => (Math.random() < 0.3 ? 2 : 1); // each resource yields 1 (70%) or 2 (30%)
+      if (kind === "wood" && gatherNode(p, m, "tree")) { const n = y12(); econ.give(acct, "wood", n); got = { wood: n }; }
       else if (kind === "stone" && (node = gatherNode(p, m, "rock"))) {
-        const ore = node.ore; // distinct ore types in the mine; surface rocks have none -> plain stone
-        if (ore === "coal") { econ.give(acct, "coal", 2); got = { coal: 2 }; }
-        else if (ore === "iron") { econ.give(acct, "iron", 1); got = { iron: 1 }; }
-        else if (ore === "gold") { econ.give(acct, "gold", 1); got = { gold: 1 }; }
-        else {
-          econ.give(acct, "stone", 2); got = { stone: 2 };
-          if (Math.random() < 0.5) { econ.give(acct, "coal", 1); got.coal = 1; }
-          if (Math.random() < 0.4) { econ.give(acct, "flint", 1); got.flint = 1; }
-        }
+        const ore = node.ore, n = y12(); // distinct ore types in the mine; surface rocks have none -> plain stone
+        if (ore === "coal") { econ.give(acct, "coal", n); got = { coal: n }; }
+        else if (ore === "iron") { econ.give(acct, "iron", n); got = { iron: n }; }
+        else if (ore === "gold") { econ.give(acct, "gold", n); got = { gold: n }; }
+        else { econ.give(acct, "stone", n); got = { stone: n }; if (Math.random() < 0.15) { econ.give(acct, "flint", 1); got.flint = 1; } } // rare flint so fires stay craftable
       } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); got = { berry: 1 }; }
       if (!got) return;                                              // no valid node -> mint nothing
       this.srcAt.set(client.sessionId, now);

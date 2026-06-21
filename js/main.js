@@ -263,7 +263,7 @@ function attackMobs(t) {
     playMobSfx(best.type); playSfx("coin");
     flash(`${def.label} defeated!`); floatText(best.x, best.y, `+${def.meat} meat`, "#e09078");
     spawnParticles(best.x, best.y, def.blood, 12, 30);
-    gainXp("combat", 12 + (best.maxHp || 30) * 0.3);
+    gainXp("combat", Math.round((best.maxHp || 30) * 1.5)); // RuneScape-style: scales with the mob's HP
     if (Math.random() < 0.025) grantMount(); // rare mount drop
     if (questHook) questHook("kill", { mob: best.type });
   } else flash(`Hit the ${def.label.toLowerCase()}`);
@@ -299,6 +299,8 @@ function attackRemotePlayers(t) {
 function startFishing(t) {
   if (fishing) return; // already casting
   if (!world.inBounds(t.x, t.y) || world.ground[world.idx(t.x, t.y)] !== T.WATER) { flash("Cast toward the water"); return; }
+  const px = Math.round(player.gx), py = Math.round(player.gy);
+  player.facing = t.x > px ? 2 : t.x < px ? 1 : t.y > py ? 0 : 3; // turn to face the water
   fishing = { tile: { x: t.x, y: t.y }, t: 0, dur: 3 + Math.random() * 2 }; // 3–5s to land one
   swing("rod"); flash("Casting…");
 }
@@ -310,7 +312,7 @@ function catchFish() {
   spawnParticles(tile.x, tile.y, FISH[f].color, 10, 24);
   playSfx("catch");
   flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`); floatText(tile.x, tile.y, `+1 ${FISH[f].name}`, FISH[f].color);
-  gainXp("fishing", 14 + (FISH[f].value || 0) * 0.2); if (questHook) questHook("fish", { fish: f });
+  gainXp("fishing", 10 + (FISH[f].value || 0)); if (questHook) questHook("fish", { fish: f }); // RuneScape-style (sardine ≈ 20)
   fishing = null;
 }
 function updateFishing(dt) { // count down the cast, then land exactly one fish
@@ -344,7 +346,7 @@ function gatherDur(kind, prop) {
 function startGather(x, y, kind) {
   const prop = activeWorld.props[activeWorld.idx(x, y)];
   if (!prop) return;
-  gathering = { x, y, kind, dur: gatherDur(kind, prop), t: 0, swingAt: 0 };
+  gathering = { x, y, kind, ore: prop.ore || null, dur: gatherDur(kind, prop), t: 0, swingAt: 0 };
 }
 function tickGather(dt) {
   if (!gathering) return;
@@ -360,9 +362,11 @@ function tickGather(dt) {
     gathering = null;
   }
 }
+// RuneScape-inspired XP per ore type (coal>iron, gold richest); plain stone is the floor
+const MINING_XP = { coal: 50, iron: 35, gold: 65 };
 function finishGather(g, res) {
-  if (res === "wood") { econAct("econ_gather", { kind: "wood", x: g.x, y: g.y }, () => { inv.wood += 2; }); spawnParticles(g.x, g.y, "#8a5e34", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("woodcutting", 16); if (questHook) questHook("chop", {}); }
-  else if (res === "stone") { econAct("econ_gather", { kind: "stone", x: g.x, y: g.y }, () => { inv.stone += 2; if (Math.random() < 0.5) inv.coal = (inv.coal || 0) + 1; }); spawnParticles(g.x, g.y, "#9aa0a2", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("mining", 16); if (questHook) questHook("mine", {}); }
+  if (res === "wood") { econAct("econ_gather", { kind: "wood", x: g.x, y: g.y }, () => { inv.wood += 1; }); spawnParticles(g.x, g.y, "#8a5e34", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("woodcutting", 25); if (questHook) questHook("chop", {}); }
+  else if (res === "stone") { econAct("econ_gather", { kind: "stone", x: g.x, y: g.y }, () => { inv.stone += 1; }); spawnParticles(g.x, g.y, "#9aa0a2", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("mining", MINING_XP[g.ore] || 18); if (questHook) questHook("mine", {}); }
   else if (res === "berry") { econAct("econ_gather", { kind: "berry", x: g.x, y: g.y }, () => { inv.berry++; }); spawnParticles(g.x, g.y, "#d23b32", 8, 20); gainXp("farming", 8); }
 }
 

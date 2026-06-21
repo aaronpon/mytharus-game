@@ -512,7 +512,7 @@ export class Renderer {
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "trader") this._trader(cx, cy, z);
       else if (e.kind === "bank") this._bank(cx, cy, z);
-      else if (e.kind === "player") { this._player(cx, cy, z, player); this._chatBubble(cx, cy, z, env, env.selfName); }
+      else if (e.kind === "player") { const pl = env.fishing ? { ...player, equip: { kind: "tool", tool: "rod" }, swingTool: null } : player; this._player(cx, cy, z, pl); this._chatBubble(cx, cy, z, env, env.selfName); }
       else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
       else if (e.kind === "building") this._quadHouse(cam, z, e.data);
@@ -562,12 +562,16 @@ export class Renderer {
       ctx.globalAlpha = 1; ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
 
-    // ---- fishing bobber ----
+    // ---- fishing line + bobber (a cast: rod tip -> arcing line -> bobber in the water) ----
     if (env.fishing) {
       const wp = gridToWorld(env.fishing.tile.x, env.fishing.tile.y);
       const s = cam.worldToScreen(wp.x, wp.y);
       const bob = Math.sin((env.now || 0) * 6) * 2 * z;
       const by = s.y - 2 * z + bob;
+      const pp = cam.worldToScreen(gridToWorld(player.gx, player.gy).x, gridToWorld(player.gx, player.gy).y);
+      const tip = { x: pp.x + (player.facing === 2 ? 11 : player.facing === 1 ? -11 : 0) * z, y: pp.y - 22 * z }; // rod tip above the angler
+      ctx.strokeStyle = "rgba(245,250,255,0.75)"; ctx.lineWidth = Math.max(1, 1.1 * z);
+      ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.quadraticCurveTo((tip.x + s.x) / 2, Math.min(tip.y, by) - 7 * z, s.x, by); ctx.stroke();
       ctx.fillStyle = "#eee"; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, 0, Math.PI); ctx.fill();
       ctx.fillStyle = "#c93b34"; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, Math.PI, 0); ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, 0, Math.PI * 2); ctx.stroke();

@@ -215,10 +215,10 @@ test("inventory is server-authoritative: gather/harvest/sell go through the serv
   await wait(300);
   assert.ok(s, "client receives an econ snapshot on join");
   const coins0 = s.coins;
-  r.send("econ_gather", { kind: "wood", x: tree.x, y: tree.y });  // +2 wood from a real tree
+  r.send("econ_gather", { kind: "wood", x: tree.x, y: tree.y });  // 1-2 wood from a real tree
   await wait(300);
-  assert.equal(s.items.wood, 2, "server granted exactly 2 wood from a real tree");
-  r.send("econ_sell", { id: "wood", qty: 2 }); // sell the gathered wood
+  assert.ok(s.items.wood === 1 || s.items.wood === 2, "server granted 1-2 wood from a real tree");
+  r.send("econ_sell", { id: "wood", qty: s.items.wood }); // sell the gathered wood
   await wait(250);
   assert.equal(s.items.wood, 0, "wood sold");
   assert.ok(s.coins > coins0, "selling credited coins server-side");

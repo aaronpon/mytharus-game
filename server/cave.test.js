@@ -29,11 +29,12 @@ test("the mine is its own room and ore is mined server-side by type", async () =
   c.send("econ_gather", { kind: "stone", x: 11, y: 1 }); // mine the coal vein
   await wait(300);
   assert.ok(snap, "got an econ snapshot after mining");
-  assert.equal(snap.items.coal, 2, "the coal vein yields 2 coal (typed ore)");
+  assert.ok(snap.items.coal === 1 || snap.items.coal === 2, "the coal vein yields 1-2 coal (typed ore)");
   assert.equal(snap.items.iron || 0, 0, "no iron from a coal vein");
+  const coal1 = snap.items.coal;
   // mining the same vein again immediately is blocked by depletion (no infinite faucet)
   c.send("econ_gather", { kind: "stone", x: 11, y: 1 });
   await wait(300);
-  assert.equal(snap.items.coal, 2, "depleted vein mints nothing more");
+  assert.equal(snap.items.coal, coal1, "depleted vein mints nothing more");
   await c.leave();
 });
