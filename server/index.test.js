@@ -143,7 +143,7 @@ test("no valid token -> guest: can't impersonate or touch a real account", async
   assert.equal(p.coins, 0, "guest didn't load the victim's coins");
   g.send("econ_buyseed", { crop: "turnip" });
   await wait(200);
-  assert.equal(store.getAccount("victim").coins, 999, "guest can't spend/alter the real account");
+  assert.equal((await store.getAccount("victim")).coins, 999, "guest can't spend/alter the real account");
   await g.leave();
 });
 

@@ -7,6 +7,7 @@ import { Client } from "colyseus.js";
 process.env.MYTHARUS_DB = "/tmp/mytharus-recon-test.db";
 process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_NO_MOBS = "1";
+process.env.MYTHARUS_RECON_GRACE = "3"; // short reconnection grace so the test process exits promptly
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
 const store = await import("./store.js");

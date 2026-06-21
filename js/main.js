@@ -19,7 +19,7 @@ function getInterior(kind) {
   return interiors[k];
 }
 let activeInterior = null; // the interior room we're currently inside
-const caveWorld = makeCaveWorld(); // the standalone mine (loads when you enter the cave mouth)
+let caveWorld = makeCaveWorld(); // the standalone mine (regenerated fresh each time you enter)
 let activeWorld = world;   // swaps to an interior while indoors
 let inside = false;
 let caveReturn = null;     // where to drop the player when they leave the mine
@@ -324,7 +324,7 @@ function updateFishing(dt) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 12; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 13; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -878,6 +878,7 @@ function checkDoor() {
 // the mine is a SEPARATE world that loads on entry (its own server room, so ore is verified).
 function enterCave() {
   caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.caveMouthOut.x, y: world.caveMouthOut.y };
+  caveWorld = makeCaveWorld(); // fresh ore every visit (server still rate-limits via depletion)
   activeInterior = caveWorld; inside = true; activeWorld = caveWorld;
   const s = caveWorld.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
   if (net.connected) net.switchMap("cave", s.x, s.y);
@@ -1503,12 +1504,12 @@ async function beginGame(name, token) {
   // wire net callbacks BEFORE connecting
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);
-  net.onReconnect = () => { // a drop was recovered -> re-sync authoritative state, resume play
+  net.onReconnect = (silent) => { // re-sync authoritative state; `silent` = a deliberate map switch (not a recovery)
     net.sendAppearance(player.appearance);
     net.econQuery();
     if (marketEl && !marketEl.classList.contains("hidden")) net.sendMarketQuery();
     hideConnLost();
-    flash("✓ Reconnected");
+    if (!silent) flash("✓ Reconnected"); // only announce on an actual dropped-connection recovery
   };
   net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };

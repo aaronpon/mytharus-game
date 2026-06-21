@@ -94,7 +94,7 @@ export class Net {
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
       this._left = false;
       this._bind(room);
-      if (this.onReconnect) this.onReconnect(); // re-sync look + inventory; market is global
+      if (this.onReconnect) this.onReconnect(true); // silent: a deliberate map switch, not a dropped-connection recovery
     } catch (e) {
       this._left = false;
       if (this.onSystem) this.onSystem("Map load failed — retrying…");

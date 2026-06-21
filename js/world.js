@@ -350,9 +350,9 @@ export class World {
 
     // ---- the Mine entrance: ONLY the cave-mouth object sits on the town surface; the cave
     // itself is a SEPARATE world (makeCaveWorld) that loads when you step into the mouth. ----
-    this.caveMouth = { x: 49, y: 30 };          // the cave-mouth object on the grass (by Doran)
-    this.caveMouthOut = { x: 49, y: 31 };       // where the ladder drops you back (just below the mouth)
-    for (let y = 28; y <= 32; y++) for (let x = 47; x <= 51; x++) if (this.inBounds(x, y)) { // clear a grassy apron round the mouth
+    this.caveMouth = { x: 54, y: 35 };          // the cave-mouth object, set apart from Doran (NPC at 48,31)
+    this.caveMouthOut = { x: 54, y: 36 };       // where the ladder drops you back (just below the mouth)
+    for (let y = 33; y <= 37; y++) for (let x = 52; x <= 56; x++) if (this.inBounds(x, y)) { // clear a grassy apron round the mouth
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
     }
   }
@@ -526,7 +526,15 @@ export function makeCaveWorld() {
     idx, inBounds,
     isWater() { return false; },
     isSolid(x, y) { if (!inBounds(x, y)) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall")); },
+    hitProp(x, y) { // mine ore: chip the rock, break it at hp 0 (the server grants the typed ore)
+      if (!inBounds(x, y)) return null;
+      const i = idx(x, y), p = props[i];
+      if (!p || p.type !== "rock") return null;
+      p.hp -= 1;
+      if (p.hp <= 0) { props[i] = null; return "stone"; }
+      return "hit";
+    },
     till() { return false; }, plant() { return false; }, water() { return false; },
-    harvest() { return null; }, hitProp() { return null; }, newDay() {},
+    harvest() { return null; }, newDay() {},
   };
 }

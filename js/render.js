@@ -1099,7 +1099,7 @@ export class Renderer {
     const sp = (gx, gy) => { const p = gridToWorld(gx, gy); return cam.worldToScreen(p.x, p.y); };
     const up = (p, ht) => ({ x: p.x, y: p.y - ht * z });
     const lerp = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
-    const wallH = 33;
+    const wallH = 64; // taller walls — the houses looked squashed at 33
     const N = sp(x0 - 0.5, y0 - 0.5), Ec = sp(x1 + 0.5, y0 - 0.5), S = sp(x1 + 0.5, y1 + 0.5), Wc = sp(x0 - 0.5, y1 + 0.5);
     // contact shadow
     ctx.fillStyle = "rgba(0,0,0,0.16)";
@@ -1107,7 +1107,7 @@ export class Renderer {
     // walls (two camera-facing faces) + a stone base course
     ctx.fillStyle = th.wall;  this._quad(Wc, S, up(S, wallH), up(Wc, wallH));
     ctx.fillStyle = th.wallR; this._quad(S, Ec, up(Ec, wallH), up(S, wallH));
-    ctx.fillStyle = th.base;  this._quad(Wc, S, up(S, 4), up(Wc, 4)); this._quad(S, Ec, up(Ec, 4), up(S, 4));
+    ctx.fillStyle = th.base;  this._quad(Wc, S, up(S, 7), up(Wc, 7)); this._quad(S, Ec, up(Ec, 7), up(S, 7));
     if (th.logs) { // horizontal log courses
       ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = Math.max(1, z);
       for (let kk = 1; kk <= 4; kk++) { const hh = (wallH / 5) * kk; ctx.beginPath(); ctx.moveTo(up(Wc, hh).x, up(Wc, hh).y); ctx.lineTo(up(S, hh).x, up(S, hh).y); ctx.lineTo(up(Ec, hh).x, up(Ec, hh).y); ctx.stroke(); }
@@ -1115,7 +1115,7 @@ export class Renderer {
     ctx.strokeStyle = th.post; ctx.lineWidth = Math.max(2, 2.4 * z); ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(up(S, wallH).x, up(S, wallH).y); ctx.stroke(); // front corner post
     // framed reflective window
     const win = (ax, ay, bx, by) => {
-      const a = sp(ax, ay), bb = sp(bx, by), base = 11, hgt = 8;
+      const a = sp(ax, ay), bb = sp(bx, by), base = 24, hgt = 13;
       const w0 = up(a, base), w1 = up(bb, base), t0 = up(a, base + hgt), t1 = up(bb, base + hgt);
       ctx.fillStyle = th.trim; this._quad(lerp(w0, w1, -0.08), lerp(w0, w1, 1.08), lerp(t0, t1, 1.08), lerp(t0, t1, -0.08));
       ctx.fillStyle = th.glass; this._quad(w0, w1, t1, t0);
@@ -1127,7 +1127,7 @@ export class Renderer {
     win(x0 + 0.12, y1 + 0.5, x0 + 0.82, y1 + 0.5);     // SW wall (left of door)
     win(x1 + 0.5, y0 + 0.55, x1 + 0.5, y0 + 1.25);     // SE wall
     // paneled door at the door tile (SW wall)
-    const dL = sp(door.x - 0.5, y1 + 0.5), dR = sp(door.x + 0.5, y1 + 0.5), doorH = 19;
+    const dL = sp(door.x - 0.5, y1 + 0.5), dR = sp(door.x + 0.5, y1 + 0.5), doorH = 34;
     ctx.fillStyle = "#1f150d"; this._quad(dL, dR, up(dR, doorH + 2), up(dL, doorH + 2));
     const iL = lerp(dL, dR, 0.15), iR = lerp(dL, dR, 0.85);
     ctx.fillStyle = th.door; this._quad(iL, iR, up(iR, doorH), up(iL, doorH));
@@ -1136,7 +1136,7 @@ export class Renderer {
     // hip roof — a small eave oversail (not a big overhang that buries the walls) + shingles + fascia
     const o = 0.14;
     const rW = up(sp(x0 - 0.5 - o, y1 + 0.5 + o), wallH), rS = up(sp(x1 + 0.5 + o, y1 + 0.5 + o), wallH), rE = up(sp(x1 + 0.5 + o, y0 - 0.5 - o), wallH), rN = up(sp(x0 - 0.5 - o, y0 - 0.5 - o), wallH);
-    const apex = up(sp((x0 + x1) / 2, (y0 + y1) / 2), wallH + 14);
+    const apex = up(sp((x0 + x1) / 2, (y0 + y1) / 2), wallH + 22);
     ctx.fillStyle = th.roof;  this._tri(rW, rS, apex);
     ctx.fillStyle = th.roofR; this._tri(rS, rE, apex);
     ctx.fillStyle = th.roofE; this._tri(rE, rN, apex); this._tri(rN, rW, apex);

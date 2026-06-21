@@ -22,6 +22,7 @@ const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (mirrors client WEAP
 const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 
 const WORLD_SEED = 1337;
+const RECON_GRACE = Math.max(1, Number(process.env.MYTHARUS_RECON_GRACE) || 40); // reconnection grace (s); tests set it low
 const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision); shared by all maps
 const CAVE_WORLD = makeCaveWorld();          // the standalone underground mine (its own room/world)
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
@@ -32,10 +33,10 @@ const PVP_COOLDOWN = 0.45; // seconds between hits
 // The world is sharded into separate rooms for optimisation, but the economy is GLOBAL:
 // the marketplace and the "who's online" registry live at module scope so a trade or
 // coin credit works no matter which map the buyer/seller is on.
-const MARKET = createMarket(store.loadMarket());
+const MARKET = createMarket(await store.loadMarket()); // top-level await: store API is async (DB-swap-ready)
 const ONLINE = new Map();   // acctKey -> { p, acct, client } for every authed player, any map
 const ROOMS = new Set();    // all live MytharusRoom instances (to broadcast market updates)
-const persistMarketG = () => store.saveMarket(serializeMarket(MARKET));
+const persistMarketG = () => { store.saveMarket(serializeMarket(MARKET)).catch(() => {}); }; // fire-and-forget (debounced)
 const broadcastMarketG = () => { const m = { listings: viewListings(MARKET) }; for (const r of ROOMS) r.broadcast("market", m); };
 // coalesce the DB write + global broadcast so a market-spam flood can't hammer SQLite or
 // fan out to every client per message (DoS amplification). At most ~4 syncs/sec.
@@ -54,31 +55,61 @@ function nearWater(room, x, y) {
   return false;
 }
 
+// Serialise read-modify-write per account KEY. The store API is async (so the DB backend can
+// later become a networked DB for multi-server), and async opens a race: two operations that
+// both read -> mutate -> write the same account could interleave and lose an update (e.g. two
+// sales crediting the same OFFLINE seller -> one credit vanishes; or a double-spend). This
+// per-key promise chain forces those sequences to run one-at-a-time. The tail never rejects, so
+// one failing op can't deadlock the key. (Online accounts mutate a single shared in-memory
+// object instead — see loadAccount — so they don't need this.)
+const acctChain = new Map(); // key -> tail promise of the lock chain
+function withAccountLock(key, fn) {
+  const prev = acctChain.get(key) || Promise.resolve();
+  const run = prev.then(() => fn());
+  const tail = run.then(() => {}, () => {});
+  acctChain.set(key, tail);
+  tail.then(() => { if (acctChain.get(key) === tail) acctChain.delete(key); });
+  return run;
+}
+// persist an account's CURRENT state, serialised per key so writes can't reorder under async
+// (the online account is a shared in-memory object = the source of truth; the DB is write-behind)
+function persistAcct(key, acct) { return withAccountLock(key, () => store.saveAccount(key, acct.coins, acct.inv)); }
+
 // credit a seller's coins wherever they are (online on any map, or offline in the DB)
-function creditSellerG(key, amount) {
+async function creditSellerG(key, amount) {
   const e = ONLINE.get(key);
-  if (e) { e.acct.coins += amount; e.p.coins = e.acct.coins; store.saveAccount(key, e.acct.coins, e.acct.inv); e.client.send("econ", econ.snapshot(e.acct)); return; }
-  const a = econ.ensureEcon(store.getAccount(key)); store.saveAccount(key, Math.max(0, Math.floor(a.coins + amount)), a.inv); // offline: full shape, no 32-bit |0 truncation
+  if (e) { e.acct.coins += amount; e.p.coins = e.acct.coins; await persistAcct(key, e.acct); e.client.send("econ", econ.snapshot(e.acct)); return; }
+  await withAccountLock(key, async () => { // offline: locked read-modify-write so concurrent credits can't lose one
+    const a = econ.ensureEcon(await store.getAccount(key));
+    await store.saveAccount(key, Math.max(0, Math.floor(a.coins + amount)), a.inv); // full shape, no 32-bit |0 truncation
+  });
 }
 
 // load (or first-time provision) an account, normalised to the full server-authoritative
 // economy shape (coins + per-item inventory). Preserves any saved look.
 // SHARED per account key + refcounted: two simultaneous sessions of the same account get
-// the SAME `acct` object, so they can't dupe items by mutating independent copies. The
-// account is persisted + evicted only when the last session releases it.
-const ACCTS = new Map(); // key -> { acct, refs }
-function loadAccount(name) {
+// the SAME `acct` object, so they can't dupe items by mutating independent copies. Under async
+// loads the in-flight LOADING PROMISE is cached synchronously, so two concurrent joins of the
+// same account await the one object (a second join can't slip in a duplicate before the first
+// finishes loading). The account is persisted + evicted only when the last session releases it.
+const ACCTS = new Map(); // key -> { acct, refs, loading }
+async function loadAccount(name) {
   const cached = ACCTS.get(name);
-  if (cached) { cached.refs++; return cached.acct; }
-  const a = econ.ensureEcon(store.getAccount(name));
-  store.saveAccount(a.name, a.coins, a.inv);
-  ACCTS.set(name, { acct: a, refs: 1 });
-  return a;
+  if (cached) { cached.refs++; return cached.loading ? await cached.loading : cached.acct; }
+  const entry = { acct: null, refs: 1, loading: null };
+  ACCTS.set(name, entry); // reserve the slot SYNCHRONOUSLY (before any await) so a concurrent join shares it
+  entry.loading = (async () => {
+    const a = econ.ensureEcon(await store.getAccount(name));
+    await store.saveAccount(a.name, a.coins, a.inv);
+    entry.acct = a; entry.loading = null;
+    return a;
+  })();
+  return await entry.loading;
 }
-function releaseAccount(name) {
+async function releaseAccount(name) {
   const c = ACCTS.get(name);
   if (!c) return;
-  if (--c.refs <= 0) { store.saveAccount(name, c.acct.coins, c.acct.inv); ACCTS.delete(name); }
+  if (--c.refs <= 0) { const a = c.acct; ACCTS.delete(name); if (a) await persistAcct(name, a); }
 }
 
 // ---- schema (non-decorator API, since this is plain JS) ----
@@ -158,7 +189,7 @@ class MytharusRoom extends Room {
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
       p.armorTier = acct.inv.armorTier | 0;
-      store.saveAccount(acct.name, acct.coins, acct.inv);
+      persistAcct(acct.name, acct).catch(() => {}); // serialised write-behind; in-memory acct is the truth
       client.send("econ", econ.snapshot(acct));
     };
     this.msgWin = new Map(); // per-client message-rate window (anti-flood)
@@ -220,10 +251,10 @@ class MytharusRoom extends Room {
     }, 5000);
 
     // leaderboard: richest accounts (server owns coins)
-    this.onMessage("leaderboard", (client) => {
+    this.onMessage("leaderboard", async (client) => {
       if (this._flood(client)) return;
       let rows = [];
-      try { rows = store.topAccounts(10).map((r) => ({ name: r.name, coins: r.coins | 0 })); } catch { rows = []; }
+      try { rows = (await store.topAccounts(10)).map((r) => ({ name: r.name, coins: r.coins | 0 })); } catch { rows = []; }
       client.send("leaderboard", { rows });
     });
 
@@ -259,7 +290,7 @@ class MytharusRoom extends Room {
       const op = String((m && m.op) || ""), name = String((m && m.name) || "").trim().slice(0, 24);
       if (op === "add" && name && acct.inv.friends.length < 50 && !acct.inv.friends.some((f) => f.toLowerCase() === name.toLowerCase())) acct.inv.friends.push(name);
       else if (op === "remove" && name) acct.inv.friends = acct.inv.friends.filter((f) => f.toLowerCase() !== name.toLowerCase());
-      store.saveAccount(acct.name, acct.coins, acct.inv);
+      persistAcct(acct.name, acct).catch(() => {}); // write-behind
       client.send("friends", { list: acct.inv.friends.map((f) => ({ name: f, online: ONLINE.has(f.toLowerCase()) })) });
     });
     this.onMessage("dm", (client, m) => {
@@ -505,18 +536,18 @@ class MytharusRoom extends Room {
 
     // BUY: server moves coins buyer->seller and gives the buyer the goods (server inv).
     // The seller may be on a different map — creditSellerG reaches them globally.
-    this.onMessage("market_buy", (client, m) => {
+    this.onMessage("market_buy", async (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       const key = this.acctKeys.get(client.sessionId);
       const acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
-      const r = buyListing(MARKET, key, acct.coins, m.id, m.qty);
+      const r = buyListing(MARKET, key, acct.coins, m.id, m.qty); // debits listing qty synchronously (no double-buy)
       if (r.error) return client.send("market_error", { error: r.error });
-      acct.coins -= r.cost;                 // debit buyer
+      acct.coins -= r.cost;                 // debit buyer (shared in-memory acct, atomic)
       econ.give(acct, r.item, r.qty);       // buyer receives the goods (server-owned)
       this.afterEcon(client, p, acct);
-      creditSellerG(r.seller, r.cost);      // pay the seller (any map, or offline)
+      await creditSellerG(r.seller, r.cost); // pay the seller (any map, or offline) — awaited so coins are conserved
       scheduleMarketSync();
       client.send("market_note", { kind: "bought", item: r.item, qty: r.qty, cost: r.cost });
     });
@@ -559,7 +590,7 @@ class MytharusRoom extends Room {
       const look = sanitizeLook(m && m.look);
       p.look = JSON.stringify(look);
       const acct = this.accts.get(client.sessionId);
-      if (acct) { acct.inv.look = look; store.saveAccount(acct.name, acct.coins, acct.inv); } // authed only
+      if (acct) { acct.inv.look = look; persistAcct(acct.name, acct).catch(() => {}); } // authed only (write-behind)
     });
 
     // name is set authoritatively from the signed token at join — ignore client-set names
@@ -666,7 +697,7 @@ class MytharusRoom extends Room {
     });
   }
 
-  onJoin(client, options = {}) {
+  async onJoin(client, options = {}) {
     const p = new Player();
     p.x = typeof options.x === "number" ? options.x : 40;
     p.y = typeof options.y === "number" ? options.y : 36;
@@ -695,7 +726,7 @@ class MytharusRoom extends Room {
         prev.client._evicted = true;                        // its onLeave must NOT re-hold the seat
         try { prev.client.leave(1000); } catch (e) { /* may be a held/awaiting client */ }
       }
-      const acct = loadAccount(authed); // account is keyed by the TOKEN, not the display name
+      const acct = await loadAccount(authed); // account is keyed by the TOKEN, not the display name
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
       p.armorTier = acct.inv.armorTier | 0;
@@ -719,20 +750,20 @@ class MytharusRoom extends Room {
     const p = this.state.players.get(client.sessionId);
     const acct = this.accts.get(client.sessionId);
     // persist immediately so a crash during the grace window can't lose progress
-    if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
+    if (acct) await persistAcct(acct.name, acct);
     if (p) p.connected = false;
     if (!consented && !client._evicted) { // evicted by a newer session of the same account -> don't re-hold
       try {
-        await this.allowReconnection(client, 40); // hold their seat + state for ~40s
+        await this.allowReconnection(client, RECON_GRACE); // hold their seat + state for the grace window
         if (p) p.connected = true;
         console.log(`~ ${p ? p.name : client.sessionId} reconnected`);
         return; // seat resumed — keep account + world position
       } catch (e) { /* grace expired -> fall through and clean up */ }
     }
-    if (acct) store.saveAccount(acct.name, acct.coins, acct.inv);
+    if (acct) await persistAcct(acct.name, acct);
     const key = this.acctKeys.get(client.sessionId);
     if (key && ONLINE.get(key) && ONLINE.get(key).client === client) ONLINE.delete(key); // global registry
-    if (key) releaseAccount(key); // refcounted shared account: persist + evict on last session
+    if (key) await releaseAccount(key); // refcounted shared account: persist + evict on last session
     this.accts.delete(client.sessionId);
     this.acctKeys.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
@@ -751,6 +782,8 @@ class MytharusRoom extends Room {
 export { MytharusRoom, State, Player };
 // test helper: clear the shared in-memory market + online registry (DB reset separately)
 export function __resetForTests() { MARKET.listings.length = 0; MARKET.nextId = 1; ONLINE.clear(); }
+// test hook: exercise the offline seller-credit path (per-account async lock) directly
+export function __creditForTests(key, amount) { return creditSellerG(key, amount); }
 export function createServer() {
   const gameServer = new Server({ transport: new WebSocketTransport({}) });
   // one room instance per map quadrant: joinOrCreate("mytharus", {map}) matches by map id

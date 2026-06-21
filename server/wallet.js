@@ -16,19 +16,24 @@ export const config = {
 };
 
 // ---- internal Mytharus Coins (authoritative) ----
-export function getCoins(name) { return store.getAccount(name).coins; }
-export function addCoins(name, delta) {
-  const a = store.getAccount(name);
+// NOTE: these do a direct DB read-modify-write. The store API is async, so they're async too.
+// Before enabling the external wallet (WALLET_EXTERNAL=1) these MUST route through the room's
+// per-account lock + shared in-memory account (index.js), otherwise (a) concurrent converts can
+// race to a lost update, and (b) writing the DB directly would clobber an ONLINE player's
+// in-memory balance. Off by default, so not yet live.
+export async function getCoins(name) { return (await store.getAccount(name)).coins; }
+export async function addCoins(name, delta) {
+  const a = await store.getAccount(name);
   a.coins = Math.max(0, a.coins + Math.floor(delta));
-  store.saveAccount(a.name, a.coins, a.inv);
+  await store.saveAccount(a.name, a.coins, a.inv);
   return a.coins;
 }
-export function spendCoins(name, amount) {
+export async function spendCoins(name, amount) {
   amount = Math.floor(amount);
-  const a = store.getAccount(name);
+  const a = await store.getAccount(name);
   if (amount <= 0 || a.coins < amount) return false;
   a.coins -= amount;
-  store.saveAccount(a.name, a.coins, a.inv);
+  await store.saveAccount(a.name, a.coins, a.inv);
   return true;
 }
 
@@ -51,14 +56,14 @@ export async function convert(name, dir, amount) {
   // Real flow (only when enabled and the economy is authoritative):
   if (dir === "in") {
     await external.debit(name, amount);
-    const coins = addCoins(name, amount * config.rate);
+    const coins = await addCoins(name, amount * config.rate);
     return { ok: true, coins };
   } else if (dir === "out") {
     const cashOut = Math.floor(amount / config.rate);
     if (cashOut <= 0) return { ok: false, error: `Need at least ${config.rate} coins` };
-    if (!spendCoins(name, cashOut * config.rate)) return { ok: false, error: "Not enough coins" };
+    if (!(await spendCoins(name, cashOut * config.rate))) return { ok: false, error: "Not enough coins" };
     await external.credit(name, cashOut);
-    return { ok: true, cashOut, coins: getCoins(name) };
+    return { ok: true, cashOut, coins: await getCoins(name) };
   }
   return { ok: false, error: "bad direction" };
 }
