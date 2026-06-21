@@ -103,6 +103,7 @@ let questHook = null; // set by the quest system (B) to observe progress
 let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 let gathering = null;   // active timed auto-mine: { x, y, kind, dur, t, swingAt }
 let pendingGather = null; // a clicked resource to start mining once we walk up to it
+let pendingFish = null;   // a clicked water tile to cast at once we reach the shore
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
 let regrowAccum = 0;
@@ -292,16 +293,12 @@ function attackRemotePlayers(t) {
   return true;
 }
 
-// ---------------- fishing ----------------
+// ---------------- fishing (no minigame: cast at the water, a short reel, then one fish) ----------------
 function startFishing(t) {
+  if (fishing) return; // already casting
   if (!world.inBounds(t.x, t.y) || world.ground[world.idx(t.x, t.y)] !== T.WATER) { flash("Cast toward the water"); return; }
-  fishing = { state: "wait", tile: { x: t.x, y: t.y }, t: 0, biteAt: 1.5 + Math.random() * 3 };
-  swing("rod"); flash("Cast! Wait for a bite…");
-}
-function doFishing() {
-  if (!fishing) return;
-  if (fishing.state === "bite") catchFish();
-  else { fishing = null; flash("Reeled in — nothing yet"); }
+  fishing = { tile: { x: t.x, y: t.y }, t: 0, dur: 1.8 };
+  swing("rod"); flash("Casting…");
 }
 function pickFish() {
   for (const k of ["goldfish", "pufferfish", "salmon", "bass", "carp"]) if (Math.random() < FISH[k].rarity) return k;
@@ -317,11 +314,10 @@ function catchFish() {
   gainXp("fishing", 14 + (FISH[f].value || 0) * 0.2); if (questHook) questHook("fish", { fish: f });
   fishing = null;
 }
-function updateFishing(dt) {
+function updateFishing(dt) { // count down the cast, then land exactly one fish
   if (!fishing) return;
   fishing.t += dt;
-  if (fishing.state === "wait" && fishing.t >= fishing.biteAt) { fishing.state = "bite"; fishing.t = 0; flash("Bite! Tap / click to hook!"); }
-  else if (fishing.state === "bite" && fishing.t > 1.0) { fishing = null; flash("It got away…"); }
+  if (fishing.t >= fishing.dur) catchFish();
 }
 
 // ---------------- timed auto-gather (RuneScape-style: click a resource, auto-walk + mine) ----------------
@@ -701,7 +697,7 @@ canvas.addEventListener("touchend", (e) => {
 
 // Tap a tile: use the current tool if it's adjacent & valid, otherwise walk there.
 function handleTap(sx, sy) {
-  if (fishing) { doFishing(); return; } // a tap hooks/reels while fishing
+  if (fishing) return; // already casting — ignore taps until the fish lands
   const t = tileAt(sx, sy);
   if (!activeWorld.inBounds(t.x, t.y)) return;
   mouse.x = sx; mouse.y = sy;
@@ -716,6 +712,12 @@ function handleTap(sx, sy) {
   const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
   const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
     env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+  // tap water with a rod -> auto-cast (walk to the shore first if needed)
+  if (!hasMob && !hasFoe && activeWorld.ground[activeWorld.idx(t.x, t.y)] === T.WATER && player.tools.rod) {
+    if (inRange(t.x, t.y)) { player.nav = null; startFishing(t); }
+    else { player.nav = { x: t.x, y: t.y }; pendingFish = { x: t.x, y: t.y }; }
+    return;
+  }
   // click a resource (tree/rock/ore/bush) -> walk to it + auto-mine on a timer (uses its own tool)
   const gk = (!hasMob && !hasFoe) ? gatherKindAt(t) : null;
   if (gk) {
@@ -768,7 +770,8 @@ function ripeCropNear() {
 function useTool() { useToolAt(env.target); }
 
 function useToolAt(t) {
-  if (fishing) { doFishing(); return; }                 // active fishing: hook/reel
+  if (fishing) return;                                  // casting in progress — ignore
+
   if (!t || !inRange(t.x, t.y) || !activeWorld.inBounds(t.x, t.y)) return;
   const tool = TOOLS[selectedTool].id;
   const i = activeWorld.idx(t.x, t.y);
@@ -911,7 +914,7 @@ function placePlayer(x, y) {
   player.gx = player.tx = player.fromx = x;
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
-  gathering = null; pendingGather = null; // a teleport cancels any auto-mine
+  gathering = null; pendingGather = null; pendingFish = null; fishing = null; // a teleport cancels any auto-mine/fish
   cam.follow(x, y);
 }
 function enterHouse(kind, label) {
@@ -1108,7 +1111,7 @@ function update(dt) {
     if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
-      player.nav = null; gathering = null; pendingGather = null; // manual input cancels tap-nav + auto-mine
+      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; // manual input cancels tap-nav + auto-mine/fish
       // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
       if (!stepTile(dx, dy) && dx && dy) {
         if (!stepTile(dx, 0)) stepTile(0, dy);
@@ -1139,6 +1142,10 @@ function update(dt) {
     if (pendingGather && !player.nav) { // reached a clicked resource -> start mining it
       if (inRange(pendingGather.x, pendingGather.y) && gatherKindAt(pendingGather)) startGather(pendingGather.x, pendingGather.y, pendingGather.kind);
       pendingGather = null;
+    }
+    if (pendingFish && !player.nav) { // reached the shore -> cast
+      if (inRange(pendingFish.x, pendingFish.y)) startFishing(pendingFish);
+      pendingFish = null;
     }
   }
   tickGather(dt); // advance the auto-mine timer (also works while standing still)

@@ -1199,8 +1199,12 @@ export class Renderer {
       const b0 = up(sL, sb), b1 = up(sR, sb), q0 = up(sL, st), q1 = up(sR, st);
       ctx.fillStyle = "#2a1d11"; this._quad(lerp(b0, b1, -0.05), lerp(b0, b1, 1.05), lerp(q0, q1, 1.05), lerp(q0, q1, -0.05)); // frame
       ctx.fillStyle = "#ece0c4"; this._quad(b0, b1, q1, q0); // cream board
-      const mid = lerp(lerp(b0, b1, 0.5), lerp(q0, q1, 0.5), 0.5), label = { bank: "BANK", store: "SHOP", armory: "ARMOURY" }[th.sign] || "SHOP";
-      ctx.fillStyle = "#3a2a16"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `bold ${Math.max(6, 6 * z)}px Georgia, serif`;
+      const mid = lerp(lerp(b0, b1, 0.5), lerp(q0, q1, 0.5), 0.5), label = { bank: "BANK", store: "SHOP", armory: "ARMS" }[th.sign] || "SHOP";
+      const bw = Math.hypot(b1.x - b0.x, b1.y - b0.y), bh = Math.hypot(q0.x - b0.x, q0.y - b0.y);
+      let fs = Math.min(7 * z, bh * 0.82); ctx.font = `bold ${fs}px sans-serif`;            // start from the board height
+      const tw = ctx.measureText(label).width;
+      if (tw > bw * 0.84) { fs = fs * bw * 0.84 / tw; ctx.font = `bold ${fs}px sans-serif`; } // shrink to fit the width
+      ctx.fillStyle = "#3a2a16"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(label, mid.x, mid.y); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
   }
