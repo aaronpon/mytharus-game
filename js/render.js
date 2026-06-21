@@ -1,7 +1,7 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js";
 import { T, CROPS, inPvpZone, biomeAt } from "./world.js";
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js";
-import { MOB_MODELS, LEG_H } from "./voxelmodels.js";
+import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js";
 import { BUILDING_MODELS } from "./buildingmodels.js";
 import { hash2 } from "./noise.js";
 import { DEFAULT_LOOK } from "./looks.js";
@@ -1509,13 +1509,11 @@ export class Renderer {
   _npc(cx, cy, z, npc, env) {
     const ctx = this.ctx;
     this._shadow(cx, cy, z, 7);
-    const by = cy - Math.sin((this._now || 0) * 2 + cx * 0.1) * 1.0 * z;
-    this.box(cx + 4 * z, by - 1 * z, z, 14, "#6b4a2a", 0.06, true); // staff
-    this.box(cx + 4 * z, by - 15 * z, z, 1.5, "#7fd0e0", 0.12, true); // staff gem
-    this.box(cx, by, z, 13, "#4f6486", 0.36, true);                // long robe
-    this.box(cx, by - 6 * z, z, 1, "#d4ac0d", 0.36, true);         // gold sash
-    this.box(cx, by - 10 * z, z, 3, "#caa07a", 0.3, true);         // head
-    this.box(cx, by - 13 * z, z, 2, "#dcd6c8", 0.34, true);        // grey hair
+    const by = cy - Math.sin((this._now || 0) * 2 + cx * 0.1) * 1.0 * z; // gentle idle bob
+    const model = NPC_MODELS[npc.model] || NPC_MODELS.rowan;
+    const E = Math.max(3, Math.round(z * 2.4 * (model.scale || 1)));
+    const spr = voxelSprite("npc_" + (npc.model || "rowan"), model, 2, E);
+    if (spr) ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(by - spr.ay));
     const name = npc.name || "Guide";
     ctx.font = `${Math.max(9, 9 * z)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const tw = ctx.measureText(name).width;

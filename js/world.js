@@ -446,26 +446,10 @@ export function makeInterior(kind = "house") {
   for (let x = 0; x < w; x++) { props[idx(x, 0)] = { type: "wall", inner: true }; props[idx(x, h - 1)] = { type: "wall" }; }
   for (let y = 0; y < h; y++) { props[idx(0, y)] = { type: "wall" }; props[idx(w - 1, y)] = { type: "wall" }; }
   put(exit.x, exit.y, "mat");
-  // common decor: windows on the back wall, wall art + a lamp on the side walls
-  put(2, 0, "window", { inner: true }); put(6, 0, "window", { inner: true });
-  put(8, 3, "painting"); put(0, 3, "lamp");
+  // clean, undecorated rooms — windows live on the building EXTERIOR now (no interior
+  // windows/paintings/furniture clutter). Only the home keeps a bed, for sleeping.
   let bed = null;
-  if (kind === "bank") {                              // teller counter + vaults behind, marble floor strip
-    for (let x = 1; x <= 7; x++) ground[idx(x, 4)] = T.STONE;
-    for (let x = 2; x <= 6; x++) put(x, 2, "counter");
-    put(1, 1, "vault"); put(4, 1, "vault"); put(7, 1, "vault");
-    put(2, 5, "plant"); put(6, 5, "plant"); put(4, 4, "rug");
-  } else if (kind === "store") {                      // stocked shelves on the walls + a checkout
-    put(1, 1, "shelf"); put(2, 1, "shelf"); put(6, 1, "shelf"); put(7, 1, "shelf");
-    put(1, 2, "shelf"); put(7, 2, "shelf");
-    for (let x = 3; x <= 5; x++) put(x, 3, "counter");
-    put(1, 5, "crate"); put(7, 5, "barrel");
-  } else if (kind === "armory") {                     // weapon racks, anvil + glowing forge
-    put(1, 1, "rack"); put(2, 1, "rack"); put(7, 1, "rack");
-    put(6, 1, "forge"); put(4, 2, "anvil"); put(1, 5, "crate"); put(7, 5, "crate");
-  } else {                                            // cosy home
-    bed = { x: 2, y: 1 }; put(6, 2, "table"); put(5, 2, "chair"); put(4, 3, "rug"); put(7, 1, "plant"); put(1, 5, "barrel");
-  }
+  if (kind !== "bank" && kind !== "store" && kind !== "armory") bed = { x: 2, y: 1 };
 
   return {
     kind, w, h, ground, props, crops: new Map(),

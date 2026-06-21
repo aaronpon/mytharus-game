@@ -1567,15 +1567,15 @@ function renderLeaderboard(rows) {
 function nearNpc() { return !inside && world.npc && Math.hypot(world.npc.x - player.gx, world.npc.y - player.gy) <= 1.8; }
 // ---- RuneScape-style NPC dialog box (portrait + name + click-through pages + options) ----
 let dlg = null, convo = null;
-function drawPortrait(canvas) { // a blocky voxel elder head
+function drawPortrait(canvas) { // hooded voxel sage — matches the in-world Rowan model
   const c = canvas.getContext("2d"); const px = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
   px(0, 0, 96, 96, "#26314c");                              // backdrop
-  px(16, 76, 64, 20, "#4f6486"); px(40, 76, 16, 20, "#d4ac0d"); // robe + gold sash
-  px(40, 66, 16, 12, "#b88f63");                            // neck
-  px(28, 26, 40, 40, "#caa07a"); px(28, 26, 40, 5, "#d8b48a"); // head + brow highlight
-  px(24, 16, 48, 12, "#dcd6c8"); px(24, 26, 8, 30, "#dcd6c8"); px(64, 26, 8, 30, "#dcd6c8"); // grey hair/hood
-  px(32, 58, 32, 12, "#e6e0d2");                            // beard
-  px(38, 41, 7, 7, "#2a1c12"); px(53, 41, 7, 7, "#2a1c12"); // eyes
+  px(16, 78, 64, 18, "#46597e"); px(40, 78, 16, 18, "#d8b033"); // robe + gold sash
+  px(40, 68, 16, 12, "#b88f63");                            // neck
+  px(20, 10, 56, 16, "#323f5a"); px(20, 24, 12, 46, "#323f5a"); px(64, 24, 12, 46, "#323f5a"); // blue hood frame
+  px(32, 26, 32, 36, "#c89d73"); px(32, 26, 32, 5, "#d3ab82"); // face + brow highlight
+  px(34, 56, 28, 16, "#e6e0d3");                            // grey beard
+  px(39, 40, 7, 7, "#221a12"); px(52, 40, 7, 7, "#221a12"); // eyes
 }
 function buildDialog() {
   const el = document.createElement("div");

@@ -302,3 +302,36 @@ export const LEG_H = {
   wolf: 4, boar: 2, bear: 3, chicken: 2, cow: 3, sheep: 2, rabbit: 1, slime: 0, snake: 0,
   skeleton: 3, zombie: 3, golem: 4, giant: 6, dragon: 2, demon: 4,
 };
+
+// NPC voxel models (rendered via voxelSprite, face=2). Front faces LOW model-y (the camera).
+export const NPC_MODELS = {
+  // Elder Rowan — a hooded robed sage with a grey beard and a gemmed staff
+  rowan: {
+    scale: 1,
+    palette: {
+      r: "#46597e", rd: "#394966", h: "#323f5a", s: "#c89d73",
+      b: "#e6e0d3", g: "#d8b033", w: "#6e4c2c", c: "#8fe3ef", k: "#221a12",
+    },
+    boxes: [
+      // robe (flared base -> body)
+      [3, 2, 0, 10, 7, 2, "r"], [4, 2, 2, 9, 7, 7, "r"], [4, 2, 7, 9, 6, 12, "r"],
+      [4, 1, 6, 9, 6, 7, "g"],             // gold sash belt
+      // sleeves + hands
+      [3, 3, 6, 4, 6, 11, "r"], [3, 3, 5, 4, 6, 6, "rd"],
+      [9, 3, 6, 10, 6, 11, "r"], [9, 3, 5, 10, 6, 6, "rd"],
+      [3, 3, 4, 4, 5, 5, "s"], [9, 3, 4, 10, 5, 5, "s"],
+      // neck + head
+      [6, 3, 12, 7, 6, 13, "s"], [5, 3, 13, 8, 6, 16, "s"],
+      [5, 3, 15, 5, 3, 15, "k"], [7, 3, 15, 7, 3, 15, "k"], // eyes (front)
+      // beard — the elder's signature, proud of the robe (chin -> chest)
+      [5, 1, 8, 8, 1, 13, "b"], [6, 1, 7, 7, 1, 8, "b"], [5, 1, 13, 8, 1, 14, "b"],
+      // hair top + back
+      [5, 3, 16, 8, 6, 17, "b"], [5, 5, 13, 8, 6, 16, "b"],
+      // hood (frames the face: sides, back, crown)
+      [4, 3, 13, 4, 6, 19, "h"], [9, 3, 13, 9, 6, 19, "h"],
+      [4, 5, 16, 9, 7, 20, "h"], [5, 5, 17, 8, 6, 19, "h"], [5, 5, 20, 8, 6, 21, "h"],
+      // staff + glowing gem
+      [11, 4, 0, 12, 5, 19, "w"], [11, 4, 19, 12, 5, 21, "c"],
+    ],
+  },
+};
