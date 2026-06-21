@@ -359,16 +359,16 @@ class MytharusRoom extends Room {
     // rock/bush) sits next to the player, grants a SERVER-decided yield, and depletes it
     // (regrows on a timer) — so gathering can't be spammed or conjured from thin air.
     const NODE_REGROW = { tree: 280000, rock: 240000, bush: 150000 };
-    const gatherNode = (p, m, wantType) => {
+    const gatherNode = (p, m, wantType) => {                          // returns the node prop, or null
       const x = Math.round(Number(m && m.x)), y = Math.round(Number(m && m.y));
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !this.world.inBounds(x, y)) return false;
-      if (Math.hypot(p.x - x, p.y - y) > 1.9) return false;          // must be beside the node
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !this.world.inBounds(x, y)) return null;
+      if (Math.hypot(p.x - x, p.y - y) > 1.9) return null;            // must be beside the node
       const prop = this.world.props[this.world.idx(x, y)];
-      if (!prop || prop.type !== wantType) return false;             // a real node of the right type
+      if (!prop || prop.type !== wantType) return null;              // a real node of the right type
       const key = x + "," + y, now = Date.now(), until = this.depletedAt.get(key);
-      if (until && now < until) return false;                        // still depleted
+      if (until && now < until) return null;                         // still depleted
       this.depletedAt.set(key, now + (NODE_REGROW[wantType] || 240000));
-      return true;
+      return prop;
     };
     this.onMessage("econ_gather", (client, m) => {
       if (this._flood(client)) return;
@@ -378,12 +378,18 @@ class MytharusRoom extends Room {
       if (!p || !acct) return;
       m = m || {};
       const kind = String(m.kind || "");
-      let got = null;
+      let got = null, node;
       if (kind === "wood" && gatherNode(p, m, "tree")) { econ.gather(acct, "wood"); got = { wood: 2 }; }
-      else if (kind === "stone" && gatherNode(p, m, "rock")) {
-        econ.gather(acct, "stone"); got = { stone: 2 };
-        if (Math.random() < 0.5) { econ.gather(acct, "coal"); got.coal = 1; }
-        if (Math.random() < 0.4) { econ.gather(acct, "flint"); got.flint = 1; }
+      else if (kind === "stone" && (node = gatherNode(p, m, "rock"))) {
+        const ore = node.ore; // distinct ore types in the mine; surface rocks have none -> plain stone
+        if (ore === "coal") { econ.give(acct, "coal", 2); got = { coal: 2 }; }
+        else if (ore === "iron") { econ.give(acct, "iron", 1); got = { iron: 1 }; }
+        else if (ore === "gold") { econ.give(acct, "gold", 1); got = { gold: 1 }; }
+        else {
+          econ.give(acct, "stone", 2); got = { stone: 2 };
+          if (Math.random() < 0.5) { econ.give(acct, "coal", 1); got.coal = 1; }
+          if (Math.random() < 0.4) { econ.give(acct, "flint", 1); got.flint = 1; }
+        }
       } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); got = { berry: 1 }; }
       if (!got) return;                                              // no valid node -> mint nothing
       this.srcAt.set(client.sessionId, now);

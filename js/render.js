@@ -62,7 +62,7 @@ const TEX = {
   snow:     { base: "#edf2f6", grid: "rgba(160,178,196,0.32)", ramp: ["#f0f4f8", "#e9eef3", "#f3f6fa", "#e4ebf0"], feat: "snow", texel: 1.6 },
   dgrass:   { base: "#2f4a2c", grid: "rgba(18,30,16,0.42)", ramp: ["#324e2f", "#2d4629", "#355230", "#2a4226"], feat: "grass", texel: 1.7 },
   charcoal: { base: "#3a322e", grid: "rgba(16,12,10,0.42)", ramp: ["#3e362f", "#362e2a", "#423a33", "#322b27"], feat: "charcoal", texel: 1.7 },
-  cave:     { base: "#2b2724", grid: "rgba(10,8,6,0.5)",    ramp: ["#2f2b27", "#272320", "#332f2b", "#231f1c"], feat: "charcoal", texel: 1.7 },
+  cave:     { base: "#2b2826", grid: "rgba(10,8,6,0.5)",    ramp: ["#2f2c29", "#272422", "#33302d", "#231f1d"], feat: "dirt", texel: 1.6 },
   wood:     { base: "#9c7142", grid: "rgba(64,44,24,0.5)",  ramp: ["#a07748", "#977040", "#a67e4e", "#8e6539"], feat: "planks", texel: 1.7 },
   dock:     { base: "#9c763f", grid: "rgba(60,40,22,0.6)",  ramp: ["#a07a48", "#977240", "#a8804e", "#8c6838"], feat: "planks", texel: 1.7 },
   tilled:   { base: "#74502e", grid: "rgba(52,36,20,0.5)",  ramp: ["#7a5634", "#6e4c2c", "#7f5d3a", "#684626"], feat: "furrows", texel: 1.7 },
@@ -873,6 +873,20 @@ export class Renderer {
     } else if (p.type === "rock") {
       const v = (p.variant || 0) % 4;
       this._shadow(cx, cy, z, 10);
+      if (p.ore !== undefined) { // a mine rock — dark cave stone with ore flecks (coal/iron/gold)
+        const ctx = this.ctx;
+        this.box(cx, cy, z, 11, "#5a525c", 0.62, true);
+        this.box(cx + 3 * z, cy + 2 * z, z, 5, "#48424e", 0.28, true);
+        this.box(cx - 3 * z, cy - 1 * z, z, 6, "#544c56", 0.24, true);
+        const OC = { coal: "#17171c", iron: "#c87a38", gold: "#f2c844" };
+        if (p.ore && OC[p.ore]) {
+          ctx.fillStyle = OC[p.ore];
+          const fl = (dx, dy, s) => ctx.fillRect(cx + dx * z - s * z, cy + dy * z - s * z, 2 * s * z, 2 * s * z);
+          fl(-2, -4, 1); fl(2.5, -6, 1.2); fl(-1, -8.5, 0.9); fl(3, -2.5, 1); fl(-3.5, -2, 0.8); fl(1, -10, 0.8);
+          if (p.ore === "gold") { ctx.fillStyle = "#fff0a8"; fl(2.5, -6, 0.5); fl(-2, -4, 0.45); } // sparkle
+        }
+        return;
+      }
       if (bio === "lava") { // basalt column
         this.box(cx, cy, z, 13, "#2e2a30", 0.5, true);
         this.box(cx + 2 * z, cy + 2 * z, z, 6, "#403a44", 0.26, true);

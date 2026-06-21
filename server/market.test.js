@@ -29,7 +29,7 @@ test("listItem validates, clamps, and assigns incrementing ids", () => {
   assert.equal(c.listing.qty, 2);
   assert.equal(c.listing.price, 50);
   // rejects untradeable + non-positive
-  assert.equal(listItem(m, "alice", "Alice", "gold", 1, 1).error, "untradeable");
+  assert.equal(listItem(m, "alice", "Alice", "diamond", 1, 1).error, "untradeable");
   assert.equal(listItem(m, "alice", "Alice", "wood", 0, 10).error, "qty");
   assert.equal(listItem(m, "alice", "Alice", "wood", 5, 0).error, "price");
   assert.equal(listItem(m, "", "", "wood", 1, 1).error, "auth");

@@ -291,10 +291,8 @@ function attackRemotePlayers(t) {
 // ---------------- fishing ----------------
 function startFishing(t) {
   if (!world.inBounds(t.x, t.y) || world.ground[world.idx(t.x, t.y)] !== T.WATER) { flash("Cast toward the water"); return; }
-  if (player.energy < 4) { toast("😴 Too tired to fish — sleep or eat to restore energy."); return; }
-  spendEnergy(4);
   fishing = { state: "wait", tile: { x: t.x, y: t.y }, t: 0, biteAt: 1.5 + Math.random() * 3 };
-  swing("rod"); flash("Cast! Wait for a bite…"); updateEnergy();
+  swing("rod"); flash("Cast! Wait for a bite…");
 }
 function doFishing() {
   if (!fishing) return;
@@ -324,7 +322,7 @@ function updateFishing(dt) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 10; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 11; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -346,7 +344,7 @@ function saveGame() {
       skills: player.skills, quests,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
-      wood: inv.wood, stone: inv.stone, coal: inv.coal, berry: inv.berry, meat: inv.meat,
+      wood: inv.wood, stone: inv.stone, coal: inv.coal, iron: inv.iron, gold: inv.gold, berry: inv.berry, meat: inv.meat,
       flint: inv.flint, cookedFish: inv.cookedFish, cookedMeat: inv.cookedMeat,
       bank: inv.bank,
       selectedSeed: inv.selectedSeed,
@@ -414,13 +412,13 @@ const inv = {
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
-  wood: 0, stone: 0, coal: 0, berry: 0, meat: 0, flint: 0,
+  wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0,
   cookedFish: 0, cookedMeat: 0,
   weaponsOwned: [], armorsOwned: [], // tiers owned (1..3); equipped tier is on player
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
-const SELL = { wood: 8, stone: 5, coal: 12, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
+const SELL = { wood: 8, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
 
 // ---- quests (B): a tutorial chain + daily quests, driven by questHook() events ----
 const TUTORIAL = [
@@ -730,8 +728,6 @@ function useToolAt(t) {
     return;
   }
 
-  const cost = ENERGY_COST[tool] || 0;
-  if (cost && player.energy < cost) { toast("😴 No energy left — sleep in your bed or eat to restore it."); return; }
   let acted = false;
 
   if (tool === "hoe") {
@@ -782,8 +778,6 @@ function useToolAt(t) {
       if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry", x: t.x, y: t.y }, () => { inv.berry++; }); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
     }
   }
-
-  if (acted && cost) spendEnergy(cost);
 }
 
 function nearBin() {
@@ -1295,24 +1289,11 @@ function updateHealth() {
   elHealthFill.style.width = pct + "%";
   elHealthTxt.textContent = Math.ceil(player.health);
 }
-const elEnergyFill = document.getElementById("energy-fill");
-const elEnergyTxt = document.getElementById("energy-txt");
-function updateEnergy() {
-  const pct = Math.max(0, Math.min(100, (player.energy / player.maxEnergy) * 100));
-  elEnergyFill.style.width = pct + "%";
-  elEnergyTxt.textContent = Math.ceil(player.energy);
-  elEnergyFill.classList.toggle("low", pct < 25);
-  elEnergyTxt.classList.toggle("empty", player.energy <= 0);
-}
-// spend energy and warn the player as they get low / run out (call instead of bare subtraction)
-function spendEnergy(cost) {
-  if (!cost) return;
-  const was = player.energy;
-  player.energy = Math.max(0, player.energy - cost);
-  updateEnergy();
-  if (player.energy <= 0 && was > 0) toast("😴 Out of energy! Sleep in your bed or eat to restore it.");
-  else if (player.energy <= 20 && was > 20) flash("⚠️ Energy low — rest or eat soon.");
-}
+// energy system removed — actions no longer cost energy
+const _energyHud = document.getElementById("energy");
+if (_energyHud) _energyHud.style.display = "none";
+function updateEnergy() {}
+function spendEnergy() {}
 
 function updateHud() {
   elDay.textContent = `Day ${env.day}`;
@@ -1783,7 +1764,7 @@ const CROP_ICO = {
   parsnip: "🥕", cauliflower: "🥦", kale: "🥬", beet: "🟣", melon: "🍈", blueberry: "🫐", eggplant: "🍆",
   grape: "🍇", sunflower: "🌻", hotpepper: "🌶️",
 };
-const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
+const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
   return `<div class="inv-item${kind ? " clickable" : ""}"${tag}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
@@ -1802,6 +1783,8 @@ function renderInventory() {
   if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
   if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
   if (inv.coal) mats.push(invItem("⚫", "Coal", inv.coal, "material", "coal"));
+  if (inv.iron) mats.push(invItem("🟤", "Iron Ore", inv.iron, "material", "iron"));
+  if (inv.gold) mats.push(invItem("🟡", "Gold Ore", inv.gold, "material", "gold"));
   if (inv.flint) mats.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
   if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
   if (inv.meat) mats.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
@@ -1816,10 +1799,10 @@ function renderInventory() {
     `<div class="inv-section-title">Materials${dim("raw meat cooks · berry eats · rest hold")}</div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
 }
 // eat food for energy, or equip seeds/materials
-function eat(amount, label) {
-  if (player.energy >= player.maxEnergy) { flash("You're not hungry"); return false; }
-  player.energy = Math.min(player.maxEnergy, player.energy + amount);
-  updateEnergy(); playSfx("eat"); flash(`Ate ${label} (+${amount} energy)`);
+function eat(amount, label) { // food now restores HEALTH (energy system removed)
+  if (player.health >= player.maxHealth) { flash("You're at full health"); return false; }
+  player.health = Math.min(player.maxHealth, player.health + amount);
+  updateHealth(); playSfx("eat"); flash(`Ate ${label} (+${amount} health)`);
   return true;
 }
 function equipInventory(kind, id) {
@@ -1988,6 +1971,7 @@ function applyEconSnapshot(s) {
   for (const f in inv.fish) inv.fish[f] = (s.fish && s.fish[f]) || 0;
   const it = s.items || {};
   inv.wood = it.wood || 0; inv.stone = it.stone || 0; inv.coal = it.coal || 0; inv.flint = it.flint || 0;
+  inv.iron = it.iron || 0; inv.gold = it.gold || 0;
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bank = s.bank || {};
@@ -2027,7 +2011,7 @@ net.onLeaderboard = (rows) => renderLeaderboard(rows);
 net.onSpin = (m) => { if (!m) return; if (m.ok) { playSfx("levelup"); toast(`🎰 You won $${m.prize}!`); } else flash(m.msg || "No spin available"); };
 net.onGathered = (m) => { // server confirmed a gather -> show the real yield as floats
   if (!m || !m.items) return;
-  const META = { wood: ["wood", "#d2a96a"], stone: ["stone", "#cdd2d4"], coal: ["coal", "#5a5a64"], flint: ["flint", "#aab0b4"], berry: ["berry", "#e0584f"] };
+  const META = { wood: ["wood", "#d2a96a"], stone: ["stone", "#cdd2d4"], coal: ["coal", "#5a5a64"], iron: ["iron", "#e0954c"], gold: ["gold", "#ffe066"], flint: ["flint", "#aab0b4"], berry: ["berry", "#e0584f"] };
   let dy = 0;
   for (const k in m.items) { const meta = META[k] || [k, "#fff"]; floatText(m.x, m.y - dy, `+${m.items[k]} ${meta[0]}`, meta[1]); dy += 0.45; }
 };

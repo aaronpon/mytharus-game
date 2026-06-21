@@ -5,8 +5,8 @@ import { CROPS, FISH } from "../js/world.js";
 
 export const STARTING_COINS = 500;
 export const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
-const MATERIALS = ["wood", "stone", "coal", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
-const FLAT_SELL = { wood: 8, stone: 5, coal: 12, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60 };
+const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+const FLAT_SELL = { wood: 8, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60 };
 // fixed yields per gather action — the client can ask, but the server decides the amount
 const GATHER = {
   wood: { item: "wood", amt: 2 }, stone: { item: "stone", amt: 2 }, coal: { item: "coal", amt: 1 }, flint: { item: "flint", amt: 1 },

@@ -331,7 +331,7 @@ export class World {
     const teachers = [
       { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
-      { hx: 16, hy: 33, model: "hut",     nx: 15, ny: 38, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
+      { hx: 52, hy: 39, model: "hut",     nx: 50, ny: 40, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 50, hy: 41, model: "hut",     nx: 48, ny: 43, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
       { hx: 33, hy: 42, model: "cottage", nx: 36, ny: 44, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 },  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
     ];
@@ -348,25 +348,30 @@ export class World {
       this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
     }
 
-    // ---- the Mine: a SEALED dark cave, reached only by teleporting through its mouth ----
-    // (REAL world tiles in the snow-arm room, so the ore is server-verified like surface rock;
-    // sealed walls mean you can't walk in — you enter via the cave-mouth object, like a house.)
-    // Deterministic layout (no RNG) so the server + client agree on every rock.
-    const cv = { x0: 2, y0: 30, x1: 13, y1: 43 };
+    // ---- the Mine: a SEALED dark cave in the MAIN map (town/centre), reached via its mouth ----
+    // REAL world tiles in the town room → ore is server-verified. Ore is scattered ORGANICALLY
+    // (deterministic hash, so server+client agree) with distinct types: stone / coal / iron / gold.
+    const cv = { x0: 44, y0: 24, x1: 55, y1: 37 };
     this.cave = cv;
+    const ch = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + s * 1013904223) >>> 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
     for (let y = cv.y0; y <= cv.y1; y++) for (let x = cv.x0; x <= cv.x1; x++) {
       if (!this.inBounds(x, y)) continue;
       const i = this.idx(x, y);
       this.ground[i] = T.CAVE; this.props[i] = null;
       const edge = x === cv.x0 || x === cv.x1 || y === cv.y0 || y === cv.y1;
-      if (edge) this.props[i] = { type: "rock", hp: 6, variant: (x + y) % 3 };                     // fully-sealed cave wall
-      else if (x % 2 === 0 && y % 2 === 1) this.props[i] = { type: "rock", hp: 3, variant: (x * 2 + y) % 3 }; // ore vein (walkable lanes between)
+      if (edge) { this.props[i] = { type: "rock", hp: 6, variant: (x + y) % 3, ore: null }; continue; } // sealed wall
+      if (ch(x, y, 7) < 0.46) {                                          // organic ore density (you mine through it)
+        const o = ch(x, y, 13);
+        const ore = o > 0.96 ? "gold" : o > 0.80 ? "iron" : o > 0.45 ? "coal" : null; // null = plain stone
+        this.props[i] = { type: "rock", hp: ore === "gold" ? 5 : 3, variant: Math.floor(ch(x, y, 21) * 3), ore };
+      }
     }
-    this.caveEntry = { x: 11, y: 37 };          // you arrive here inside
-    this.caveExit = { x: 11, y: 38 };           // an exit pad inside -> back to the surface
-    this.caveMouth = { x: 14, y: 37 };          // the cave-mouth object, against the cave's east face (by Doran)
-    this.caveMouthOut = { x: 15, y: 37 };       // where the exit drops you (beside the mouth, won't re-enter)
-    for (const i of [this.idx(this.caveEntry.x, this.caveEntry.y), this.idx(this.caveExit.x, this.caveExit.y)]) this.props[i] = null; // keep entry/exit clear
+    this.caveEntry = { x: 49, y: 36 };          // you arrive here inside (near the south wall)
+    this.caveExit = { x: 49, y: 35 };           // ladder out, just inside
+    this.caveMouth = { x: 49, y: 39 };          // the cave-mouth object on grass, south of the cave (by Doran)
+    this.caveMouthOut = { x: 50, y: 39 };       // exit drops you beside the mouth (won't re-enter)
+    for (let y = 34; y <= 36; y++) for (let x = 48; x <= 50; x++) if (this.inBounds(x, y)) this.props[this.idx(x, y)] = null; // clear a starting pocket around the entry
+    for (const c of [this.caveEntry, this.caveExit]) this.props[this.idx(c.x, c.y)] = null; // entry/exit clear
     if (this.inBounds(this.caveMouth.x, this.caveMouth.y)) this.props[this.idx(this.caveMouth.x, this.caveMouth.y)] = null;
   }
 

@@ -10,7 +10,7 @@
 // listing ownership are fully authoritative regardless.
 import { CROPS, FISH } from "../js/world.js";
 
-export const MATERIALS = ["wood", "stone", "coal", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+export const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
 export const MAX_LISTINGS_PER_SELLER = 12;
 export const MAX_QTY = 9999;
 export const MAX_PRICE = 10_000_000;
