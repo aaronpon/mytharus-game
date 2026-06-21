@@ -441,6 +441,7 @@ export class Renderer {
     //  you still trade by standing near each shop's door. Interaction is proximity-based.)
     if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
     if (world.spinner) ents.push({ d: world.spinner.x + world.spinner.y, gx: world.spinner.x, gy: world.spinner.y, kind: "spinner" });
+    if (world.npc && !env.inside) ents.push({ d: world.npc.x + world.npc.y + 0.04, gx: world.npc.x, gy: world.npc.y, kind: "npc", data: world.npc });
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
       // the porch / front-left (lower x+y than the door) still draws in front of the
@@ -494,6 +495,7 @@ export class Renderer {
       else if (e.kind === "fountain") this._fountain(cx, cy, z);
       else if (e.kind === "tomb") this._tombstone(cx, cy, z, e.data);
       else if (e.kind === "spinner") this._spinner(cx, cy, z);
+      else if (e.kind === "npc") this._npc(cx, cy, z, e.data, env);
     }
 
     // ---- particles (wood chips / stone / harvest) ----
@@ -1501,6 +1503,26 @@ export class Renderer {
     ctx.fillStyle = "#2a1a10"; ctx.beginPath(); ctx.arc(0, 0, 1.8 * z, 0, 6.283); ctx.fill();
     ctx.restore();
     ctx.fillStyle = "#eceadd"; ctx.beginPath(); ctx.moveTo(cx, wy - R * 0.62 - 3 * z); ctx.lineTo(cx - 2.5 * z, wy - R * 0.62 + 1 * z); ctx.lineTo(cx + 2.5 * z, wy - R * 0.62 + 1 * z); ctx.closePath(); ctx.fill(); // pointer
+  }
+
+  // tutorial guide NPC — robed elder with a staff, name label + a quest "!" bubble
+  _npc(cx, cy, z, npc, env) {
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 7);
+    const by = cy - Math.sin((this._now || 0) * 2 + cx * 0.1) * 1.0 * z;
+    this.box(cx + 4 * z, by - 1 * z, z, 14, "#6b4a2a", 0.06, true); // staff
+    this.box(cx + 4 * z, by - 15 * z, z, 1.5, "#7fd0e0", 0.12, true); // staff gem
+    this.box(cx, by, z, 13, "#4f6486", 0.36, true);                // long robe
+    this.box(cx, by - 6 * z, z, 1, "#d4ac0d", 0.36, true);         // gold sash
+    this.box(cx, by - 10 * z, z, 3, "#caa07a", 0.3, true);         // head
+    this.box(cx, by - 13 * z, z, 2, "#dcd6c8", 0.34, true);        // grey hair
+    const name = npc.name || "Guide";
+    ctx.font = `${Math.max(9, 9 * z)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const tw = ctx.measureText(name).width;
+    ctx.fillStyle = "rgba(18,20,16,0.62)"; ctx.fillRect(cx - tw / 2 - 4, by - 30 * z, tw + 8, 12 * z);
+    ctx.fillStyle = "#e3e7d6"; ctx.fillText(name, cx, by - 24 * z);
+    if (env && env.npcActive) { ctx.fillStyle = "#ffe14a"; ctx.font = `bold ${Math.max(12, 13 * z)}px sans-serif`; ctx.fillText("!", cx, by - 36 * z - Math.abs(Math.sin((this._now || 0) * 4)) * 2 * z); }
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
   // a death-drop headstone (glows so you can find your loot)

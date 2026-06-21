@@ -857,6 +857,7 @@ function interact() {
     const tomb = env.tombstones.find((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
     if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted your tombstone"); return; }
   }
+  if (nearNpc()) { talkToNpc(); return; }
   if (nearSpinner()) { doSpin(); return; }
   if (nearBin()) { openShop(); return; }
   if (nearTrader()) { openTrader(); return; }
@@ -1183,6 +1184,7 @@ function update(dt) {
   const tool = TOOLS[selectedTool].id;
   env.targetValid = inRange(tt.x, tt.y) && activeWorld.inBounds(tt.x, tt.y) && validForTool(tool, tt);
   env.navMark = player.nav ? { x: player.nav.x, y: player.nav.y } : null; // click-to-walk destination marker
+  env.npcActive = quests.tutorialStep < TUTORIAL.length; // show the guide's "!" while the tutorial is unfinished
 
   updateHud();
   updateContextHint();
@@ -1529,6 +1531,12 @@ function renderLeaderboard(rows) {
 }
 
 // ---- casino spinner (free spin every 12h; server-authoritative when online) ----
+function nearNpc() { return !inside && world.npc && Math.hypot(world.npc.x - player.gx, world.npc.y - player.gy) <= 1.8; }
+function talkToNpc() {
+  const step = TUTORIAL[quests.tutorialStep];
+  if (step) toast(`🧙 ${world.npc.name}: Next — ${step.desc.split(" (")[0]}. (reward $${step.gold})`);
+  else toast(`🧙 ${world.npc.name}: You've mastered the basics! Try the daily quests (J), the shops, and the wilds up north. Safe travels.`);
+}
 function nearSpinner() { return !inside && world.spinner && Math.hypot(world.spinner.x - player.gx, world.spinner.y - player.gy) <= 1.8; }
 function doSpin() {
   if (net.connected) { net.sendSpin(); return; }

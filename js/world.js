@@ -194,6 +194,7 @@ export class World {
 
     this.houseDoor = { x: ho.x + (ho.w >> 1), y: h1y }; // front-centre tile
     this.spawn = { x: this.houseDoor.x, y: h1y + 1 };    // on the porch
+    this.npc = { x: this.houseDoor.x + 2, y: h1y + 1, name: "Elder Rowan" }; // tutorial guide by the porch
     // dirt path from the porch down to the farm
     for (let y = h1y + 2; y <= fc.y; y++)
       if (this.inBounds(this.houseDoor.x, y)) this.ground[this.idx(this.houseDoor.x, y)] = T.DIRT;
@@ -335,6 +336,7 @@ export class World {
     if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree" || p.type === "shack")) return true;
     if (this.fountain && Math.abs(x - this.fountain.x) <= 1 && Math.abs(y - this.fountain.y) <= 1) return true; // fountain basin
     if (this.spinner && x === this.spinner.x && y === this.spinner.y) return true; // casino wheel (interact adjacent)
+    if (this.npc && x === this.npc.x && y === this.npc.y) return true; // tutorial guide (interact adjacent)
     // (bin/trader/bank interaction tiles are walkable now — no floating stalls; you trade
     //  by standing near each shop's door, proximity-checked client-side)
     // the house body is solid except its doorway
