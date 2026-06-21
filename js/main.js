@@ -299,13 +299,10 @@ function attackRemotePlayers(t) {
 function startFishing(t) {
   if (fishing) return; // already casting
   if (!world.inBounds(t.x, t.y) || world.ground[world.idx(t.x, t.y)] !== T.WATER) { flash("Cast toward the water"); return; }
-  fishing = { tile: { x: t.x, y: t.y }, t: 0, dur: 1.8 };
+  fishing = { tile: { x: t.x, y: t.y }, t: 0, dur: 3 + Math.random() * 2 }; // 3–5s to land one
   swing("rod"); flash("Casting…");
 }
-function pickFish() {
-  for (const k of ["goldfish", "pufferfish", "salmon", "bass", "carp"]) if (Math.random() < FISH[k].rarity) return k;
-  return "minnow";
-}
+function pickFish() { return "sardine"; } // only sardines early on (better rods/spots will unlock more later)
 function catchFish() {
   const f = pickFish();
   econAct("econ_fish", { fish: f }, () => { inv.fish[f] = (inv.fish[f] || 0) + 1; });

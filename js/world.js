@@ -65,6 +65,7 @@ export function pvpZoneAt(x, y) {
 
 // Fish you can catch, by rarity/value
 export const FISH = {
+  sardine: { name: "Sardine",  value: 10,  color: "#b8c4cc", rarity: 1.0 }, // the only catch early on
   minnow:  { name: "Minnow",   value: 15,  color: "#9fb6c2", rarity: 1.0 },
   carp:    { name: "Carp",     value: 35,  color: "#a7895a", rarity: 0.8 },
   bass:    { name: "Bass",     value: 70,  color: "#6f8f6a", rarity: 0.6 },

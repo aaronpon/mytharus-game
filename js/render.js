@@ -37,7 +37,9 @@ const PAL = {
   flower: ["#e8d24a", "#e87ab0", "#dfe3ec", "#c98ce0"],
   waterTop: "#3f93dd",
   waterDeep: "#2f7ec7",
-  waterShore: "#6fb6e8",
+  waterShore: "#7cc0ee",
+  waterMid: "#56a6e6",
+  waterFoam: "#bfe6f6",
   waterGrid: "rgba(28,86,150,0.4)",
   sandTop: "#dccd8c",
   dirtTop: "#9a7448",
@@ -387,12 +389,15 @@ export class Renderer {
           // seamless deep-water base (full-size, fixed level) + each tile's full-size
           // surface bobbing up/down. Height gaps between neighbours just reveal the
           // darker base (wave troughs) instead of a hard grid border.
+          // depth shading: shallow (touches land) -> mid (land within 2) -> deep open water
           const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
                         !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
+          const mid = shore || !world.isWater(gx + 2, gy) || !world.isWater(gx - 2, gy) || !world.isWater(gx, gy + 2) || !world.isWater(gx, gy - 2) ||
+                      !world.isWater(gx + 1, gy + 1) || !world.isWater(gx - 1, gy - 1) || !world.isWater(gx + 1, gy - 1) || !world.isWater(gx - 1, gy + 1);
           this.flat(cx, cy + 5 * z, z, PAL.waterDeep, null, 1);   // continuous deep base
           const bob = Math.sin(wave * 1.6 + gx * 0.9 + gy * 0.7) * 2.4 * z;
-          this.flat(cx, cy + 2.5 * z + bob, z, shore ? PAL.waterShore : PAL.waterTop, null, 1);
-          if (!shore) this._waterFish(cx, cy + bob, z, gx, gy, wave); // little fish dart in open water
+          this.flat(cx, cy + 2.5 * z + bob, z, shore ? PAL.waterShore : mid ? PAL.waterMid : PAL.waterTop, null, 1);
+          if (!mid) this._waterFish(cx, cy + bob, z, gx, gy, wave); // little fish dart in open water
         } else if (t === T.SAND) {
           this._texTile(cx, cy, z, "sand");
           this._sandDetail(cx, cy, z, gx, gy); // extra pebbles / ripples
