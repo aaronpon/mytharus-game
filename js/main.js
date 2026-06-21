@@ -629,10 +629,25 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
-canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; pointerTouch = false; });
+// drag the map with the RIGHT mouse button to look around (RuneScape-style); a right-CLICK
+// (no drag) still cycles the selected seed. camPanWorld is a world-space camera offset.
+let camPanWorld = { x: 0, y: 0 };
+let panning = false, panLast = null, panMoved = 0;
+canvas.addEventListener("mousemove", (e) => {
+  mouse.x = e.clientX; mouse.y = e.clientY; pointerTouch = false;
+  if (panning && panLast) {
+    const dx = e.clientX - panLast.x, dy = e.clientY - panLast.y;
+    camPanWorld.x -= dx / cam.zoom; camPanWorld.y -= dy / cam.zoom; // drag the map under the cursor
+    panMoved += Math.abs(dx) + Math.abs(dy); panLast = { x: e.clientX, y: e.clientY };
+  }
+});
 // desktop left-click: use the tool on an adjacent target, otherwise click-to-walk there
-canvas.addEventListener("mousedown", (e) => { if (started && !connLost && !dialogOpen && e.button === 0) handleTap(e.clientX, e.clientY); });
-canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); cycleSeed(); });
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button === 2) { panning = true; panLast = { x: e.clientX, y: e.clientY }; panMoved = 0; return; }
+  if (started && !connLost && !dialogOpen && e.button === 0) handleTap(e.clientX, e.clientY);
+});
+addEventListener("mouseup", (e) => { if (e.button === 2 && panning) { panning = false; if (panMoved < 6) cycleSeed(); } });
+canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); }); // right-drag pans; right-click (no drag) cycles seed (handled on mouseup)
 canvas.addEventListener("wheel", (e) => {
   if (!started || connLost) return;
   e.preventDefault();
@@ -929,6 +944,7 @@ function placePlayer(x, y) {
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
   gathering = null; pendingGather = null; pendingFish = null; fishing = null; combatTarget = null; // a teleport cancels auto actions
+  if (typeof camPanWorld !== "undefined" && camPanWorld) { camPanWorld.x = 0; camPanWorld.y = 0; } // recentre on teleport
   cam.follow(x, y);
 }
 function enterHouse(kind, label) {
@@ -1186,6 +1202,8 @@ function update(dt) {
   // Camera follows the player but is CLAMPED to the current piece, so you only ever see
   // the quadrant you're in (not the whole map). Crossing into a new quadrant loads it.
   cam.follow(player.gx, player.gy);
+  if (player.moving) { const k = Math.pow(0.5, dt * 3); camPanWorld.x *= k; camPanWorld.y *= k; } // walking re-centres the view
+  cam.x += camPanWorld.x; cam.y += camPanWorld.y; // drag-to-look-around offset (clamped to the map below)
   env.exits = null;
   if (inside) {
     env.clip = null; env.mapExits = null; // interiors fill the screen
