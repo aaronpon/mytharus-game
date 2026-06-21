@@ -1556,7 +1556,7 @@ function handleCommand(text) {
     const names = [username, ...net.others().map((o) => o.name)].filter(Boolean);
     toast(`👥 Here (${names.length}): ${names.join(", ")}`);
   } else if (cmd === "help") {
-    toast("Commands: /who · /top · /shack · /pickup · /dismount · /sound · /help");
+    toast("Commands: /who · /online · /friends · /friend add|remove <name> · /dm <name> <msg> · /top · /shack · /pickup · /dismount · /sound");
   } else if (cmd === "pickup") {
     makeFire(); // toggles: picks up a campfire you're facing
   } else if (cmd === "shack" || cmd === "build") {
@@ -1567,6 +1567,18 @@ function handleCommand(text) {
     toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on");
   } else if (cmd === "top" || cmd === "leaderboard") {
     openLeaderboard();
+  } else if (cmd === "online") {
+    if (net.connected) net.sendOnline(); else toast("Offline — nobody else around");
+  } else if (cmd === "friends") {
+    if (net.connected) net.sendFriend("list", ""); else toast("Offline");
+  } else if (cmd === "friend") {
+    const op = (parts[1] || "").toLowerCase(), name = parts.slice(2).join(" ");
+    if ((op === "add" || op === "remove") && name && net.connected) net.sendFriend(op, name);
+    else toast("Usage: /friend add <name> · /friend remove <name>");
+  } else if (cmd === "dm" || cmd === "msg" || cmd === "w") {
+    const name = parts[1], text = parts.slice(2).join(" ");
+    if (name && text && net.connected) net.sendDm(name, text);
+    else toast("Usage: /dm <name> <message>");
   } else {
     toast(`Unknown command: /${cmd}`);
   }
@@ -1837,6 +1849,14 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arriv
 };
 net.onLeaderboard = (rows) => renderLeaderboard(rows);
 net.onSpin = (m) => { if (!m) return; if (m.ok) { playSfx("levelup"); toast(`🎰 You won $${m.prize}!`); } else flash(m.msg || "No spin available"); };
+net.onOnline = (names) => toast(`🌐 Online (${names.length}): ${names.join(", ").slice(0, 200)}`);
+net.onFriends = (list) => { const s = list.map((f) => `${f.online ? "🟢" : "⚪"} ${f.name}`).join("  "); toast(`👥 Friends (${list.length}): ${s || "none yet — /friend add <name>"}`); };
+net.onDm = (m) => {
+  if (!m) return;
+  if (m.error) { flash(m.error); return; }
+  if (m.self) addChat(`→ ${m.to}`, m.text);                 // sent confirmation
+  else { addChat(`✉ ${m.from}`, m.text); playSfx("open"); flash(`✉ DM from ${m.from}`); } // received
+};
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 net.onMarketNote = (m) => { // inventory already updated via the econ snapshot; just toast
   if (!m) return;

@@ -201,6 +201,32 @@ class MytharusRoom extends Room {
       client.send("spin", { ok: true, prize: prize.g });
     });
 
+    // ---- social: who's online (any realm), friends, direct messages ----
+    this.onMessage("online", (client) => {
+      if (this._flood(client)) return;
+      const names = []; ONLINE.forEach((e) => { if (e.p && e.p.name) names.push(e.p.name); });
+      client.send("online", { names });
+    });
+    this.onMessage("friend", (client, m) => {
+      if (this._flood(client)) return;
+      const acct = this.accts.get(client.sessionId); if (!acct) { client.send("friends", { list: [] }); return; }
+      acct.inv.friends = Array.isArray(acct.inv.friends) ? acct.inv.friends : [];
+      const op = String((m && m.op) || ""), name = String((m && m.name) || "").trim().slice(0, 24);
+      if (op === "add" && name && acct.inv.friends.length < 50 && !acct.inv.friends.some((f) => f.toLowerCase() === name.toLowerCase())) acct.inv.friends.push(name);
+      else if (op === "remove" && name) acct.inv.friends = acct.inv.friends.filter((f) => f.toLowerCase() !== name.toLowerCase());
+      store.saveAccount(acct.name, acct.coins, acct.inv);
+      client.send("friends", { list: acct.inv.friends.map((f) => ({ name: f, online: ONLINE.has(f.toLowerCase()) })) });
+    });
+    this.onMessage("dm", (client, m) => {
+      if (this._flood(client)) return;
+      const from = this.state.players.get(client.sessionId); if (!from) return;
+      const to = String((m && m.to) || "").trim(), text = String((m && m.text) || "").slice(0, 200);
+      if (!to || !text) return;
+      const e = ONLINE.get(to.toLowerCase());
+      if (e && e.client && e.client !== client) { e.client.send("dm", { from: from.name, text }); client.send("dm", { to, text, self: true }); }
+      else client.send("dm", { error: `${to} isn't online` });
+    });
+
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
       if (client && inPvpZone(Math.round(p.x), Math.round(p.y))) this.dropTombstone(p, client); // dangerous realm -> drop loot
