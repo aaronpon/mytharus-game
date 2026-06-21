@@ -392,6 +392,7 @@ export class Renderer {
           this.flat(cx, cy + 5 * z, z, PAL.waterDeep, null, 1);   // continuous deep base
           const bob = Math.sin(wave * 1.6 + gx * 0.9 + gy * 0.7) * 2.4 * z;
           this.flat(cx, cy + 2.5 * z + bob, z, shore ? PAL.waterShore : PAL.waterTop, null, 1);
+          if (!shore) this._waterFish(cx, cy + bob, z, gx, gy, wave); // little fish dart in open water
         } else if (t === T.SAND) {
           this._texTile(cx, cy, z, "sand");
           this._sandDetail(cx, cy, z, gx, gy); // extra pebbles / ripples
@@ -1432,6 +1433,26 @@ export class Renderer {
     if (h > 0.74) { ctx.fillStyle = "rgba(120,100,70,0.5)"; ctx.fillRect(cx + (hash2(gx, gy, 33) - 0.5) * 16 * z, cy + (hash2(gx, gy, 37) - 0.5) * 8 * z, 1.7 * z, 1.7 * z); } // pebble
     else if (h > 0.6) { ctx.strokeStyle = "rgba(210,190,150,0.55)"; ctx.lineWidth = Math.max(1, z); ctx.beginPath(); ctx.moveTo(cx - 8 * z, cy); ctx.lineTo(cx + 8 * z, cy - 2 * z); ctx.stroke(); } // sand ripple
   }
+  // a little fish swimming a slow loop within a water tile (decorative, deterministic per tile)
+  _waterFish(cx, cy, z, gx, gy, wave) {
+    const h = hash2(gx, gy, 91);
+    if (h > 0.32) return;                                  // ~1/3 of open-water tiles have a fish
+    const ctx = this.ctx, ph = h * 39.0, sp = 0.45 + h * 0.5;
+    const ang = wave * sp + ph;
+    const fx = cx + Math.cos(ang) * 9 * z, fy = cy + 4 * z + Math.sin(ang) * 4.5 * z; // elliptical path
+    const dir = -Math.sin(ang) >= 0 ? 1 : -1;             // face the way it's swimming
+    const wig = Math.sin(wave * 8 + ph) * 1.3 * z;        // tail wiggle
+    const col = ["#e0863a", "#d6dadf", "#e6c44a", "#c96a52", "#6ab0d2"][Math.floor(h * 997) % 5];
+    // shadow on the water
+    ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.beginPath(); ctx.ellipse(fx, fy + 1.6 * z, 3.4 * z, 1.4 * z, 0, 0, 7); ctx.fill();
+    // tail
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(fx - dir * 2.6 * z, fy); ctx.lineTo(fx - dir * 5.4 * z, fy - 1.9 * z + wig); ctx.lineTo(fx - dir * 5.4 * z, fy + 1.9 * z + wig); ctx.closePath(); ctx.fill();
+    // body + eye
+    ctx.beginPath(); ctx.ellipse(fx, fy, 3.3 * z, 1.8 * z, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#16202a"; ctx.beginPath(); ctx.arc(fx + dir * 1.8 * z, fy - 0.4 * z, 0.6 * z, 0, 7); ctx.fill();
+  }
+
   // varied lava: bright molten pools vs cooling crust w/ glowing cracks + rising embers
   _lavaTile(cx, cy, z, gx, gy, wave) {
     const ctx = this.ctx, h = hash2(gx, gy, 7);
