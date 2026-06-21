@@ -1476,6 +1476,19 @@ function flash(msg) {
   elHint.classList.add("show");
   hintTimer = performance.now() + 1600;
 }
+// big "You have died" overlay on death (items drop where you fell -> a tombstone to retrieve)
+function showDeath(by) {
+  let el = document.getElementById("death-msg");
+  if (!el) {
+    el = document.createElement("div"); el.id = "death-msg";
+    el.style.cssText = "position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(50,0,0,0.55);color:#fff;font-family:Georgia,serif;pointer-events:none;opacity:0;transition:opacity .35s";
+    el.innerHTML = '<div style="font-size:44px;font-weight:800;color:#ff4a4a;text-shadow:0 3px 8px #000,0 0 3px #000">You have died</div><div id="death-sub" style="font-size:17px;margin-top:12px;color:#f0d4d4;text-shadow:0 2px 4px #000"></div>';
+    document.body.appendChild(el);
+  }
+  el.querySelector("#death-sub").textContent = (by ? `Slain by ${by}. ` : "") + "Your items dropped where you fell — hurry back to grab them.";
+  el.style.opacity = "1";
+  clearTimeout(el._t); el._t = setTimeout(() => { el.style.opacity = "0"; }, 3200);
+}
 // prominent toast for important notices (e.g. running out of energy)
 const elToast = document.getElementById("toast");
 let toastTO = null;
@@ -1638,7 +1651,7 @@ async function beginGame(name, token) {
   };
   net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
-  net.onDied = (by) => { playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
+  net.onDied = (by) => { playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; showDeath(by); };
   // restore saved position so we join the right realm, then REQUIRE a live connection
   const returning = loadGame();
   clientMap = mapIdAt(player.gx, player.gy);

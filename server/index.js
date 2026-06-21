@@ -215,7 +215,7 @@ class MytharusRoom extends Room {
       const drain = (obj, prefix) => {
         for (const k in obj) {
           if (k === "__init") continue;
-          const drop = Math.floor((obj[k] || 0) / 2);
+          const drop = obj[k] || 0; // drop the WHOLE stack on death (recoverable from the tombstone)
           if (drop > 0 && econ.take(acct, prefix + k, drop)) { loot[prefix + k] = drop; total += drop; }
         }
       };
@@ -308,7 +308,7 @@ class MytharusRoom extends Room {
 
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
-      if (client && inPvpZone(Math.round(p.x), Math.round(p.y))) this.dropTombstone(p, client); // dangerous realm -> drop loot
+      if (client) this.dropTombstone(p, client); // death drops ALL carried items into a tombstone (anywhere)
       p.health = 100; p.x = SPAWN.x; p.y = SPAWN.y; p.inside = false;
       if (client) { this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); client.send("died", { by: by || "" }); } // reset anti-teleport tracker
     };
