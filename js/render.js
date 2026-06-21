@@ -1205,13 +1205,18 @@ export class Renderer {
       const b0 = up(sL, sb), b1 = up(sR, sb), q0 = up(sL, st), q1 = up(sR, st);
       ctx.fillStyle = "#2a1d11"; this._quad(lerp(b0, b1, -0.05), lerp(b0, b1, 1.05), lerp(q0, q1, 1.05), lerp(q0, q1, -0.05)); // frame
       ctx.fillStyle = "#ece0c4"; this._quad(b0, b1, q1, q0); // cream board
-      const mid = lerp(lerp(b0, b1, 0.5), lerp(q0, q1, 0.5), 0.5), label = { bank: "BANK", store: "SHOP", armory: "ARMS" }[th.sign] || "SHOP";
-      const bw = Math.hypot(b1.x - b0.x, b1.y - b0.y), bh = Math.hypot(q0.x - b0.x, q0.y - b0.y);
-      let fs = Math.min(7 * z, bh * 0.82); ctx.font = `bold ${fs}px sans-serif`;            // start from the board height
+      const label = { bank: "BANK", store: "SHOP", armory: "ARMS" }[th.sign] || "SHOP";
+      // draw the label SHEARED into the board parallelogram so it slants with the wall (top-left=q0)
+      const ux = q1.x - q0.x, uy = q1.y - q0.y, dvx = b0.x - q0.x, dvy = b0.y - q0.y;
+      const Wpx = Math.hypot(ux, uy) || 1, Hpx = Math.hypot(dvx, dvy) || 1;
+      ctx.save();
+      ctx.transform(ux / Wpx, uy / Wpx, dvx / Hpx, dvy / Hpx, q0.x, q0.y); // board-local: x→right along wall, y→down
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#3a2a16";
+      let fs = Hpx * 0.66; ctx.font = `bold ${fs}px sans-serif`;
       const tw = ctx.measureText(label).width;
-      if (tw > bw * 0.84) { fs = fs * bw * 0.84 / tw; ctx.font = `bold ${fs}px sans-serif`; } // shrink to fit the width
-      ctx.fillStyle = "#3a2a16"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(label, mid.x, mid.y); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+      if (tw > Wpx * 0.86) { fs = fs * Wpx * 0.86 / tw; ctx.font = `bold ${fs}px sans-serif`; }
+      ctx.fillText(label, Wpx / 2, Hpx / 2);
+      ctx.restore(); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
   }
 
