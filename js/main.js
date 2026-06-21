@@ -1984,7 +1984,34 @@ net.onMarketError = (m) => {
 const skillsEl = document.getElementById("skills");
 const skillsBody = document.getElementById("skills-body");
 const skillsTotalEl = document.getElementById("skills-total");
+// drawn pixel-art skill icons (don't rely on emoji fonts, which some devices don't render)
+const SKILL_ICONS = {};
+function drawSkillIcon(c, id) {
+  const px = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  const steel = "#c2c8ce", steelHi = "#e6eaee", wood = "#6b4a2c", gold = "#e0b020";
+  if (id === "combat") {                 // sword
+    px(11, 2, 2, 11, steel); px(11, 1, 2, 2, steelHi); px(7, 12, 10, 2, gold); px(11, 14, 2, 5, wood); px(9, 19, 6, 2, gold);
+  } else if (id === "mining") {          // pickaxe
+    px(11, 9, 2, 13, wood); px(3, 6, 18, 3, steel); px(3, 6, 18, 1, steelHi); px(3, 9, 3, 2, steel); px(18, 9, 3, 2, steel);
+  } else if (id === "woodcutting") {     // axe
+    px(10, 3, 2, 18, wood); px(12, 3, 8, 8, steel); px(12, 3, 8, 1, steelHi); px(19, 4, 2, 6, steelHi);
+  } else if (id === "fishing") {         // fish
+    px(5, 10, 11, 5, "#4a8fd0"); px(6, 9, 9, 1, "#63a4e6"); px(6, 15, 9, 1, "#3877b0");
+    px(15, 9, 3, 2, "#4a8fd0"); px(16, 7, 2, 3, "#4a8fd0"); px(16, 15, 2, 3, "#4a8fd0"); px(15, 14, 3, 2, "#4a8fd0");
+    px(7, 11, 2, 2, "#fff"); px(7, 11, 1, 1, "#1a1a1a");
+  } else if (id === "cooking") {         // pot + flame
+    px(7, 15, 10, 5, "#3a3a44"); px(6, 14, 12, 1, "#5c5c68"); px(8, 20, 2, 2, "#2a2a32"); px(14, 20, 2, 2, "#2a2a32");
+    px(10, 8, 4, 6, "#e8902a"); px(11, 5, 2, 4, "#f4cc4a"); px(9, 11, 2, 3, "#d23b32"); px(13, 11, 2, 3, "#d23b32");
+  } else {                               // farming — wheat
+    px(11, 9, 2, 13, "#5a7a32"); px(10, 2, 4, 3, "#f0d24a");
+    px(8, 5, 3, 3, gold); px(13, 5, 3, 3, gold); px(8, 9, 3, 3, gold); px(13, 9, 3, 3, gold);
+  }
+}
+function buildSkillIcons() {
+  for (const s of SKILLS) { const cv = document.createElement("canvas"); cv.width = 24; cv.height = 24; drawSkillIcon(cv.getContext("2d"), s.id); SKILL_ICONS[s.id] = cv.toDataURL(); }
+}
 function renderSkills() {
+  if (!SKILL_ICONS.combat) buildSkillIcons();
   let total = 0;
   // RuneScape-style grid: icon + level/99 + a thin XP bar; hover shows XP & XP-to-next
   skillsBody.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:7px;padding:4px";
@@ -1994,7 +2021,7 @@ function renderSkills() {
     const pct = l >= SKILL_CAP ? 100 : Math.max(3, Math.round(((xp - cur) / (next - cur)) * 100));
     const toNext = l >= SKILL_CAP ? "MAX level" : `${(next - xp).toLocaleString()} XP to level ${l + 1}`;
     return `<div title="${s.name} · Level ${l}/${SKILL_CAP}&#10;${xp.toLocaleString()} XP&#10;${toNext}" style="display:flex;align-items:center;gap:7px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:7px 8px;cursor:default">
-      <span style="font-size:21px;filter:drop-shadow(0 1px 1px #000)">${s.ico}</span>
+      <img src="${SKILL_ICONS[s.id] || ""}" width="24" height="24" alt="${s.name}" style="image-rendering:pixelated;flex:0 0 auto;filter:drop-shadow(0 1px 1px #000)">
       <span style="display:flex;flex-direction:column;line-height:1.1;flex:1;min-width:0">
         <span style="color:#ffd24a;font-weight:700;font-size:16px;text-shadow:0 1px 0 #000">${l}<span style="color:#9a8048;font-size:11px;font-weight:600">/${SKILL_CAP}</span></span>
         <span style="height:4px;background:#15110a;border-radius:2px;overflow:hidden;margin-top:4px"><i style="display:block;height:100%;width:${pct}%;background:linear-gradient(#7fe04a,#4fa030)"></i></span>
