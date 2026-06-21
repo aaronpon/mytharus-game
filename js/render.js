@@ -7,14 +7,15 @@ import { hash2 } from "./noise.js";
 import { DEFAULT_LOOK } from "./looks.js";
 
 // per-building palette + accents for the hand-drawn ("old way") house renderer
+// glass = warm lit-window glow; awning = [stripeA, stripeB] striped canopy over the door; finial = roof-corner post cap
 const HOUSE_THEME = {
-  cottage: { wall: "#ece0c6", wallR: "#d6c8a8", base: "#b6a884", roof: "#c2603c", roofR: "#a64a2c", roofE: "#883c22", door: "#7a4a28", trim: "#fff6e0", glass: "#bfe0ee", post: "#cdbf9c", flowers: true },
-  cabin:   { wall: "#8a6038", wallR: "#6f4a2a", base: "#553620", roof: "#6c4c36", roofR: "#523828", roofE: "#3e2a1c", door: "#4a3018", trim: "#a07a48", glass: "#aacbd6", post: "#5a3c22", logs: true },
-  bank:    { wall: "#cdd2d8", wallR: "#abb1b9", base: "#888e96", roof: "#43608e", roofR: "#33496e", roofE: "#263a58", door: "#39414f", trim: "#e6c64e", glass: "#bfe0ee", post: "#eceef2", sign: "bank" },
-  store:   { wall: "#e4cc9c", wallR: "#c6aa74", base: "#a78a58", roof: "#3a8a4a", roofR: "#2c6c38", roofE: "#205028", door: "#6a4a28", trim: "#fff0d0", glass: "#bfe0ee", post: "#d8c089", sign: "store" },
-  armory:  { wall: "#9aa0a6", wallR: "#7b8187", base: "#5d6368", roof: "#4a4e54", roofR: "#36393e", roofE: "#26282c", door: "#3a3a40", trim: "#c4c8cc", glass: "#aebec6", post: "#abb1b7", sign: "armory" },
-  lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#aacbd6", post: "#5a3c22", logs: true },
-  hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#aebec6", post: "#8a7e64" },
+  cottage: { wall: "#ece0c6", wallR: "#d6c8a8", base: "#b6a884", roof: "#c2603c", roofR: "#a64a2c", roofE: "#883c22", door: "#7a4a28", trim: "#fff6e0", glass: "#ffd97a", post: "#cdbf9c", flowers: true, awning: ["#c2603c", "#fff0d8"], finial: "#e6c64e" },
+  cabin:   { wall: "#8a6038", wallR: "#6f4a2a", base: "#553620", roof: "#6c4c36", roofR: "#523828", roofE: "#3e2a1c", door: "#4a3018", trim: "#a07a48", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#6c4c36", "#caa45a"], finial: "#caa45a" },
+  bank:    { wall: "#cdd2d8", wallR: "#abb1b9", base: "#888e96", roof: "#43608e", roofR: "#33496e", roofE: "#263a58", door: "#39414f", trim: "#e6c64e", glass: "#ffe08a", post: "#eceef2", sign: "bank", awning: ["#33496e", "#e6e8ec"], finial: "#e6c64e" },
+  store:   { wall: "#e4cc9c", wallR: "#c6aa74", base: "#a78a58", roof: "#3a8a4a", roofR: "#2c6c38", roofE: "#205028", door: "#6a4a28", trim: "#fff0d0", glass: "#ffd97a", post: "#d8c089", sign: "store", awning: ["#2c6c38", "#fff0d0"], finial: "#e6c64e" },
+  armory:  { wall: "#9aa0a6", wallR: "#7b8187", base: "#5d6368", roof: "#4a4e54", roofR: "#36393e", roofE: "#26282c", door: "#3a3a40", trim: "#c4c8cc", glass: "#ffd27a", post: "#abb1b7", sign: "armory", awning: ["#36393e", "#c4c8cc"], finial: "#c4c8cc" },
+  lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#30522d", "#caa45a"], finial: "#caa45a" },
+  hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#ffcf6a", post: "#8a7e64", awning: ["#45484e", "#cabfa0"], finial: "#cabfa0" },
 };
 
 // offscreen canvas that works in a browser, a worker, or returns null where unsupported
@@ -1113,6 +1114,9 @@ export class Renderer {
       for (let kk = 1; kk <= 4; kk++) { const hh = (wallH / 5) * kk; ctx.beginPath(); ctx.moveTo(up(Wc, hh).x, up(Wc, hh).y); ctx.lineTo(up(S, hh).x, up(S, hh).y); ctx.lineTo(up(Ec, hh).x, up(Ec, hh).y); ctx.stroke(); }
     }
     ctx.strokeStyle = th.post; ctx.lineWidth = Math.max(2, 2.4 * z); ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(up(S, wallH).x, up(S, wallH).y); ctx.stroke(); // front corner post
+    // cornice band under the eaves (a trim course like the reference parapet)
+    ctx.fillStyle = th.trim; this._quad(up(Wc, wallH - 4), up(S, wallH - 4), up(S, wallH), up(Wc, wallH));
+    ctx.fillStyle = th.post;  this._quad(up(S, wallH - 4), up(Ec, wallH - 4), up(Ec, wallH), up(S, wallH));
     // framed reflective window
     const win = (ax, ay, bx, by) => {
       const a = sp(ax, ay), bb = sp(bx, by), base = 24, hgt = 13;
@@ -1133,6 +1137,15 @@ export class Renderer {
     ctx.fillStyle = th.door; this._quad(iL, iR, up(iR, doorH), up(iL, doorH));
     ctx.fillStyle = "rgba(0,0,0,0.22)"; const p0 = up(iL, doorH * 0.52), p1 = up(iR, doorH * 0.52); this._quad(lerp(iL, iR, 0.22), lerp(iL, iR, 0.78), lerp(p0, p1, 0.78), lerp(p0, p1, 0.22));
     ctx.fillStyle = th.trim; const kn = up(iR, doorH * 0.5); ctx.fillRect(kn.x - 2.4 * z, kn.y - 1.2 * z, 2.4 * z, 2.4 * z);
+    // striped awning over the door (the pretty storefront canopy) + a hanging valance
+    if (th.awning) {
+      const aw = th.awning, awTop = doorH + 9, N6 = 6;
+      const bL = up(sp(door.x - 0.7, y1 + 0.5), awTop), bR = up(sp(door.x + 0.7, y1 + 0.5), awTop);      // back edge (at the wall)
+      const fL = up(sp(door.x - 0.7, y1 + 1.2), awTop - 8), fR = up(sp(door.x + 0.7, y1 + 1.2), awTop - 8); // front edge (projected out + down)
+      for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(bL, bR, i / N6), lerp(bL, bR, (i + 1) / N6), lerp(fL, fR, (i + 1) / N6), lerp(fL, fR, i / N6)); } // striped canopy
+      const vL = { x: fL.x, y: fL.y + 4.5 * z }, vR = { x: fR.x, y: fR.y + 4.5 * z };
+      for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(fL, fR, i / N6), lerp(fL, fR, (i + 1) / N6), lerp(vL, vR, (i + 1) / N6), lerp(vL, vR, i / N6)); } // hanging valance
+    }
     // hip roof — a small eave oversail (not a big overhang that buries the walls) + shingles + fascia
     const o = 0.14;
     const rW = up(sp(x0 - 0.5 - o, y1 + 0.5 + o), wallH), rS = up(sp(x1 + 0.5 + o, y1 + 0.5 + o), wallH), rE = up(sp(x1 + 0.5 + o, y0 - 0.5 - o), wallH), rN = up(sp(x0 - 0.5 - o, y0 - 0.5 - o), wallH);
@@ -1143,12 +1156,18 @@ export class Renderer {
     ctx.strokeStyle = "rgba(0,0,0,0.13)"; ctx.lineWidth = Math.max(1, z);
     for (let s = 1; s <= 3; s++) { const t = s / 4, a = lerp(rW, apex, t), m = lerp(rS, apex, t), e = lerp(rE, apex, t); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(m.x, m.y); ctx.lineTo(e.x, e.y); ctx.stroke(); }
     ctx.strokeStyle = th.trim; ctx.lineWidth = Math.max(1.5, 1.6 * z); ctx.beginPath(); ctx.moveTo(rW.x, rW.y); ctx.lineTo(rS.x, rS.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
+    // decorative corner finials (capped posts at the front roof corners, like the reference)
+    if (th.finial) for (const c of [rW, rS, rE]) {
+      ctx.fillStyle = th.post; ctx.fillRect(c.x - 1.6 * z, c.y - 10 * z, 3.2 * z, 10 * z);
+      ctx.fillStyle = th.finial; ctx.beginPath(); ctx.arc(c.x, c.y - 10.5 * z, 2.2 * z, 0, 7); ctx.fill();
+    }
     // chimney
     const cb = up(sp(x0 + 0.2, y0 + 0.2), wallH + 6);
     ctx.fillStyle = th.base; ctx.fillRect(cb.x - 2.4 * z, cb.y - 4 * z, 5 * z, 13 * z);
+    ctx.fillStyle = th.roofE; ctx.fillRect(cb.x - 3 * z, cb.y - 5 * z, 6.2 * z, 2.4 * z); // chimney cap
     // accents
     if (th.flowers) { const fb = up(sp(x0 + 0.47, y1 + 0.5), 9); ctx.fillStyle = "#6a4a28"; ctx.fillRect(fb.x - 6 * z, fb.y, 12 * z, 3 * z); for (let i = 0; i < 4; i++) { ctx.fillStyle = ["#e0506a", "#f0c84a", "#d23b8a", "#fff"][i]; ctx.beginPath(); ctx.arc(fb.x - 4.5 * z + i * 3 * z, fb.y - 1 * z, 1.5 * z, 0, 7); ctx.fill(); } }
-    if (th.sign) this._shopSign(ctx, z, up(sp(door.x, y1 + 0.62), doorH + 10), th.sign);
+    if (th.sign) this._shopSign(ctx, z, up(sp(door.x, y1 + 0.62), doorH + 24), th.sign); // sign rides above the awning
   }
 
   _shopSign(ctx, z, p, kind) { // a hanging signboard above a shop door

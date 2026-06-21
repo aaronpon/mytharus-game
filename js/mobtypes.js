@@ -25,13 +25,13 @@ export const MOB_TYPES = {
 
 // per-biome spawn tables (server spawns each room's biome). Town is mostly safe farm
 // animals; the wilderness biomes escalate; the lava pit holds demons + giants.
-export const BIOME_SPAWN = {
-  town:       { chicken: 6, cow: 3, sheep: 3, rabbit: 5 },          // peaceful spawn (no hostiles)
-  grass:      { cow: 4, sheep: 4, rabbit: 4, wolf: 3, boar: 2 },    // E arm — grassy
-  snow:       { wolf: 5, bear: 3, rabbit: 4, skeleton: 2 },         // W arm
-  desert:     { snake: 5, boar: 3, slime: 3, skeleton: 1 },         // S arm
-  wilderness: { skeleton: 5, zombie: 5, wolf: 3, slime: 2, snake: 2 }, // N arm (PvP)
-  lava:       { demon: 3, giant: 1, golem: 1, skeleton: 2 },        // N arm far-north pit
+export const BIOME_SPAWN = { // counts ~halved (user: "too many mobs")
+  town:       { chicken: 3, cow: 2, sheep: 2, rabbit: 3 },          // peaceful spawn (no hostiles)
+  grass:      { cow: 2, sheep: 2, rabbit: 2, wolf: 2, boar: 1 },    // E arm — grassy
+  snow:       { wolf: 3, bear: 2, rabbit: 2, skeleton: 1 },         // W arm
+  desert:     { snake: 3, boar: 2, slime: 2, skeleton: 1 },         // S arm
+  wilderness: { skeleton: 3, zombie: 3, wolf: 2, slime: 1, snake: 1 }, // N arm (PvP)
+  lava:       { demon: 2, giant: 1, golem: 1, skeleton: 1 },        // N arm far-north pit
 };
 
 // legacy flat list (used by the offline single-player client)
