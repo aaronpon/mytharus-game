@@ -6,6 +6,17 @@ import { BUILDING_MODELS } from "./buildingmodels.js";
 import { hash2 } from "./noise.js";
 import { DEFAULT_LOOK } from "./looks.js";
 
+// per-building palette + accents for the hand-drawn ("old way") house renderer
+const HOUSE_THEME = {
+  cottage: { wall: "#ece0c6", wallR: "#d6c8a8", base: "#b6a884", roof: "#c2603c", roofR: "#a64a2c", roofE: "#883c22", door: "#7a4a28", trim: "#fff6e0", glass: "#bfe0ee", post: "#cdbf9c", flowers: true },
+  cabin:   { wall: "#8a6038", wallR: "#6f4a2a", base: "#553620", roof: "#6c4c36", roofR: "#523828", roofE: "#3e2a1c", door: "#4a3018", trim: "#a07a48", glass: "#aacbd6", post: "#5a3c22", logs: true },
+  bank:    { wall: "#cdd2d8", wallR: "#abb1b9", base: "#888e96", roof: "#43608e", roofR: "#33496e", roofE: "#263a58", door: "#39414f", trim: "#e6c64e", glass: "#bfe0ee", post: "#eceef2", sign: "bank" },
+  store:   { wall: "#e4cc9c", wallR: "#c6aa74", base: "#a78a58", roof: "#3a8a4a", roofR: "#2c6c38", roofE: "#205028", door: "#6a4a28", trim: "#fff0d0", glass: "#bfe0ee", post: "#d8c089", sign: "store" },
+  armory:  { wall: "#9aa0a6", wallR: "#7b8187", base: "#5d6368", roof: "#4a4e54", roofR: "#36393e", roofE: "#26282c", door: "#3a3a40", trim: "#c4c8cc", glass: "#aebec6", post: "#abb1b7", sign: "armory" },
+  lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#aacbd6", post: "#5a3c22", logs: true },
+  hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#aebec6", post: "#8a7e64" },
+};
+
 // offscreen canvas that works in a browser, a worker, or returns null where unsupported
 function makeCanvas(w, h) {
   if (typeof document !== "undefined" && document.createElement) {
@@ -475,7 +486,7 @@ export class Renderer {
     const vis = cl ? ents.filter((e) => e.gx >= cl.x0 && e.gx <= cl.x1 && e.gy >= cl.y0 && e.gy <= cl.y1) : ents;
     vis.sort((a, b) => a.d - b.d);
     for (const e of vis) {
-      if (e.kind === "house") { this._house(cam, z, world); continue; }
+      if (e.kind === "house") { this._quadHouse(cam, z, { x: world.house.x, y: world.house.y, w: world.house.w, h: world.house.h, model: "cottage", door: world.houseDoor }); continue; }
       const wpt = gridToWorld(e.gx, e.gy);
       const s = cam.worldToScreen(wpt.x, wpt.y);
       let cx = s.x; const cy = s.y;
@@ -491,7 +502,7 @@ export class Renderer {
       else if (e.kind === "player") { this._player(cx, cy, z, player); this._chatBubble(cx, cy, z, env, env.selfName); }
       else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
-      else if (e.kind === "building") this._building(cx, cy, z, e.data);
+      else if (e.kind === "building") this._quadHouse(cam, z, e.data);
       else if (e.kind === "fountain") this._fountain(cx, cy, z);
       else if (e.kind === "tomb") this._tombstone(cx, cy, z, e.data);
       else if (e.kind === "spinner") this._spinner(cx, cy, z);
@@ -1047,6 +1058,77 @@ export class Renderer {
     const ch = up(sp(ho.x + 0.5, ho.y + 0.5), wallH + 6);
     this.ctx.fillStyle = "#7a6a5a";
     this.ctx.fillRect(ch.x - 2 * z, ch.y - 8 * z, 5 * z, 12 * z);
+  }
+
+  // detailed hand-drawn ("old way") house, themed per building type. b = {x,y,foot|w/h,model,door?}
+  _quadHouse(cam, z, b) {
+    const ctx = this.ctx, th = HOUSE_THEME[b.model] || HOUSE_THEME.cottage;
+    const w = b.w || b.foot || 3, h = b.h || b.foot || 3;
+    const x0 = b.x, y0 = b.y, x1 = b.x + w - 1, y1 = b.y + h - 1;
+    const door = b.door || { x: b.x + (w >> 1), y: y1 };
+    const sp = (gx, gy) => { const p = gridToWorld(gx, gy); return cam.worldToScreen(p.x, p.y); };
+    const up = (p, ht) => ({ x: p.x, y: p.y - ht * z });
+    const lerp = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+    const wallH = 33;
+    const N = sp(x0 - 0.5, y0 - 0.5), Ec = sp(x1 + 0.5, y0 - 0.5), S = sp(x1 + 0.5, y1 + 0.5), Wc = sp(x0 - 0.5, y1 + 0.5);
+    // contact shadow
+    ctx.fillStyle = "rgba(0,0,0,0.16)";
+    ctx.beginPath(); ctx.moveTo(N.x, N.y); ctx.lineTo(Ec.x, Ec.y); ctx.lineTo(S.x, S.y); ctx.lineTo(Wc.x, Wc.y); ctx.closePath(); ctx.fill();
+    // walls (two camera-facing faces) + a stone base course
+    ctx.fillStyle = th.wall;  this._quad(Wc, S, up(S, wallH), up(Wc, wallH));
+    ctx.fillStyle = th.wallR; this._quad(S, Ec, up(Ec, wallH), up(S, wallH));
+    ctx.fillStyle = th.base;  this._quad(Wc, S, up(S, 4), up(Wc, 4)); this._quad(S, Ec, up(Ec, 4), up(S, 4));
+    if (th.logs) { // horizontal log courses
+      ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = Math.max(1, z);
+      for (let kk = 1; kk <= 4; kk++) { const hh = (wallH / 5) * kk; ctx.beginPath(); ctx.moveTo(up(Wc, hh).x, up(Wc, hh).y); ctx.lineTo(up(S, hh).x, up(S, hh).y); ctx.lineTo(up(Ec, hh).x, up(Ec, hh).y); ctx.stroke(); }
+    }
+    ctx.strokeStyle = th.post; ctx.lineWidth = Math.max(2, 2.4 * z); ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(up(S, wallH).x, up(S, wallH).y); ctx.stroke(); // front corner post
+    // framed reflective window
+    const win = (ax, ay, bx, by) => {
+      const a = sp(ax, ay), bb = sp(bx, by), base = 11, hgt = 8;
+      const w0 = up(a, base), w1 = up(bb, base), t0 = up(a, base + hgt), t1 = up(bb, base + hgt);
+      ctx.fillStyle = th.trim; this._quad(lerp(w0, w1, -0.08), lerp(w0, w1, 1.08), lerp(t0, t1, 1.08), lerp(t0, t1, -0.08));
+      ctx.fillStyle = th.glass; this._quad(w0, w1, t1, t0);
+      ctx.fillStyle = "rgba(255,255,255,0.30)"; this._quad(w0, lerp(w0, w1, 0.5), lerp(t0, t1, 0.5), t0);
+      ctx.strokeStyle = th.door; ctx.lineWidth = Math.max(1, z);
+      const mh = lerp(w0, w1, 0.5), mt = lerp(t0, t1, 0.5), ml = lerp(w0, t0, 0.5), mr = lerp(w1, t1, 0.5);
+      ctx.beginPath(); ctx.moveTo(mh.x, mh.y); ctx.lineTo(mt.x, mt.y); ctx.moveTo(ml.x, ml.y); ctx.lineTo(mr.x, mr.y); ctx.stroke();
+    };
+    win(x0 + 0.12, y1 + 0.5, x0 + 0.82, y1 + 0.5);     // SW wall (left of door)
+    win(x1 + 0.5, y0 + 0.55, x1 + 0.5, y0 + 1.25);     // SE wall
+    // paneled door at the door tile (SW wall)
+    const dL = sp(door.x - 0.5, y1 + 0.5), dR = sp(door.x + 0.5, y1 + 0.5), doorH = 19;
+    ctx.fillStyle = "#1f150d"; this._quad(dL, dR, up(dR, doorH + 2), up(dL, doorH + 2));
+    const iL = lerp(dL, dR, 0.15), iR = lerp(dL, dR, 0.85);
+    ctx.fillStyle = th.door; this._quad(iL, iR, up(iR, doorH), up(iL, doorH));
+    ctx.fillStyle = "rgba(0,0,0,0.22)"; const p0 = up(iL, doorH * 0.52), p1 = up(iR, doorH * 0.52); this._quad(lerp(iL, iR, 0.22), lerp(iL, iR, 0.78), lerp(p0, p1, 0.78), lerp(p0, p1, 0.22));
+    ctx.fillStyle = th.trim; const kn = up(iR, doorH * 0.5); ctx.fillRect(kn.x - 2.4 * z, kn.y - 1.2 * z, 2.4 * z, 2.4 * z);
+    // hip roof — a small eave oversail (not a big overhang that buries the walls) + shingles + fascia
+    const o = 0.14;
+    const rW = up(sp(x0 - 0.5 - o, y1 + 0.5 + o), wallH), rS = up(sp(x1 + 0.5 + o, y1 + 0.5 + o), wallH), rE = up(sp(x1 + 0.5 + o, y0 - 0.5 - o), wallH), rN = up(sp(x0 - 0.5 - o, y0 - 0.5 - o), wallH);
+    const apex = up(sp((x0 + x1) / 2, (y0 + y1) / 2), wallH + 14);
+    ctx.fillStyle = th.roof;  this._tri(rW, rS, apex);
+    ctx.fillStyle = th.roofR; this._tri(rS, rE, apex);
+    ctx.fillStyle = th.roofE; this._tri(rE, rN, apex); this._tri(rN, rW, apex);
+    ctx.strokeStyle = "rgba(0,0,0,0.13)"; ctx.lineWidth = Math.max(1, z);
+    for (let s = 1; s <= 3; s++) { const t = s / 4, a = lerp(rW, apex, t), m = lerp(rS, apex, t), e = lerp(rE, apex, t); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(m.x, m.y); ctx.lineTo(e.x, e.y); ctx.stroke(); }
+    ctx.strokeStyle = th.trim; ctx.lineWidth = Math.max(1.5, 1.6 * z); ctx.beginPath(); ctx.moveTo(rW.x, rW.y); ctx.lineTo(rS.x, rS.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
+    // chimney
+    const cb = up(sp(x0 + 0.2, y0 + 0.2), wallH + 6);
+    ctx.fillStyle = th.base; ctx.fillRect(cb.x - 2.4 * z, cb.y - 4 * z, 5 * z, 13 * z);
+    // accents
+    if (th.flowers) { const fb = up(sp(x0 + 0.47, y1 + 0.5), 9); ctx.fillStyle = "#6a4a28"; ctx.fillRect(fb.x - 6 * z, fb.y, 12 * z, 3 * z); for (let i = 0; i < 4; i++) { ctx.fillStyle = ["#e0506a", "#f0c84a", "#d23b8a", "#fff"][i]; ctx.beginPath(); ctx.arc(fb.x - 4.5 * z + i * 3 * z, fb.y - 1 * z, 1.5 * z, 0, 7); ctx.fill(); } }
+    if (th.sign) this._shopSign(ctx, z, up(sp(door.x, y1 + 0.62), doorH + 10), th.sign);
+  }
+
+  _shopSign(ctx, z, p, kind) { // a hanging signboard above a shop door
+    ctx.fillStyle = "#2a1d11"; ctx.fillRect(p.x - 10 * z, p.y - 8 * z, 20 * z, 13 * z);
+    ctx.fillStyle = "#5a4028"; ctx.fillRect(p.x - 8.5 * z, p.y - 6.5 * z, 17 * z, 10 * z);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (kind === "bank") { ctx.fillStyle = "#e6c64e"; ctx.font = `bold ${8 * z}px sans-serif`; ctx.fillText("$", p.x, p.y - 0.5 * z); }
+    else if (kind === "store") { ctx.fillStyle = "#caa15a"; ctx.fillRect(p.x - 4 * z, p.y - 2.5 * z, 8 * z, 6 * z); ctx.fillStyle = "#8a6a3a"; ctx.fillRect(p.x - 4 * z, p.y - 2.5 * z, 8 * z, 1.6 * z); }
+    else if (kind === "armory") { ctx.strokeStyle = "#d2d6da"; ctx.lineWidth = Math.max(1.5, 1.7 * z); ctx.beginPath(); ctx.moveTo(p.x - 4 * z, p.y + 3 * z); ctx.lineTo(p.x + 4 * z, p.y - 4 * z); ctx.moveTo(p.x + 4 * z, p.y + 3 * z); ctx.lineTo(p.x - 4 * z, p.y - 4 * z); ctx.stroke(); }
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
   _player(cx, cy, z, pl) {
