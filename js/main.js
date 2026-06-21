@@ -601,6 +601,7 @@ addEventListener("keydown", (e) => {
     e.preventDefault(); return;
   }
   if (!started || connLost) return;
+  if (wardrobeOpen()) { if (e.key === "Escape" || e.key.toLowerCase() === "o") closeWardrobe(); return; } // wardrobe captures input
   if (e.target && e.target.tagName === "INPUT") return; // typing in chat/username
   const k = e.key.toLowerCase();
   keys.add(k);
@@ -622,6 +623,7 @@ addEventListener("keydown", (e) => {
   if (k === "m") { if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); }
   if (k === "n") { toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on"); }
   if (k === "l") openLeaderboard();
+  if (k === "o") { wardrobeOpen() ? closeWardrobe() : openWardrobe(); }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
@@ -2179,6 +2181,49 @@ function closeSkills() { skillsEl.classList.add("hidden"); }
 document.getElementById("skills-close").addEventListener("click", closeSkills);
 document.getElementById("skills-btn").addEventListener("click", (e) => { e.stopPropagation(); openSkills(); });
 skillsEl.addEventListener("click", (e) => { if (e.target === skillsEl) closeSkills(); });
+
+// ---------------- in-game wardrobe: recolour each body part live (server-sanitised) ----------------
+let wardrobeEl = null, wardrobeCv = null;
+function drawWardrobePreview() {
+  if (!wardrobeCv) return;
+  const g = wardrobeCv.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wardrobeCv.width, wardrobeCv.height);
+  const pc = renderer.ctx, pd = renderer.dpr; renderer.ctx = g; renderer.dpr = 1;
+  renderer._player(wardrobeCv.width / 2, wardrobeCv.height - 16, 2.6, { facing: 0, moving: false, animT: 0, appearance: player.appearance, swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0 });
+  renderer.ctx = pc; renderer.dpr = pd;
+}
+function refreshWardrobeSel() { if (wardrobeEl) wardrobeEl.querySelectorAll("button[data-key]").forEach((b) => { b.style.borderColor = player.appearance[b.dataset.key] === b.dataset.val ? "#ffd86a" : "transparent"; }); }
+function buildWardrobe() {
+  if (wardrobeEl) return;
+  wardrobeEl = document.createElement("div");
+  wardrobeEl.style.cssText = "position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);z-index:60;";
+  const box = document.createElement("div");
+  box.style.cssText = "background:#2a2620;border:2px solid #6a5a40;border-radius:10px;padding:14px 16px;width:88%;max-width:330px;max-height:88vh;overflow:auto;color:#eee;font-family:sans-serif;";
+  const head = document.createElement("div"); head.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;";
+  head.innerHTML = '<b style="font-size:16px">👕 Wardrobe</b>';
+  const x = document.createElement("button"); x.textContent = "✕"; x.style.cssText = "background:#5a4a30;border:none;color:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;"; x.addEventListener("click", closeWardrobe); head.appendChild(x);
+  box.appendChild(head);
+  wardrobeCv = document.createElement("canvas"); wardrobeCv.width = 130; wardrobeCv.height = 140; wardrobeCv.style.cssText = "display:block;margin:0 auto 10px;background:#3a4a2c;border-radius:8px;"; box.appendChild(wardrobeCv);
+  for (const key of ["skin", "hair", "hairStyle", "shirt", "pants"]) {
+    const row = document.createElement("div"); row.style.cssText = "margin:7px 0;";
+    const lbl = document.createElement("div"); lbl.textContent = LOOK_LABELS[key]; lbl.style.cssText = "font-size:12px;color:#cbb;margin-bottom:4px;"; row.appendChild(lbl);
+    const sws = document.createElement("div"); sws.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
+    for (const val of LOOKS[key]) {
+      const b = document.createElement("button"); b.dataset.key = key; b.dataset.val = val;
+      if (key === "hairStyle") { b.textContent = val; b.style.cssText = "padding:4px 8px;border-radius:6px;border:2px solid transparent;background:#4a4030;color:#fff;cursor:pointer;font-size:11px;"; }
+      else { b.style.cssText = `width:26px;height:26px;border-radius:6px;border:2px solid transparent;background:${val};cursor:pointer;`; }
+      b.addEventListener("click", () => { player.appearance[key] = val; lookEdited = true; refreshWardrobeSel(); drawWardrobePreview(); if (net.connected) net.sendAppearance(player.appearance); saveGame(); });
+      sws.appendChild(b);
+    }
+    row.appendChild(sws); box.appendChild(row);
+  }
+  wardrobeEl.appendChild(box);
+  wardrobeEl.addEventListener("click", (e) => { if (e.target === wardrobeEl) closeWardrobe(); });
+  document.body.appendChild(wardrobeEl);
+}
+function openWardrobe() { buildWardrobe(); refreshWardrobeSel(); drawWardrobePreview(); wardrobeEl.style.display = "flex"; }
+function closeWardrobe() { if (wardrobeEl) wardrobeEl.style.display = "none"; }
+function wardrobeOpen() { return wardrobeEl && wardrobeEl.style.display === "flex"; }
+document.getElementById("wardrobe-btn").addEventListener("click", (e) => { e.stopPropagation(); wardrobeOpen() ? closeWardrobe() : openWardrobe(); });
 
 // ---------------- quests panel + tracker ----------------
 const questsEl = document.getElementById("quests");
