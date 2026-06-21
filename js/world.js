@@ -323,6 +323,29 @@ export class World {
     if (this.inBounds(this.spinner.x, this.spinner.y)) { const i = this.idx(this.spinner.x, this.spinner.y); this.props[i] = null; this.ground[i] = T.STONE; }
 
     this.bed = null; // the bed lives inside the house now
+
+    // ---- skill-teacher NPCs + their occupation homes, placed near their resource ----
+    // (added LAST so the homes sit on top of the finished biome terrain). Each teacher
+    // hands you the skill's tool and is rendered as a player-style character.
+    const teachers = [
+      { hx: 44, hy: 39, model: "cottage", nx: 44, ny: 43, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
+      { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
+      { hx: 12, hy: 36, model: "hut",     nx: 13, ny: 40, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
+      { hx: 50, hy: 41, model: "hut",     nx: 48, ny: 43, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
+      { hx: 33, hy: 42, model: "cottage", nx: 36, ny: 44, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 },  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
+    ];
+    this.npcs = [{ x: this.npc.x, y: this.npc.y, name: this.npc.name, role: "tutor", look: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" }, beard: true }];
+    for (const t of teachers) {
+      const foot = 3;
+      for (let y = t.hy - 1; y <= t.hy + foot; y++) for (let x = t.hx - 1; x <= t.hx + foot; x++) { // clear an apron
+        if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
+      }
+      for (let y = t.hy; y < t.hy + foot; y++) for (let x = t.hx; x < t.hx + foot; x++) if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE; // foundation
+      const b = { x: t.hx, y: t.hy, foot, model: t.model };
+      this.houses.push(b);
+      this.doors.push({ x: t.hx + (foot >> 1), y: t.hy + foot - 1, model: t.model });
+      this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
+    }
   }
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }
@@ -336,7 +359,7 @@ export class World {
     if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree" || p.type === "shack")) return true;
     if (this.fountain && Math.abs(x - this.fountain.x) <= 1 && Math.abs(y - this.fountain.y) <= 1) return true; // fountain basin
     if (this.spinner && x === this.spinner.x && y === this.spinner.y) return true; // casino wheel (interact adjacent)
-    if (this.npc && x === this.npc.x && y === this.npc.y) return true; // tutorial guide (interact adjacent)
+    if (this.npcs) { for (const n of this.npcs) if (x === n.x && y === n.y) return true; } // NPCs (interact adjacent)
     // (bin/trader/bank interaction tiles are walkable now — no floating stalls; you trade
     //  by standing near each shop's door, proximity-checked client-side)
     // the house body is solid except its doorway

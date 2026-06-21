@@ -45,8 +45,9 @@ const player = {
   stats: { chop: 0, mine: 0, fish: 0, harvest: 0, cook: 0, kill: 0, mount: 0 }, // lifetime totals for badges
   badges: {}, // earned badge ids
   shackAt: null, // {x,y} of your placed shack (1 per player)
+  tools: { hand: true }, // owned tools — the rest are given by skill-teacher NPCs
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
-  equip: { kind: "tool", tool: "hoe" }, // what's shown in the hand
+  equip: { kind: "tool", tool: "hand" }, // what's shown in the hand (start empty-handed; tools are earned)
   health: 100, maxHealth: 100,
   energy: 100, maxEnergy: 100,
   weaponTier: 0, armorTier: 0,
@@ -323,7 +324,7 @@ function updateFishing(dt) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 7; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 8; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -339,7 +340,7 @@ function saveGame() {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, gen: GEN_VERSION, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
-      mount: player.mount, stats: player.stats, badges: player.badges, shackAt: player.shackAt,
+      mount: player.mount, stats: player.stats, badges: player.badges, shackAt: player.shackAt, tools: player.tools,
       weaponTier: player.weaponTier, armorTier: player.armorTier,
       weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
       skills: player.skills, quests,
@@ -381,6 +382,7 @@ function loadGame() {
     if (d.stats) Object.assign(player.stats, d.stats);
     if (d.badges) player.badges = d.badges;
     player.shackAt = d.shackAt || null;
+    if (d.tools) player.tools = d.tools;
     player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
     inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
     inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
@@ -595,11 +597,19 @@ canvas.addEventListener("wheel", (e) => {
   }
 }, { passive: false });
 
-// select a hotbar tool and equip it in hand
+// select a hotbar tool and equip it in hand (locked tools must be earned from a teacher NPC)
 function selectTool(i) {
+  const t = TOOLS[i];
+  if (!player.tools[t.id]) { playSfx("hurt"); toast(`🔒 You don't have the ${t.lbl} yet — find its teacher`); return; }
   selectedTool = i;
-  player.equip = { kind: "tool", tool: TOOLS[i].id };
+  player.equip = { kind: "tool", tool: t.id };
   updateHotbar();
+}
+// grant a tool from an NPC
+function giveTool(id) {
+  if (player.tools[id]) return false;
+  player.tools[id] = true; buildHotbar(); updateHotbar(); saveGame();
+  return true;
 }
 
 // ---- touch / mobile ----
@@ -1202,7 +1212,8 @@ function update(dt) {
   const tool = TOOLS[selectedTool].id;
   env.targetValid = inRange(tt.x, tt.y) && activeWorld.inBounds(tt.x, tt.y) && validForTool(tool, tt);
   env.navMark = player.nav ? { x: player.nav.x, y: player.nav.y } : null; // click-to-walk destination marker
-  env.npcActive = quests.tutorialStep < TUTORIAL.length; // show the guide's "!" while the tutorial is unfinished
+  // mark each NPC with a "!" when it still has something for you (a tool, or the tutorial)
+  if (world.npcs) for (const n of world.npcs) n._gift = n.role === "tutor" ? (quests.tutorialStep < TUTORIAL.length) : !!(n.tools && n.tools.some((t) => !player.tools[t]));
 
   updateHud();
   updateContextHint();
@@ -1302,11 +1313,14 @@ function updateHotbar() {
     d.classList.toggle("active", i === selectedTool);
     const lbl = d.querySelector(".lbl");
     const qty = d.querySelector(".qty");
+    const locked = !player.tools[tool.id];
+    d.classList.toggle("locked", locked);
+    d.style.opacity = locked ? "0.4" : "";
     if (tool.id === "seed") {
-      lbl.textContent = CROPS[inv.selectedSeed].name;
-      qty.textContent = inv.seeds[inv.selectedSeed];
+      lbl.textContent = locked ? "🔒" : CROPS[inv.selectedSeed].name;
+      qty.textContent = locked ? "" : inv.seeds[inv.selectedSeed];
     } else {
-      lbl.textContent = tool.lbl;
+      lbl.textContent = locked ? "🔒" : tool.lbl;
       qty.textContent = "";
     }
   });
@@ -1564,7 +1578,8 @@ function renderLeaderboard(rows) {
 }
 
 // ---- casino spinner (free spin every 12h; server-authoritative when online) ----
-function nearNpc() { return !inside && world.npc && Math.hypot(world.npc.x - player.gx, world.npc.y - player.gy) <= 1.8; }
+function currentNpc() { return (!inside && world.npcs) ? world.npcs.find((n) => Math.hypot(n.x - player.gx, n.y - player.gy) <= 1.8) : null; }
+function nearNpc() { return !!currentNpc(); }
 // ---- RuneScape-style NPC dialog box (portrait + name + click-through pages + options) ----
 let dlg = null, convo = null;
 function drawPortrait(canvas) { // player-style elder — matches the in-world Rowan
@@ -1627,14 +1642,37 @@ function selectOption(o) {
   else closeDialog();
 }
 function closeDialog() { dialogOpen = false; convo = null; if (dlg) dlg.el.style.display = "none"; }
+const ROLE_TEACH = {
+  farming:     ["Till soil, plant a seed, water it, and harvest once it's ripe.", "Sell your crops at the market or the store for coin."],
+  woodcutting: ["Equip the axe and chop a tree — the forest regrows in time.", "Logs sell well, or save them to build a campfire or shack."],
+  mining:      ["Swing the pickaxe at a rock for stone, and sometimes coal or flint.", "Stone and coal fetch a fair price at the market."],
+  fishing:     ["Stand at the water's edge with the rod and cast. Patience lands the big ones.", "Cook your catch over a fire for a hearty meal."],
+  cooking:     ["Light a campfire (flint + wood), then cook raw fish or meat on it.", "Cooked food restores far more than raw — and sells for more, too."],
+};
+const ROLE_GREET = { farming: "I'm Maren — I tend these fields.", woodcutting: "Bjorn's the name — I fell the forest's trees.", mining: "Doran, miner of these hills.", fishing: "Wren — I know every ripple of this water.", cooking: "Pol, the cook. Hungry, traveller?" };
 function talkToNpc() {
-  const step = TUTORIAL[quests.tutorialStep];
-  const intro = ["Well met, traveller. I am Elder Rowan, keeper of Mytharus."];
-  if (step) intro.push(`Your next task: ${step.desc.split(" (")[0]}. See it done and I'll reward you ${step.gold} coins.`);
-  else intro.push("You've learned the ways of the valley. The realms beyond are yours to roam.");
-  openDialog(world.npc.name || "Elder Rowan", intro, [
-    { label: "What lies beyond town?", reply: ["Four roads leave the square: snow to the west, green pastures east, desert south — and the wilds to the north.", "In the wilds, monsters roam and the fallen drop their belongings. Go armed, or not at all."] },
-    { label: "How do I earn coin?", reply: ["Chop wood, mine the rocks, fish the ponds, and raise crops.", "Sell your haul at the market or the shops by the fountain — and the wheel pays a prize each day."] },
+  const npc = currentNpc(); if (!npc) return;
+  if (npc.role === "tutor") {
+    const step = TUTORIAL[quests.tutorialStep];
+    const intro = ["Well met, traveller. I am Elder Rowan, keeper of Mytharus."];
+    intro.push("Each trade has a teacher: seek Maren for farming, Bjorn for the axe, Doran for the pickaxe, Wren for the rod. They'll set you up.");
+    if (step) intro.push(`Your next task: ${step.desc.split(" (")[0]}. See it done for ${step.gold} coins.`);
+    openDialog(npc.name, intro, [
+      { label: "Where do I find the teachers?", reply: ["Maren farms just south of here. Bjorn's lodge is east among the trees, Doran's hut west in the crags, and Wren's by the water.", "Visit each and they'll hand you the tools of their trade."] },
+      { label: "How do I earn coin?", reply: ["Gather wood, stone, fish and crops, then sell at the market or the shops by the fountain. The wheel pays a prize each day, too."] },
+      { label: "Farewell.", reply: null },
+    ]);
+    return;
+  }
+  // skill teacher — hand over their tools on this visit, then teach
+  const teach = ROLE_TEACH[npc.role] || ["..."];
+  const intro = [ROLE_GREET[npc.role] || "Well met."];
+  const gave = [];
+  if (npc.tools) for (const t of npc.tools) if (giveTool(t)) gave.push((TOOLS.find((x) => x.id === t) || {}).lbl || t);
+  if (gave.length) { intro.push(`Here — take the ${gave.join(" + ")}. ${teach[0]}`); playSfx("coin"); flash(`Received: ${gave.join(", ")}`); }
+  else intro.push(`Back again? ${teach[0]}`);
+  openDialog(npc.name, intro, [
+    { label: `Teach me ${npc.role}.`, reply: teach },
     { label: "Farewell.", reply: null },
   ]);
 }

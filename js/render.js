@@ -452,7 +452,7 @@ export class Renderer {
     //  you still trade by standing near each shop's door. Interaction is proximity-based.)
     if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
     if (world.spinner) ents.push({ d: world.spinner.x + world.spinner.y, gx: world.spinner.x, gy: world.spinner.y, kind: "spinner" });
-    if (world.npc && !env.inside) ents.push({ d: world.npc.x + world.npc.y + 0.04, gx: world.npc.x, gy: world.npc.y, kind: "npc", data: world.npc });
+    if (world.npcs && !env.inside) for (const n of world.npcs) ents.push({ d: n.x + n.y + 0.04, gx: n.x, gy: n.y, kind: "npc", data: n });
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
       // the porch / front-left (lower x+y than the door) still draws in front of the
@@ -1591,24 +1591,25 @@ export class Renderer {
   _npc(cx, cy, z, npc, env) {
     const ctx = this.ctx;
     const by = cy - Math.sin((this._now || 0) * 1.6 + cx * 0.1) * 0.8 * z; // faint idle sway (alive, not a statue)
-    // render EXACTLY like a player (same body/limbs), just in elder colours
+    // render EXACTLY like a player (same body/limbs), in this NPC's colours
+    const look = npc.look || { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" };
     const pl = {
-      appearance: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" },
-      moving: false, animT: 0, facing: 0, swingT: 0, swingMax: 0.3, swingTool: null,
+      appearance: look, moving: false, animT: 0, facing: 0, swingT: 0, swingMax: 0.3, swingTool: null,
       equip: { kind: "tool", tool: "hand" }, weaponTier: 0, armorTier: 0, mount: null,
     };
     this._player(cx, by, z, pl);
-    // grey beard on the front face (same anchor _face uses for facing 0)
-    const fx = cx - 4.5 * z, fy = by - 18 * z;
-    ctx.fillStyle = "#e4ded0";
-    ctx.fillRect(fx - 3 * z, fy + 1.5 * z, 6.5 * z, 6 * z);
-    ctx.fillRect(fx - 2 * z, fy + 7 * z, 4 * z, 2.2 * z);
+    if (npc.beard) { // grey beard on the front face (same anchor _face uses for facing 0)
+      const fx = cx - 4.5 * z, fy = by - 18 * z;
+      ctx.fillStyle = look.hair || "#e4ded0";
+      ctx.fillRect(fx - 3 * z, fy + 1.5 * z, 6.5 * z, 6 * z);
+      ctx.fillRect(fx - 2 * z, fy + 7 * z, 4 * z, 2.2 * z);
+    }
     const name = npc.name || "Guide";
     ctx.font = `${Math.max(9, 9 * z)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const tw = ctx.measureText(name).width;
     ctx.fillStyle = "rgba(18,20,16,0.62)"; ctx.fillRect(cx - tw / 2 - 4, by - 34 * z, tw + 8, 12 * z);
     ctx.fillStyle = "#e3e7d6"; ctx.fillText(name, cx, by - 28 * z);
-    if (env && env.npcActive) { ctx.fillStyle = "#ffe14a"; ctx.font = `bold ${Math.max(12, 13 * z)}px sans-serif`; ctx.fillText("!", cx, by - 42 * z - Math.abs(Math.sin((this._now || 0) * 4)) * 2 * z); }
+    if (npc._gift) { ctx.fillStyle = "#ffe14a"; ctx.font = `bold ${Math.max(12, 13 * z)}px sans-serif`; ctx.fillText("!", cx, by - 42 * z - Math.abs(Math.sin((this._now || 0) * 4)) * 2 * z); }
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
