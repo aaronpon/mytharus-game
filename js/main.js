@@ -1667,6 +1667,46 @@ async function beginGame(name, token) {
   return true;
 }
 
+// ---- post-login dashboard (lobby): updates / status / level, then "Play Now" (RuneScape-style) ----
+function dashTotalLevel() {
+  try { const d = JSON.parse(lsGet(SAVE_KEY) || "{}"); if (!d.skills) return null; let t = 0; for (const s of SKILLS) t += skillLevel(Math.floor((d.skills[s.id] || {}).xp || 0)); return t; } catch { return null; }
+}
+function showDashboard(name, token) {
+  let el = document.getElementById("dashboard");
+  if (!el) {
+    el = document.createElement("div"); el.id = "dashboard";
+    el.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1a2a1a,#0c140e);font-family:Georgia,serif;color:#eee";
+    el.innerHTML = `<div style="background:rgba(38,32,22,0.94);border:2px solid #6b5232;border-radius:14px;padding:22px 26px;max-width:440px;width:92%;box-shadow:0 12px 44px #000b">
+      <div style="text-align:center;font-size:32px;font-weight:800;color:#ffe09a;text-shadow:0 2px 6px #000;letter-spacing:1px">Mytharus</div>
+      <div id="dash-welcome" style="text-align:center;color:#cbe0b0;margin:4px 0 16px;font-size:15px"></div>
+      <div style="font-weight:700;color:#ffd24a;margin-bottom:6px;font-size:14px">📜 Latest Updates</div>
+      <ul id="dash-news" style="margin:0 0 16px;padding-left:20px;font-size:13px;line-height:1.55;color:#dcd2c0"></ul>
+      <div id="dash-status" style="text-align:center;font-size:13px;color:#9fd08a;margin-bottom:14px">● Server online</div>
+      <button id="dash-play" style="display:block;width:100%;padding:14px;font-size:19px;font-weight:800;font-family:Georgia,serif;background:linear-gradient(#3a8a4a,#2c6c38);color:#fff;border:none;border-radius:10px;cursor:pointer;box-shadow:0 4px 0 #205028">▶  Play Now</button>
+    </div>`;
+    document.body.appendChild(el);
+  }
+  const NEWS = [
+    "⛏️ The Mines: enter by Doran the Miner to dig coal, iron & gold ore.",
+    "🖱️ Click a resource to auto-gather; click a mob to chase & fight it.",
+    "📊 RuneScape-style skills (K) — Mining, Woodcutting, Fishing, Combat, Cooking, Farming.",
+    "🎣 Fish the east pond; 🏪 trade on the player market (M); 👕 customise your look (O).",
+    "🗺️ Explore Frostpeak, The Dunes, Greenwood & The Wilderness (PvP up north).",
+  ];
+  el.querySelector("#dash-news").innerHTML = NEWS.map((n) => `<li>${n}</li>`).join("");
+  const tl = dashTotalLevel();
+  el.querySelector("#dash-welcome").textContent = `Welcome, ${name}` + (tl ? ` — Total Level ${tl}` : " — new adventurer");
+  el.querySelector("#dash-status").innerHTML = "● Server online";
+  el.style.display = "flex";
+  const play = el.querySelector("#dash-play");
+  play.onclick = async () => {
+    play.disabled = true; play.textContent = "Entering…";
+    const ok = await beginGame(name, token);
+    if (ok) el.style.display = "none";
+    else { play.disabled = false; play.textContent = "▶  Play Now"; el.querySelector("#dash-status").innerHTML = '<span style="color:#e87b5b">● Couldn\'t reach the server — try again</span>'; }
+  };
+}
+
 startBtn.addEventListener("click", async () => {
   if (startBtn.disabled) return;
   const u = usernameEl.value.trim(), p = passwordEl.value;
@@ -1683,8 +1723,8 @@ startBtn.addEventListener("click", async () => {
       const d = await resp.json();
       if (d.token) {
         saveAuth(d.token, d.name || u);
-        const ok = await beginGame(d.name || u, d.token);
-        if (!ok) { clearAuth(); loginErr.textContent = "Couldn't reach the game server — try again"; startBtn.textContent = label; refreshStart(); }
+        startBtn.textContent = label; refreshStart();
+        showDashboard(d.name || u, d.token); // show the lobby; "Play Now" enters the game
         return;
       }
     }
@@ -2584,6 +2624,6 @@ window.__mytharus = {
 {
   const a = loadAuth();
   if (a && tokenValid(a.token)) {
-    beginGame(a.name, a.token).then((ok) => { if (!ok) loginErr.textContent = "Couldn't reach the server — sign in to retry"; });
+    showDashboard(a.name, a.token); // remembered session -> straight to the lobby (Play Now enters)
   } else if (a) clearAuth();
 }
