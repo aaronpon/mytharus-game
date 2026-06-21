@@ -2202,7 +2202,8 @@ function renderSkills() {
     return `<div title="${s.name} · Level ${l}/${SKILL_CAP}&#10;${xp.toLocaleString()} XP&#10;${toNext}" style="display:flex;align-items:center;gap:7px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:7px 8px;cursor:default">
       <img src="${SKILL_ICONS[s.id] || ""}" width="24" height="24" alt="${s.name}" style="image-rendering:pixelated;flex:0 0 auto;filter:drop-shadow(0 1px 1px #000)">
       <span style="display:flex;flex-direction:column;line-height:1.1;flex:1;min-width:0">
-        <span style="color:#ffd24a;font-weight:700;font-size:16px;text-shadow:0 1px 0 #000">${l}<span style="color:#9a8048;font-size:11px;font-weight:600">/${SKILL_CAP}</span></span>
+        <span style="color:#e8dcc0;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 0 #000">${s.name}</span>
+        <span style="color:#ffd24a;font-weight:700;font-size:15px;text-shadow:0 1px 0 #000;margin-top:1px">${l}<span style="color:#9a8048;font-size:11px;font-weight:600">/${SKILL_CAP}</span></span>
         <span style="height:4px;background:#15110a;border-radius:2px;overflow:hidden;margin-top:4px"><i style="display:block;height:100%;width:${pct}%;background:linear-gradient(#7fe04a,#4fa030)"></i></span>
       </span>
     </div>`;
