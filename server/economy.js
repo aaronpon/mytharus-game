@@ -136,6 +136,20 @@ export function makeFire(acct, flintCost, woodCost) {
   if ((acct.inv.items.flint || 0) < flintCost || (acct.inv.items.wood || 0) < woodCost) return false;
   acct.inv.items.flint -= flintCost; acct.inv.items.wood -= woodCost; return true;
 }
+// place a buildable structure: validate + deduct its cost, track a per-type count
+export function build(acct, type, cost) {
+  const inv = acct.inv; inv.structures = inv.structures || {};
+  for (const k in cost) if ((inv.items[k] || 0) < cost[k]) return false;
+  for (const k in cost) inv.items[k] -= cost[k];
+  inv.structures[type] = (inv.structures[type] || 0) + 1; return true;
+}
+// pick a structure back up: only if you have one of that type, then refund
+export function unbuild(acct, type, refund) {
+  const inv = acct.inv; inv.structures = inv.structures || {};
+  if (!(inv.structures[type] > 0)) return false;
+  inv.structures[type]--; for (const k in refund) inv.items[k] = (inv.items[k] || 0) + refund[k];
+  return true;
+}
 export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable materials
   let total = 0;
   for (const c in acct.inv.produce) { const n = acct.inv.produce[c] || 0; if (n > 0) { total += n * ((CROPS[c] || {}).sell || 0); acct.inv.produce[c] = 0; } }

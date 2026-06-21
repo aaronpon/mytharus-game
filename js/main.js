@@ -42,6 +42,9 @@ const player = {
   moveT: 0, stepDist: 1,
   nav: null, // {x,y} tap-to-walk goal
   mount: null, // current mount type (e.g. "horse") — faster movement; rare mob drop
+  stats: { chop: 0, mine: 0, fish: 0, harvest: 0, cook: 0, kill: 0, mount: 0 }, // lifetime totals for badges
+  badges: {}, // earned badge ids
+  shackAt: null, // {x,y} of your placed shack (1 per player)
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
   equip: { kind: "tool", tool: "hoe" }, // what's shown in the hand
   health: 100, maxHealth: 100,
@@ -336,7 +339,7 @@ function saveGame() {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, gen: GEN_VERSION, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
-      mount: player.mount,
+      mount: player.mount, stats: player.stats, badges: player.badges, shackAt: player.shackAt,
       weaponTier: player.weaponTier, armorTier: player.armorTier,
       weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
       skills: player.skills, quests,
@@ -375,6 +378,9 @@ function loadGame() {
     if (typeof d.health === "number") player.health = d.health;
     if (typeof d.energy === "number") player.energy = d.energy;
     player.mount = d.mount || null;
+    if (d.stats) Object.assign(player.stats, d.stats);
+    if (d.badges) player.badges = d.badges;
+    player.shackAt = d.shackAt || null;
     player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
     inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
     inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
@@ -432,8 +438,32 @@ const DAILY_POOL = [
   { event: "harvest", verb: "Harvest", noun: "crops", min: 4, max: 9, per: 8, skill: "farming" },
   { event: "cook", verb: "Cook", noun: "food", min: 3, max: 7, per: 9, skill: "cooking" },
   { event: "kill", verb: "Defeat", noun: "monsters", min: 3, max: 7, per: 14, skill: "combat" },
+  { event: "mine", verb: "Mine", noun: "rocks for coal", min: 6, max: 14, per: 7, skill: "mining" },
 ];
 const quests = { tutorialStep: 0, daily: [], dailyDay: -1 };
+
+// ---- badges: lifetime achievement milestones (one-time, persistent) ----
+const BADGES = [
+  { id: "lumberjack", name: "🪓 Lumberjack", desc: "Chop 100 trees", stat: "chop", n: 100, gold: 300 },
+  { id: "miner", name: "⛏️ Prospector", desc: "Mine 100 rocks", stat: "mine", n: 100, gold: 300 },
+  { id: "angler", name: "🎣 Angler", desc: "Catch 60 fish", stat: "fish", n: 60, gold: 300 },
+  { id: "farmer", name: "🌾 Farmhand", desc: "Harvest 120 crops", stat: "harvest", n: 120, gold: 300 },
+  { id: "chef", name: "🍳 Chef", desc: "Cook 60 dishes", stat: "cook", n: 60, gold: 300 },
+  { id: "slayer", name: "⚔️ Slayer", desc: "Defeat 100 monsters", stat: "kill", n: 100, gold: 500 },
+  { id: "rider", name: "🐴 Rider", desc: "Tame your first mount", stat: "mount", n: 1, gold: 200 },
+  { id: "tycoon", name: "💰 Tycoon", desc: "Hold $5,000 at once", stat: "gold", n: 5000, gold: 0 },
+];
+function checkBadges() {
+  for (const b of BADGES) {
+    if (player.badges[b.id]) continue;
+    const have = b.stat === "gold" ? inv.money : (player.stats[b.stat] || 0);
+    if (have >= b.n) {
+      player.badges[b.id] = true;
+      if (b.gold) inv.money += b.gold;
+      playSfx("levelup"); toast(`🏆 Badge earned: ${b.name}${b.gold ? ` (+$${b.gold})` : ""}`);
+    }
+  }
+}
 function rollDailies(day) {
   const pool = DAILY_POOL.slice(), picks = [];
   for (let i = 0; i < 3 && pool.length; i++) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
@@ -444,6 +474,7 @@ function rollDailies(day) {
   quests.dailyDay = day;
 }
 questHook = (event) => {
+  if (event in player.stats) { player.stats[event]++; checkBadges(); } // lifetime totals -> badges
   const step = TUTORIAL[quests.tutorialStep];
   if (step && step.event === event) {
     inv.money += step.gold; quests.tutorialStep++;
@@ -514,6 +545,7 @@ addEventListener("keydown", (e) => {
   if (k === "e") interact();
   if (k === "b") buySeed();
   if (k === "c") makeFire();
+  if (k === "h") makeShack();
   if (k === " " || k === "z") trySleep();
   if (k === "-" || k === "_") cam.zoom = Math.max(0.5, +(cam.zoom - 0.1).toFixed(2));
   if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
@@ -740,21 +772,38 @@ function makeFire() {
   const f = frontTile();
   if (!world.inBounds(f.x, f.y)) return;
   const i = world.idx(f.x, f.y);
-  // toggle: if your campfire is in front, PICK IT UP (refund half the wood)
+  // toggle: if your campfire is in front, PICK IT UP (server refunds 1 wood)
   if (world.props[i] && world.props[i].type === "campfire") {
     world.props[i] = null;
-    const back = Math.floor(FIRE_COST.wood / 2);
-    inv.wood += back;
-    playSfx("plant"); flash(`Picked up the campfire (+${back} wood)`); updateHud();
-    saveGame(); return;
+    econAct("econ_unbuild", { type: "fire" }, () => { inv.wood += 1; });
+    playSfx("plant"); flash("Picked up the campfire (+1 wood)"); saveGame(); return;
   }
   // otherwise place a new one
   if (inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood) { flash(`Need ${FIRE_COST.flint} flint + ${FIRE_COST.wood} wood (mine rocks for flint)`); return; }
   if (world.props[i] || world.isSolid(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("No room for a fire there"); return; }
   world.props[i] = { type: "campfire", placed: true };
-  econAct("econ_fire", null, () => { inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood; });
+  econAct("econ_build", { type: "fire" }, () => { inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood; });
   playSfx("fire"); flash("Made a campfire — cook here, or face it + press again to pick it up"); spawnParticles(f.x, f.y, "#e8902a", 12, 22);
   saveGame();
+}
+const SHACK_COST = { wood: 50, stone: 20 };
+function makeShack() {
+  if (inside) { flash("Can't build indoors"); return; }
+  const f = frontTile();
+  if (!world.inBounds(f.x, f.y)) return;
+  const i = world.idx(f.x, f.y);
+  // toggle: face your shack + press H to pack it up (server refunds half)
+  if (world.props[i] && world.props[i].type === "shack") {
+    world.props[i] = null; player.shackAt = null;
+    econAct("econ_unbuild", { type: "shack" }, () => { inv.wood += SHACK_COST.wood >> 1; inv.stone += SHACK_COST.stone >> 1; });
+    playSfx("plant"); flash("Packed up your shack (refunded half)"); saveGame(); return;
+  }
+  if (player.shackAt) { flash("You can only have one shack — go pack up the old one"); return; }
+  if (inv.wood < SHACK_COST.wood || inv.stone < SHACK_COST.stone) { flash(`Need ${SHACK_COST.wood} wood + ${SHACK_COST.stone} stone`); return; }
+  if (world.props[i] || world.isSolid(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("No room for a shack there"); return; }
+  world.props[i] = { type: "shack" }; player.shackAt = { x: f.x, y: f.y };
+  econAct("econ_build", { type: "shack" }, () => { inv.wood -= SHACK_COST.wood; inv.stone -= SHACK_COST.stone; });
+  playSfx("fire"); flash("Built a shack! Face it + press H to pack it up."); spawnParticles(f.x, f.y, "#8a5e34", 14, 26); saveGame();
 }
 function nearFire() {
   if (inside) return false;
@@ -1208,6 +1257,7 @@ function updateHud() {
   elTime.textContent = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
   elSeason.textContent = env.season;
   elCash.textContent = `$${inv.money}`;
+  if (player.badges && !player.badges.tycoon && inv.money >= 5000) checkBadges(); // wealth milestone
 }
 
 function buildHotbar() {
@@ -1454,6 +1504,7 @@ const MOUNTS = ["horse", "stag", "boar"];
 function grantMount() {
   if (player.mount) return;
   player.mount = MOUNTS[Math.floor(Math.random() * MOUNTS.length)];
+  player.stats.mount = 1; checkBadges();
   playSfx("levelup"); toast(`🐴 You tamed a ${player.mount}! Faster travel — /dismount to release.`);
   saveGame();
 }
@@ -1497,9 +1548,11 @@ function handleCommand(text) {
     const names = [username, ...net.others().map((o) => o.name)].filter(Boolean);
     toast(`👥 Here (${names.length}): ${names.join(", ")}`);
   } else if (cmd === "help") {
-    toast("Commands: /who · /top · /pickup · /dismount · /sound · /help");
+    toast("Commands: /who · /top · /shack · /pickup · /dismount · /sound · /help");
   } else if (cmd === "pickup") {
     makeFire(); // toggles: picks up a campfire you're facing
+  } else if (cmd === "shack" || cmd === "build") {
+    makeShack();
   } else if (cmd === "dismount") {
     if (player.mount) dismount(); else toast("You're not mounted");
   } else if (cmd === "sound" || cmd === "mute") {
@@ -1829,6 +1882,12 @@ function renderQuests() {
   if (quests.daily.length) for (const q of quests.daily) {
     html += `<div class="q-row ${q.done ? "done" : ""}"><div class="q-check">${q.done ? "✅" : "⬜"}</div><div class="q-text">${q.label}</div><div class="q-prog">${Math.min(q.count, q.target)}/${q.target}</div><div class="q-reward">+$${q.gold}</div></div>`;
   } else html += `<div class="q-prog">New dailies each morning — sleep in your bed.</div>`;
+  html += `<div class="q-section">Badges</div>`;
+  for (const b of BADGES) {
+    const got = !!player.badges[b.id];
+    const have = b.stat === "gold" ? inv.money : (player.stats[b.stat] || 0);
+    html += `<div class="q-row ${got ? "done" : ""}"><div class="q-check">${got ? "🏆" : "🔒"}</div><div class="q-text">${b.name} — ${b.desc}</div><div class="q-prog">${got ? "earned" : Math.min(have, b.n) + "/" + b.n}</div></div>`;
+  }
   questsBody.innerHTML = html;
 }
 function updateTracker() {

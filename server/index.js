@@ -14,6 +14,9 @@ import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
 import * as econ from "./economy.js";
 
 const FIRE_FLINT = 1, FIRE_WOOD = 3; // campfire cost (mirrors client FIRE_COST)
+// buildable structures: cost to place, refund on pick-up (mirrors client)
+const BUILD_COST = { fire: { flint: 1, wood: 3 }, shack: { wood: 50, stone: 20 } };
+const BUILD_REFUND = { fire: { wood: 1 }, shack: { wood: 25, stone: 10 } };
 
 const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (mirrors client WEAPONS)
 const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
@@ -289,6 +292,8 @@ class MytharusRoom extends Room {
     this.onMessage("econ_plant", this.onEcon((p, a, m) => econ.plantSeed(a, String(m.crop || ""))));
     this.onMessage("econ_cook", this.onEcon((p, a, m) => econ.cook(a, String(m.id || ""))));
     this.onMessage("econ_fire", this.onEcon((p, a) => econ.makeFire(a, FIRE_FLINT, FIRE_WOOD)));
+    this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
+    this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
     this.onMessage("econ_consume", this.onEcon((p, a, m) => econ.take(a, String(m.id || ""), 1))); // eat one
     // trade with the NPC stall / blacksmith (uses the same server coins as the market)
     this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));

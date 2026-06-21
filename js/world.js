@@ -332,7 +332,7 @@ export class World {
     if (this.isWater(x, y)) return true;
     if (this.ground[this.idx(x, y)] === T.LAVA) return true; // can't walk on lava
     const p = this.props[this.idx(x, y)];
-    if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree")) return true;
+    if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree" || p.type === "shack")) return true;
     if (this.fountain && Math.abs(x - this.fountain.x) <= 1 && Math.abs(y - this.fountain.y) <= 1) return true; // fountain basin
     if (this.spinner && x === this.spinner.x && y === this.spinner.y) return true; // casino wheel (interact adjacent)
     // (bin/trader/bank interaction tiles are walkable now — no floating stalls; you trade

@@ -836,6 +836,11 @@ export class Renderer {
       this._mushroom(cx, cy, z, p.variant || 0);
     } else if (p.type === "deadtree") {
       this._deadtree(cx, cy, z);
+    } else if (p.type === "shack") {
+      this._shadow(cx, cy, z, 12);                              // render as a small cabin (reuses the building model)
+      const E = Math.max(3, Math.round(z * 4));
+      const spr = voxelSprite("shack_mdl", BUILDING_MODELS.cabin, 2, E);
+      if (spr) this.ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
     } else if (p.type === "rock") {
       const v = (p.variant || 0) % 4;
       this._shadow(cx, cy, z, 10);
