@@ -585,6 +585,15 @@ export class Renderer {
       ctx.fillStyle = lg; ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
 
+    // ---- auto-mine progress bar over the resource being gathered ----
+    if (env.gather) {
+      const gw = gridToWorld(env.gather.x, env.gather.y), gs = cam.worldToScreen(gw.x, gw.y);
+      const bw = 28 * z, bh = 5 * z, bx = gs.x - bw / 2, by = gs.y - 30 * z;
+      ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
+      ctx.fillStyle = "#1c1c1c"; ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = "#7ad06a"; ctx.fillRect(bx, by, bw * env.gather.frac, bh);
+    }
+
     // ---- cave gloom: torch-lit darkness when underground ----
     if (env.inCave) {
       const pw = gridToWorld(player.gx, player.gy), ps = cam.worldToScreen(pw.x, pw.y), cy0 = ps.y - 10 * z;

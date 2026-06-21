@@ -101,6 +101,8 @@ function gainXp(id, amount) {
 }
 let questHook = null; // set by the quest system (B) to observe progress
 let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
+let gathering = null;   // active timed auto-mine: { x, y, kind, dur, t, swingAt }
+let pendingGather = null; // a clicked resource to start mining once we walk up to it
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
 let regrowAccum = 0;
@@ -320,6 +322,53 @@ function updateFishing(dt) {
   fishing.t += dt;
   if (fishing.state === "wait" && fishing.t >= fishing.biteAt) { fishing.state = "bite"; fishing.t = 0; flash("Bite! Tap / click to hook!"); }
   else if (fishing.state === "bite" && fishing.t > 1.0) { fishing = null; flash("It got away…"); }
+}
+
+// ---------------- timed auto-gather (RuneScape-style: click a resource, auto-walk + mine) ----------------
+// Base seconds to harvest each resource; ores scale up by type. Clicking faster can't speed it
+// (it's purely timer-driven) — that's the auto-clicker cap. Skill level (and, later, pickaxe tier)
+// shortens it.
+const GATHER_BASE = { wood: 2.0, stone: 2.0, coal: 3.0, iron: 4.0, gold: 5.0, berry: 1.2 };
+function gatherKindAt(t) {
+  if (!activeWorld.inBounds(t.x, t.y)) return null;
+  const p = activeWorld.props[activeWorld.idx(t.x, t.y)];
+  if (!p) return null;
+  if (p.type === "tree") return "wood";
+  if (p.type === "rock") return "stone";
+  if (p.type === "bush" && p.berries) return "berry";
+  return null;
+}
+function gatherToolFor(kind) { return kind === "wood" ? "axe" : kind === "stone" ? "pick" : "hand"; }
+function gatherDur(kind, prop) {
+  let base = GATHER_BASE[kind] || 2.0;
+  if (kind === "stone" && prop && prop.ore) base = GATHER_BASE[prop.ore] || base; // coal/iron/gold mine slower
+  const skill = kind === "wood" ? "woodcutting" : kind === "stone" ? "mining" : "farming";
+  const speed = 1 + lvl(skill) * 0.018 + (player.pickTier || 0) * 0.25; // skill + (future) pickaxe tier
+  return Math.max(0.6, base / speed);
+}
+function startGather(x, y, kind) {
+  const prop = activeWorld.props[activeWorld.idx(x, y)];
+  if (!prop) return;
+  gathering = { x, y, kind, dur: gatherDur(kind, prop), t: 0, swingAt: 0 };
+}
+function tickGather(dt) {
+  if (!gathering) return;
+  const g = gathering;
+  if (!inRange(g.x, g.y)) { if (!player.nav) gathering = null; return; } // walked away / never arrived
+  if (!gatherKindAt(g)) { gathering = null; return; }                    // resource already gone
+  player.facing = g.x < Math.round(player.gx) ? 1 : g.x > Math.round(player.gx) ? 2 : g.y < Math.round(player.gy) ? 3 : 0;
+  g.t += dt; g.swingAt -= dt;
+  if (g.swingAt <= 0) { swing(gatherToolFor(g.kind)); shakeProp(g.x, g.y); g.swingAt = 0.55; } // periodic swing animation
+  if (g.t >= g.dur) {
+    let res = null; do { res = activeWorld.hitProp(g.x, g.y); } while (res === "hit"); // break it fully this cycle
+    finishGather(g, res);
+    gathering = null;
+  }
+}
+function finishGather(g, res) {
+  if (res === "wood") { econAct("econ_gather", { kind: "wood", x: g.x, y: g.y }, () => { inv.wood += 2; }); spawnParticles(g.x, g.y, "#8a5e34", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("woodcutting", 16); if (questHook) questHook("chop", {}); }
+  else if (res === "stone") { econAct("econ_gather", { kind: "stone", x: g.x, y: g.y }, () => { inv.stone += 2; if (Math.random() < 0.5) inv.coal = (inv.coal || 0) + 1; }); spawnParticles(g.x, g.y, "#9aa0a2", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("mining", 16); if (questHook) questHook("mine", {}); }
+  else if (res === "berry") { econAct("econ_gather", { kind: "berry", x: g.x, y: g.y }, () => { inv.berry++; }); spawnParticles(g.x, g.y, "#d23b32", 8, 20); gainXp("farming", 8); }
 }
 
 // ---------------- save / load (localStorage) ----------------
@@ -667,6 +716,16 @@ function handleTap(sx, sy) {
   const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
   const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
     env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+  // click a resource (tree/rock/ore/bush) -> walk to it + auto-mine on a timer (uses its own tool)
+  const gk = (!hasMob && !hasFoe) ? gatherKindAt(t) : null;
+  if (gk) {
+    const need = gatherToolFor(gk);
+    if (!player.tools[need]) { flash(`You need the ${(TOOLS.find((x) => x.id === need) || {}).lbl || need} — a teacher can give it`); player.nav = { x: t.x, y: t.y }; return; }
+    gathering = null;
+    if (inRange(t.x, t.y)) { player.nav = null; pendingGather = null; startGather(t.x, t.y, gk); }
+    else { player.nav = { x: t.x, y: t.y }; pendingGather = { x: t.x, y: t.y, kind: gk }; }
+    return;
+  }
   if (inRange(t.x, t.y) && (validForTool(tool, t) || hasMob || hasFoe || ripeCropAt(t))) {
     player.nav = null;
     useToolAt(t);
@@ -852,6 +911,7 @@ function placePlayer(x, y) {
   player.gx = player.tx = player.fromx = x;
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
+  gathering = null; pendingGather = null; // a teleport cancels any auto-mine
   cam.follow(x, y);
 }
 function enterHouse(kind, label) {
@@ -917,6 +977,8 @@ function interact() {
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
+  const gf = gatherKindAt(f); // a resource in front -> auto-mine it on the timer
+  if (gf && player.tools[gatherToolFor(gf)]) { startGather(f.x, f.y, gf); return; }
   const heldTool = TOOLS[selectedTool].id;
   if (activeWorld.inBounds(f.x, f.y) && validForTool(heldTool, f)) {
     useToolAt(f);
@@ -1046,7 +1108,7 @@ function update(dt) {
     if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
-      player.nav = null;          // manual input cancels tap-navigation
+      player.nav = null; gathering = null; pendingGather = null; // manual input cancels tap-nav + auto-mine
       // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
       if (!stepTile(dx, dy) && dx && dy) {
         if (!stepTile(dx, 0)) stepTile(0, dy);
@@ -1074,7 +1136,12 @@ function update(dt) {
       if (Math.hypot(player.pendingTalk.x - player.gx, player.pendingTalk.y - player.gy) <= 1.8) talkToNpc();
       player.pendingTalk = null;
     }
+    if (pendingGather && !player.nav) { // reached a clicked resource -> start mining it
+      if (inRange(pendingGather.x, pendingGather.y) && gatherKindAt(pendingGather)) startGather(pendingGather.x, pendingGather.y, pendingGather.kind);
+      pendingGather = null;
+    }
   }
+  tickGather(dt); // advance the auto-mine timer (also works while standing still)
   if (player.moving) {
     player.moveT += dt / (MOVE_TIME * (player.stepDist || 1)) * (player.mount ? 1.7 : 1); // mounts move ~70% faster
     player.animT += dt;
@@ -1233,6 +1300,7 @@ function update(dt) {
   env.tombstones = (!inside && net.connected) ? net.serverTombs() : [];
   updateFishing(dt);
   env.fishing = fishing;
+  env.gather = gathering ? { x: gathering.x, y: gathering.y, frac: Math.min(1, gathering.t / gathering.dur) } : null;
   if (env.hurt > 0) env.hurt -= dt;
   if (player.health < player.maxHealth) player.health = Math.min(player.maxHealth, player.health + dt * 1.5); // slow regen
   updateHealth();
