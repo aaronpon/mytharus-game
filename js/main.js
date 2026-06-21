@@ -1469,7 +1469,7 @@ async function beginGame(name, token) {
   net.onDied = (by) => { playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; flash(by ? `Slain by ${by} — respawned` : "You were knocked out"); };
   // restore saved position so we join the right realm, then REQUIRE a live connection
   const returning = loadGame();
-  clientMap = mapIdFor(player.gx, player.gy);
+  clientMap = mapIdAt(player.gx, player.gy);
   const ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
   if (!ok) return false; // online-only — no offline fallback; the caller surfaces the error
   document.getElementById("title").classList.add("hidden");
