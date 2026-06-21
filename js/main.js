@@ -728,8 +728,8 @@ function useToolAt(t) {
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
       gainXp("woodcutting", 3);
       if (r === "wood") {
-        const bonus = Math.random() < lvl("woodcutting") * 0.01 ? 1 : 0; // higher level -> occasional bonus log
-        econAct("econ_gather", { kind: "wood" }, () => { inv.wood += 2 + bonus; }); floatText(t.x, t.y, `+${2 + bonus} wood`, "#d2a96a"); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
+        // server verifies the tree + decides the yield (floats arrive via net.onGathered)
+        econAct("econ_gather", { kind: "wood", x: t.x, y: t.y }, () => { inv.wood += 2; }); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
         gainXp("woodcutting", 10);
         const st = activeWorld.props[activeWorld.idx(t.x, t.y)]; // a stump now — regrows later
         if (st && st.type === "stump") st.regrowAt = performance.now() / 1000 + TREE_REGROW;
@@ -744,12 +744,10 @@ function useToolAt(t) {
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
       gainXp("mining", 3);
       if (r === "stone") {
-        const bonus = Math.random() < lvl("mining") * 0.01 ? 1 : 0;
-        econAct("econ_gather", { kind: "stone" }, () => { inv.stone += 2 + bonus; }); floatText(t.x, t.y, `+${2 + bonus} stone`, "#cdd2d4"); spawnParticles(t.x, t.y, "#9aa0a2", 10, 30);
-        spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
+        // one server-verified gather; the server rolls coal/flint + sends the yield back
+        econAct("econ_gather", { kind: "stone", x: t.x, y: t.y }, () => { inv.stone += 2; if (Math.random() < 0.5) inv.coal = (inv.coal || 0) + 1; if (Math.random() < 0.4) inv.flint++; });
+        spawnParticles(t.x, t.y, "#9aa0a2", 10, 30); spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
         gainXp("mining", 10);
-        if (Math.random() < 0.4) { econAct("econ_gather", { kind: "flint" }, () => { inv.flint++; }); floatText(t.x, t.y - 0.4, "+1 flint", "#aab0b4"); spawnParticles(t.x, t.y, "#3a3f44", 8, 26); }
-        if (Math.random() < 0.5) { econAct("econ_gather", { kind: "coal" }, () => { inv.coal = (inv.coal || 0) + 1; }); floatText(t.x, t.y - 0.7, "+1 coal", "#5a5a64"); spawnParticles(t.x, t.y, "#1f1c1a", 7, 24); }
         if (questHook) questHook("mine", {});
       }
     }
@@ -758,7 +756,7 @@ function useToolAt(t) {
     if (crop) { econAct("econ_harvest", { crop }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand");
-      if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry" }, () => { inv.berry++; }); floatText(t.x, t.y, "+1 berry", "#e0584f"); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
+      if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry", x: t.x, y: t.y }, () => { inv.berry++; }); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
     }
   }
 
@@ -1878,6 +1876,12 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arriv
 };
 net.onLeaderboard = (rows) => renderLeaderboard(rows);
 net.onSpin = (m) => { if (!m) return; if (m.ok) { playSfx("levelup"); toast(`🎰 You won $${m.prize}!`); } else flash(m.msg || "No spin available"); };
+net.onGathered = (m) => { // server confirmed a gather -> show the real yield as floats
+  if (!m || !m.items) return;
+  const META = { wood: ["wood", "#d2a96a"], stone: ["stone", "#cdd2d4"], coal: ["coal", "#5a5a64"], flint: ["flint", "#aab0b4"], berry: ["berry", "#e0584f"] };
+  let dy = 0;
+  for (const k in m.items) { const meta = META[k] || [k, "#fff"]; floatText(m.x, m.y - dy, `+${m.items[k]} ${meta[0]}`, meta[1]); dy += 0.45; }
+};
 net.onOnline = (names) => toast(`🌐 Online (${names.length}): ${names.join(", ").slice(0, 200)}`);
 net.onFriends = (list) => { const s = list.map((f) => `${f.online ? "🟢" : "⚪"} ${f.name}`).join("  "); toast(`👥 Friends (${list.length}): ${s || "none yet — /friend add <name>"}`); };
 net.onDm = (m) => {

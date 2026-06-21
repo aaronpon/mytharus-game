@@ -19,14 +19,13 @@ before(async () => { gs = createServer(); await gs.listen(PORT); });
 after(async () => { await gs.gracefullyShutdown(false); });
 
 test("unexpected disconnect holds the seat; reconnect restores session + inventory", async () => {
+  store.saveAccount("Recon", 500, { __init: true, seeds: {}, items: { wood: 2 } }); // pre-seed (gathering is world-verified)
   const client = new Client(URL);
   const room = await client.joinOrCreate("mytharus", { name: "Recon", token: sign("Recon") });
   const sid = room.sessionId;
   let econ = null; room.onMessage("econ", (s) => econ = s);
-  await wait(300);
-  room.send("econ_gather", { kind: "wood" }); // +2 wood
   await wait(350);
-  assert.equal(econ.items.wood, 2, "gathered wood before the drop");
+  assert.equal(econ.items.wood, 2, "owns the seeded wood before the drop");
   const token = room.reconnectionToken;
 
   await room.leave(false); // simulate an UNEXPECTED drop (not consented)

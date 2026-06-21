@@ -125,6 +125,7 @@ export class Net {
     room.onMessage("online", (m) => { if (this.onOnline) this.onOnline(m.names || []); });
     room.onMessage("friends", (m) => { if (this.onFriends) this.onFriends(m.list || []); });
     room.onMessage("dm", (m) => { if (this.onDm) this.onDm(m); });
+    room.onMessage("gathered", (m) => { if (this.onGathered) this.onGathered(m); }); // server-verified gather yield
     room.onLeave((code) => {
       this.reconnectionToken = room.reconnectionToken; // latest token for resume
       this.connected = false;

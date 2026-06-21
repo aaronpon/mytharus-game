@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell } from "../js/world.js";
+import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -44,6 +44,15 @@ function scheduleMarketSync() {
   marketSyncTimer = setTimeout(() => { marketSyncTimer = null; persistMarketG(); broadcastMarketG(); }, 250);
   if (marketSyncTimer.unref) marketSyncTimer.unref();
 }
+// is (x,y) at the water's edge? (fishing must happen beside real water/dock tiles)
+function nearWater(room, x, y) {
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const tx = x + dx, ty = y + dy;
+    if (room.world.inBounds(tx, ty)) { const t = room.world.ground[room.world.idx(tx, ty)]; if (t === T.WATER || t === T.DOCK) return true; }
+  }
+  return false;
+}
+
 // credit a seller's coins wherever they are (online on any map, or offline in the DB)
 function creditSellerG(key, amount) {
   const e = ONLINE.get(key);
@@ -336,6 +345,8 @@ class MytharusRoom extends Room {
     // world is server-owned (phase 3 can verify a real tree/crop/fish exists), these are
     // additionally cooldown-limited so they can't be spammed to mint items.
     this.srcAt = new Map();
+    this.depletedAt = new Map(); // "x,y" -> regrowAt ms (world-owned resource nodes)
+    this.clock.setInterval(() => { const now = Date.now(); for (const [k, t] of this.depletedAt) if (now > t) this.depletedAt.delete(k); }, 30000);
     this.onSource = (handler) => (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now(), last = this.srcAt.get(client.sessionId) || 0;
@@ -344,9 +355,53 @@ class MytharusRoom extends Room {
       if (!p || !acct) return;
       if (handler(p, acct, m || {}) !== false) { this.srcAt.set(client.sessionId, now); this.afterEcon(client, p, acct); }
     };
-    this.onMessage("econ_gather", this.onSource((p, a, m) => econ.gather(a, m.kind) != null));
-    this.onMessage("econ_harvest", this.onSource((p, a, m) => econ.harvest(a, String(m.crop || ""))));
-    this.onMessage("econ_fish", this.onSource((p, a, m) => econ.catchFish(a, String(m.fish || ""))));
+    // econ_gather is WORLD-VERIFIED: the server confirms a real, non-depleted node (tree/
+    // rock/bush) sits next to the player, grants a SERVER-decided yield, and depletes it
+    // (regrows on a timer) — so gathering can't be spammed or conjured from thin air.
+    const NODE_REGROW = { tree: 280000, rock: 240000, bush: 150000 };
+    const gatherNode = (p, m, wantType) => {
+      const x = Math.round(Number(m && m.x)), y = Math.round(Number(m && m.y));
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !this.world.inBounds(x, y)) return false;
+      if (Math.hypot(p.x - x, p.y - y) > 1.9) return false;          // must be beside the node
+      const prop = this.world.props[this.world.idx(x, y)];
+      if (!prop || prop.type !== wantType) return false;             // a real node of the right type
+      const key = x + "," + y, now = Date.now(), until = this.depletedAt.get(key);
+      if (until && now < until) return false;                        // still depleted
+      this.depletedAt.set(key, now + (NODE_REGROW[wantType] || 240000));
+      return true;
+    };
+    this.onMessage("econ_gather", (client, m) => {
+      if (this._flood(client)) return;
+      const now = Date.now();
+      if (now - (this.srcAt.get(client.sessionId) || 0) < 250) return; // rate cap
+      const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !acct) return;
+      m = m || {};
+      const kind = String(m.kind || "");
+      let got = null;
+      if (kind === "wood" && gatherNode(p, m, "tree")) { econ.gather(acct, "wood"); got = { wood: 2 }; }
+      else if (kind === "stone" && gatherNode(p, m, "rock")) {
+        econ.gather(acct, "stone"); got = { stone: 2 };
+        if (Math.random() < 0.5) { econ.gather(acct, "coal"); got.coal = 1; }
+        if (Math.random() < 0.4) { econ.gather(acct, "flint"); got.flint = 1; }
+      } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); got = { berry: 1 }; }
+      if (!got) return;                                              // no valid node -> mint nothing
+      this.srcAt.set(client.sessionId, now);
+      this.afterEcon(client, p, acct);
+      client.send("gathered", { x: Math.round(Number(m.x)), y: Math.round(Number(m.y)), items: got });
+    });
+    this.onMessage("econ_harvest", this.onSource((p, a, m) => econ.harvest(a, String(m.crop || "")))); // TODO Stage 3: server-owned crops
+    this.onMessage("econ_fish", (client, m) => {
+      if (this._flood(client)) return;
+      const now = Date.now();
+      if (now - (this.srcAt.get(client.sessionId) || 0) < 250) return;
+      const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !acct) return;
+      if (!nearWater(this, Math.round(p.x), Math.round(p.y))) return; // must be at the water's edge
+      if (!econ.catchFish(acct, String((m && m.fish) || ""))) return;
+      this.srcAt.set(client.sessionId, now);
+      this.afterEcon(client, p, acct);
+    });
     // SINKS / transforms
     this.onMessage("econ_plant", this.onEcon((p, a, m) => econ.plantSeed(a, String(m.crop || ""))));
     this.onMessage("econ_cook", this.onEcon((p, a, m) => econ.cook(a, String(m.id || ""))));

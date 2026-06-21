@@ -9,6 +9,7 @@ process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_NO_MOBS = "1";
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
+const store = await import("./store.js");
 
 const PORT = 2605, URL = `ws://localhost:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,10 +18,10 @@ before(async () => { gs = createServer(); await gs.listen(PORT); });
 after(async () => { await gs.gracefullyShutdown(false); });
 
 test("dying in the wilderness drops a tombstone; looting it returns the items", async () => {
+  store.saveAccount("Ghost", 500, { __init: true, seeds: {}, items: { wood: 10 } }); // pre-seed (gathering is world-verified)
   const r = await new Client(URL).joinOrCreate("mytharus", { name: "Ghost", token: sign("Ghost"), map: "1_0", x: 30, y: 10 });
   let inv = {}; r.onMessage("econ", (s) => { inv = s.items || {}; });
   await wait(400);
-  for (let i = 0; i < 5; i++) { r.send("econ_gather", { kind: "wood" }); await wait(300); } // past the 250ms gather cooldown
   r.send("econ_query"); await wait(200);
   const woodBefore = inv.wood || 0;
   assert.ok(woodBefore >= 6, `has wood to drop (got ${woodBefore})`);

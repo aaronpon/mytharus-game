@@ -21,6 +21,7 @@ after(async () => { await gs.gracefullyShutdown(false); });
 const join = (name, map) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), map, x: 5, y: 5 });
 
 test("different maps are isolated rooms; the marketplace is global across them", async () => {
+  store.saveAccount("Trader", 500, { __init: true, seeds: {}, items: { wood: 6 } }); // pre-seed (gathering is world-verified)
   const a = await join("Trader", "1_0");
   const b = await join("Buyer", "0_1");
   await wait(400);
@@ -30,9 +31,8 @@ test("different maps are isolated rooms; the marketplace is global across them",
   const coins = (room) => { let c; room.state.players.forEach((p, id) => { if (id === room.sessionId) c = p.coins; }); return c; };
   let bList = []; b.onMessage("market", (m) => { bList = m.listings; });
 
-  for (let i = 0; i < 3; i++) { a.send("econ_gather", { kind: "wood" }); await wait(300); } // Trader gathers on map 0_0
-  a.send("market_list", { item: "wood", qty: 4, price: 25 });
-  await wait(300);
+  a.send("market_list", { item: "wood", qty: 4, price: 25 }); // Trader lists the wood it owns
+  await wait(460); // market broadcast is debounced (~250ms)
   const lst = bList.find((l) => l.item === "wood" && l.name === "Trader");
   assert.ok(lst, "buyer on a DIFFERENT map sees the global listing");
 

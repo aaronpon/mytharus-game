@@ -16,6 +16,15 @@ __resetForTests(); // clear the module-level market/online registry for a clean 
 
 // authed join helper — mirrors the real flow (login issues a token, client passes it)
 const join = (name, opts = {}) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts });
+// find a real tree in the deterministic world (seed 1337) so gather tests can target a node
+const { World } = await import("../js/world.js");
+const WORLD_T = new World(80, 80, 1337);
+function findTree() {
+  for (let y = 0; y < 80; y++) for (let x = 0; x < 80; x++) {
+    if (WORLD_T.inBounds(x, y) && WORLD_T.inBounds(x, y + 1)) { const p = WORLD_T.props[WORLD_T.idx(x, y)]; if (p && p.type === "tree") return { x, y }; }
+  }
+  return { x: 40, y: 30 };
+}
 
 const PORT = 2599;
 const URL = `ws://localhost:${PORT}`;
@@ -139,6 +148,7 @@ test("no valid token -> guest: can't impersonate or touch a real account", async
 });
 
 test("marketplace: listing escrows server-owned goods; buy transfers coins + items", async () => {
+  store.saveAccount("Seller1", 500, { __init: true, seeds: {}, items: { wood: 6 } }); // pre-seed (gathering is world-verified now)
   const a = await join("Seller1");
   const b = await join("Buyer1");
   await wait(300);
@@ -148,10 +158,8 @@ test("marketplace: listing escrows server-owned goods; buy transfers coins + ite
   a.onMessage("econ", (s) => { aEcon = s; });
   b.onMessage("econ", (s) => { bEcon = s; });
 
-  // seller must actually OWN the goods server-side — gather wood first (2 per gather,
-  // spaced past the anti-spam source cooldown)
-  for (let i = 0; i < 3; i++) { a.send("econ_gather", { kind: "wood" }); await wait(300); }
-  assert.ok(aEcon && aEcon.items.wood >= 5, "seller gathered wood server-side");
+  a.send("econ_query"); await wait(200); // pull a fresh snapshot now the listener is attached
+  assert.ok(aEcon && aEcon.items.wood >= 5, "seller owns the seeded wood server-side");
 
   a.send("market_list", { item: "wood", qty: 5, price: 10 });
   await wait(450); // market broadcast is debounced (~250ms)
@@ -171,6 +179,7 @@ test("marketplace: listing escrows server-owned goods; buy transfers coins + ite
 });
 
 test("marketplace security: can't list goods you don't own; no self-buy/overspend/foreign-cancel", async () => {
+  store.saveAccount("Sec1", 500, { __init: true, seeds: {}, items: { stone: 4 } }); // owns stone, but NO coal
   const a = await join("Sec1");
   const b = await join("Sec2");
   await wait(300);
@@ -178,14 +187,13 @@ test("marketplace security: can't list goods you don't own; no self-buy/overspen
   const bErr = []; b.onMessage("market_error", (m) => bErr.push(m.error));
   let listings = []; a.onMessage("market", (m) => { listings = m.listings; });
 
-  // Sec1 owns no stone -> listing is refused (the fabrication exploit is closed)
-  a.send("market_list", { item: "stone", qty: 5, price: 10 });
+  // Sec1 owns no coal -> listing is refused (the fabrication exploit is closed)
+  a.send("market_list", { item: "coal", qty: 5, price: 10 });
   await wait(250);
   assert.ok(aErr.includes("no_items"), "can't list items you don't own");
   assert.equal(listings.length, 0, "no phantom listing created");
 
-  // give Sec1 real stone, then list it pricey to test buy/cancel guards
-  for (let i = 0; i < 2; i++) { a.send("econ_gather", { kind: "stone" }); await wait(300); }
+  // list the stone Sec1 really owns, pricey, to test the buy/cancel guards
   a.send("market_list", { item: "stone", qty: 1, price: 1000000 });
   await wait(450); // market broadcast is debounced (~250ms) to throttle spam
   const lst = listings.find((l) => l.name === "Sec1");
@@ -201,12 +209,13 @@ test("marketplace security: can't list goods you don't own; no self-buy/overspen
 });
 
 test("inventory is server-authoritative: gather/harvest/sell go through the server", async () => {
-  const r = await join("Econo");
+  const tree = findTree();
+  const r = await join("Econo", { x: tree.x, y: tree.y + 1 });
   let s = null; r.onMessage("econ", (snap) => { s = snap; });
   await wait(300);
   assert.ok(s, "client receives an econ snapshot on join");
   const coins0 = s.coins;
-  r.send("econ_gather", { kind: "wood" });  // +2 wood (server-decided)
+  r.send("econ_gather", { kind: "wood", x: tree.x, y: tree.y });  // +2 wood from a real tree
   await wait(300);
   r.send("econ_harvest", { crop: "turnip" }); // +1 turnip produce
   await wait(300);
