@@ -456,6 +456,8 @@ export class Renderer {
     if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
     if (world.spinner) ents.push({ d: world.spinner.x + world.spinner.y, gx: world.spinner.x, gy: world.spinner.y, kind: "spinner" });
     if (world.npcs && !env.inside) for (const n of world.npcs) ents.push({ d: n.x + n.y + 0.04, gx: n.x, gy: n.y, kind: "npc", data: n });
+    if (world.caveMouth && !env.inside) ents.push({ d: world.caveMouth.x + world.caveMouth.y, gx: world.caveMouth.x, gy: world.caveMouth.y, kind: "cavemouth" });
+    if (world.caveExit && !env.inside) ents.push({ d: world.caveExit.x + world.caveExit.y + 0.05, gx: world.caveExit.x, gy: world.caveExit.y, kind: "caveexit" });
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
       // the porch / front-left (lower x+y than the door) still draws in front of the
@@ -509,6 +511,8 @@ export class Renderer {
       else if (e.kind === "fountain") this._fountain(cx, cy, z);
       else if (e.kind === "tomb") this._tombstone(cx, cy, z, e.data);
       else if (e.kind === "spinner") this._spinner(cx, cy, z);
+      else if (e.kind === "cavemouth") this._caveMouth(cx, cy, z);
+      else if (e.kind === "caveexit") this._caveExit(cx, cy, z);
       else if (e.kind === "npc") this._npc(cx, cy, z, e.data, env);
     }
 
@@ -1629,6 +1633,34 @@ export class Renderer {
     ctx.fillStyle = "#e3e7d6"; ctx.fillText(name, cx, by - 28 * z);
     if (npc._gift) { ctx.fillStyle = "#ffe14a"; ctx.font = `bold ${Math.max(12, 13 * z)}px sans-serif`; ctx.fillText("!", cx, by - 42 * z - Math.abs(Math.sin((this._now || 0) * 4)) * 2 * z); }
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+  }
+
+  // a mine entrance — rock mound with a dark timber-framed opening (walk in to descend)
+  _caveMouth(cx, cy, z) {
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 12);
+    this.box(cx, cy, z, 17, "#646a70", 0.95, true);                 // rock mound
+    this.box(cx, cy - 13 * z, z, 4, "#71777d", 0.66, true);         // top
+    ctx.fillStyle = "#0a0a0c";                                      // dark opening
+    ctx.beginPath();
+    ctx.moveTo(cx - 6 * z, cy + 1 * z); ctx.lineTo(cx - 6 * z, cy - 7 * z);
+    ctx.quadraticCurveTo(cx, cy - 14 * z, cx + 6 * z, cy - 7 * z); ctx.lineTo(cx + 6 * z, cy + 1 * z); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#5a3f24";                                      // timber frame (mine entrance)
+    ctx.fillRect(cx - 8.2 * z, cy - 9 * z, 2.4 * z, 11 * z); ctx.fillRect(cx + 5.8 * z, cy - 9 * z, 2.4 * z, 11 * z);
+    ctx.fillRect(cx - 8.2 * z, cy - 11 * z, 16.4 * z, 2.6 * z);
+    ctx.fillStyle = "rgba(255,196,86,0.85)"; ctx.beginPath(); ctx.arc(cx + 7 * z, cy - 6 * z, 1.7 * z, 0, 7); ctx.fill(); // lantern
+  }
+
+  // the way out of the cave — a ladder up into daylight (press Use to climb)
+  _caveExit(cx, cy, z) {
+    const ctx = this.ctx;
+    ctx.fillStyle = "rgba(220,235,250,0.45)"; ctx.beginPath(); ctx.ellipse(cx, cy - 15 * z, 5.5 * z, 3 * z, 0, 0, 7); ctx.fill(); // daylight
+    ctx.strokeStyle = "#8a6038"; ctx.lineWidth = Math.max(1.5, 1.7 * z); ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - 3 * z, cy + 2 * z); ctx.lineTo(cx - 3 * z, cy - 14 * z); ctx.moveTo(cx + 3 * z, cy + 2 * z); ctx.lineTo(cx + 3 * z, cy - 14 * z);
+    for (let r = 0; r < 6; r++) { const ry = cy + 1 * z - r * 2.6 * z; ctx.moveTo(cx - 3 * z, ry); ctx.lineTo(cx + 3 * z, ry); }
+    ctx.stroke();
+    ctx.fillStyle = "#eef4fa"; ctx.font = `bold ${Math.max(11, 12 * z)}px sans-serif`; ctx.textAlign = "center"; ctx.fillText("↑", cx, cy - 17 * z); ctx.textAlign = "start";
   }
 
   // a death-drop headstone (glows so you can find your loot)

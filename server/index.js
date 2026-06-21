@@ -538,6 +538,20 @@ class MytharusRoom extends Room {
       // — never trust them from a move packet, or a tampered client could spoof gear.
     });
 
+    // cave warp — a validated teleport (cave mouth <-> entry) that resets the anti-teleport
+    // tracker. Only the two fixed cave waypoints, and only when the player is standing on one.
+    this.onMessage("warp", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId), w = this.world;
+      if (!p || !w) return;
+      const to = String((m && m.to) || "");
+      const from = to === "cave" ? w.caveMouth : to === "surface" ? w.caveExit : null;
+      const dst = to === "cave" ? w.caveEntry : to === "surface" ? w.caveMouthOut : null;
+      if (!from || !dst || Math.hypot(p.x - from.x, p.y - from.y) > 2.2) return; // must be at the waypoint
+      p.x = dst.x; p.y = dst.y;
+      this.lastMove.set(client.sessionId, { x: dst.x, y: dst.y, t: Date.now() }); // reset clamp so the warp isn't undone
+    });
+
     // cosmetic appearance: server sanitizes to the allowed palette, then broadcasts
     // it via shared state and persists it on the account so it survives reconnects.
     this.onMessage("appearance", (client, m) => {

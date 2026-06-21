@@ -50,6 +50,7 @@ export class Net {
   sendLootTomb(id) { if (this.connected && this.room) this.room.send("loottomb", { id }); }
   sendLeaderboard() { if (this.connected && this.room) this.room.send("leaderboard", {}); }
   sendSpin() { if (this.connected && this.room) this.room.send("spin", {}); }
+  sendWarp(to) { if (this.connected && this.room) this.room.send("warp", { to }); }
   sendOnline() { if (this.connected && this.room) this.room.send("online", {}); }
   sendFriend(op, name) { if (this.connected && this.room) this.room.send("friend", { op, name }); }
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }

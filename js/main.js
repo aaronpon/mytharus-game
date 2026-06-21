@@ -324,7 +324,7 @@ function updateFishing(dt) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 9; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 10; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -502,7 +502,7 @@ const TOOLS = [
   { id: "hand", ico: "✋", lbl: "Hand",  key: "6" },
   { id: "rod",  ico: "🎣", lbl: "Rod",   key: "7" },
 ];
-let selectedTool = 0;
+let selectedTool = 5; // start on Hand (the only tool you own until a teacher gives the rest)
 const ENERGY_COST = { hoe: 2, can: 1, seed: 1, axe: 4, pick: 5, hand: 1, rod: 0 };
 
 // time
@@ -867,8 +867,21 @@ function checkDoor() {
   if (!inside) {
     if (world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) { returnPos = world.spawn; enterHouse("house", "Entered your house"); return; }
     if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building")); return; }
+    if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCaveWarp(); return; } // step into the cave mouth
   } else if (activeInterior && px === activeInterior.exit.x && py === activeInterior.exit.y) exitHouse();
 }
+// the cave is a SEALED part of the world; you warp through its mouth (server validates the warp)
+function enterCaveWarp() {
+  if (net.connected) net.sendWarp("cave");
+  placePlayer(world.caveEntry.x, world.caveEntry.y); player.facing = 1;
+  playSfx("door"); env.secFlash = 0.55; flash("You descend into the mine");
+}
+function exitCaveWarp() {
+  if (net.connected) net.sendWarp("surface");
+  placePlayer(world.caveMouthOut.x, world.caveMouthOut.y); player.facing = 0;
+  playSfx("door"); env.secFlash = 0.55; flash("You climb back to the surface");
+}
+function nearCaveExit() { return !inside && world.caveExit && Math.hypot(world.caveExit.x - player.gx, world.caveExit.y - player.gy) <= 1.6; }
 
 // Tile directly in front of the player, based on facing.
 function frontTile() {
@@ -885,6 +898,7 @@ function interact() {
     const tomb = env.tombstones.find((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
     if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted your tombstone"); return; }
   }
+  if (nearCaveExit()) { exitCaveWarp(); return; }
   if (nearNpc()) { talkToNpc(); return; }
   if (nearSpinner()) { doSpin(); return; }
   if (nearBin()) { openShop(); return; }
@@ -1221,6 +1235,7 @@ function update(dt) {
 }
 
 function validForTool(tool, t) {
+  if (!player.tools[tool]) return false; // must actually own the tool (gated until a teacher gives it)
   if (!activeWorld.inBounds(t.x, t.y)) return false;
   const i = activeWorld.idx(t.x, t.y);
   const g = activeWorld.ground[i], prop = activeWorld.props[i];
@@ -1352,7 +1367,7 @@ function updateContextHint() {
   elFire.classList.toggle("hidden", inside || inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood);
   const f = frontTile();
   const nearTomb = !inside && net.connected && env.tombstones && env.tombstones.some((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
-  const useAvail = atBin || nearTrader() || nearBank() || nearBed() || nearNpc() || nearSpinner() || nearTomb || ripeCropNear() || !!fishing ||
+  const useAvail = atBin || nearTrader() || nearBank() || nearBed() || nearNpc() || nearSpinner() || nearCaveExit() || nearTomb || ripeCropNear() || !!fishing ||
     (activeWorld.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f));
   elUse.classList.toggle("hidden", !useAvail);
   if (performance.now() < hintTimer) return; // a flash() message is showing

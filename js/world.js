@@ -348,8 +348,9 @@ export class World {
       this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
     }
 
-    // ---- the Mine: a dark rock-walled cave west of Doran, full of ore you can mine ----
-    // (REAL world tiles in the snow-arm room, so the ore is server-verified like surface rock).
+    // ---- the Mine: a SEALED dark cave, reached only by teleporting through its mouth ----
+    // (REAL world tiles in the snow-arm room, so the ore is server-verified like surface rock;
+    // sealed walls mean you can't walk in — you enter via the cave-mouth object, like a house.)
     // Deterministic layout (no RNG) so the server + client agree on every rock.
     const cv = { x0: 2, y0: 30, x1: 13, y1: 43 };
     this.cave = cv;
@@ -358,10 +359,15 @@ export class World {
       const i = this.idx(x, y);
       this.ground[i] = T.CAVE; this.props[i] = null;
       const edge = x === cv.x0 || x === cv.x1 || y === cv.y0 || y === cv.y1;
-      const mouth = x === cv.x1 && (y === 36 || y === 37);                 // 2-tile entrance on the east wall
-      if (edge && !mouth) this.props[i] = { type: "rock", hp: 5, variant: (x + y) % 3 };          // cave wall (solid)
-      else if (!edge && x % 2 === 0 && y % 2 === 1) this.props[i] = { type: "rock", hp: 3, variant: (x * 2 + y) % 3 }; // ore vein (walkable lanes between)
+      if (edge) this.props[i] = { type: "rock", hp: 6, variant: (x + y) % 3 };                     // fully-sealed cave wall
+      else if (x % 2 === 0 && y % 2 === 1) this.props[i] = { type: "rock", hp: 3, variant: (x * 2 + y) % 3 }; // ore vein (walkable lanes between)
     }
+    this.caveEntry = { x: 11, y: 37 };          // you arrive here inside
+    this.caveExit = { x: 11, y: 38 };           // an exit pad inside -> back to the surface
+    this.caveMouth = { x: 14, y: 37 };          // the cave-mouth object, against the cave's east face (by Doran)
+    this.caveMouthOut = { x: 15, y: 37 };       // where the exit drops you (beside the mouth, won't re-enter)
+    for (const i of [this.idx(this.caveEntry.x, this.caveEntry.y), this.idx(this.caveExit.x, this.caveExit.y)]) this.props[i] = null; // keep entry/exit clear
+    if (this.inBounds(this.caveMouth.x, this.caveMouth.y)) this.props[this.idx(this.caveMouth.x, this.caveMouth.y)] = null;
   }
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }
