@@ -1,4 +1,4 @@
-import { fbm, hash2, makeRng } from "./noise.js";
+import { fbm, hash2, makeRng } from "./noise.js?v=2";
 
 // Ground tile types
 export const T = {
