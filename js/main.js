@@ -546,6 +546,7 @@ const TOOLS = [
   { id: "hand", ico: "✋", lbl: "Hand",  key: "6" },
   { id: "rod",  ico: "🎣", lbl: "Rod",   key: "7" },
 ];
+const TOOL_ICONS = {}; // drawn pixel-art hotbar icons (emoji rendered wrong/inconsistently per device)
 let selectedTool = 5; // start on Hand (the only tool you own until a teacher gives the rest)
 const ENERGY_COST = { hoe: 2, can: 1, seed: 1, axe: 4, pick: 5, hand: 1, rod: 0 };
 
@@ -725,7 +726,7 @@ function handleTap(sx, sy) {
     return;
   }
   const tool = TOOLS[selectedTool].id;
-  const hasMob = !inside && mobs.some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
+  const hasMob = !inside && (net.connected ? env.mobs : mobs || []).some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4); // online mobs live in env.mobs
   const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
     env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
   // click a mob -> chase it and auto-attack until it's dead (RuneScape-style)
@@ -1425,12 +1426,13 @@ function updateHud() {
 }
 
 function buildHotbar() {
+  if (!TOOL_ICONS.hoe) buildToolIcons();
   hotbarEl.innerHTML = "";
   TOOLS.forEach((tool, i) => {
     const d = document.createElement("div");
     d.className = "slot";
     d.dataset.i = i;
-    d.innerHTML = `<span class="key">${tool.key}</span><span class="ico">${tool.ico}</span><span class="lbl"></span><span class="qty"></span>`;
+    d.innerHTML = `<span class="key">${tool.key}</span><span class="ico"><img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated"></span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (i === selectedTool && tool.id === "seed") cycleSeed();
       else selectTool(i);
@@ -2188,6 +2190,42 @@ function drawSkillIcon(c, id) {
 }
 function buildSkillIcons() {
   for (const s of SKILLS) { const cv = document.createElement("canvas"); cv.width = 24; cv.height = 24; drawSkillIcon(cv.getContext("2d"), s.id); SKILL_ICONS[s.id] = cv.toDataURL(); }
+}
+// drawn 24x24 hotbar tool icons (so each label matches its picture on every device)
+function drawToolIcon(c, id) {
+  const px = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  const steel = "#c2c8ce", steelHi = "#e6eaee", wood = "#7a5230", gold = "#e0b020";
+  if (id === "hoe") {                       // hoe: handle + an L-shaped flat blade (NOT a pick)
+    px(13, 4, 2, 16, wood);                 // handle
+    px(6, 4, 9, 2, steel); px(6, 4, 9, 1, steelHi); // top arm
+    px(6, 6, 3, 4, steel);                  // blade dropping down
+  } else if (id === "can") {                // watering can
+    px(5, 10, 9, 8, "#4aa6c8"); px(5, 10, 9, 1, "#6fcae6"); // body
+    px(13, 11, 6, 2, "#4aa6c8"); px(18, 9, 2, 3, "#4aa6c8"); // spout
+    px(7, 7, 4, 3, "#3a8ba8");              // top neck
+    px(18, 6, 1, 3, "#bfeafa"); px(20, 7, 1, 3, "#bfeafa"); // water
+  } else if (id === "seed") {               // sprout
+    px(11, 12, 2, 8, wood);                 // stem
+    px(6, 9, 5, 4, "#4fae3d"); px(13, 9, 5, 4, "#4fae3d"); // side leaves
+    px(9, 6, 5, 4, "#63c451");              // top leaf
+  } else if (id === "axe") {                // axe
+    px(10, 3, 2, 18, wood); px(12, 3, 8, 8, steel); px(12, 3, 8, 1, steelHi); px(19, 4, 2, 6, steelHi);
+  } else if (id === "pick") {               // pickaxe (curved double head)
+    px(11, 8, 2, 14, wood); px(3, 6, 18, 2, steel); px(3, 6, 18, 1, steelHi);
+    px(3, 8, 3, 3, steel); px(18, 8, 3, 3, steel); px(6, 7, 2, 2, steel); px(16, 7, 2, 2, steel);
+  } else if (id === "hand") {               // open hand
+    const sk = "#e8b890";
+    px(8, 10, 8, 8, sk); px(8, 10, 8, 1, "#f4ceb0"); // palm
+    px(8, 5, 2, 6, sk); px(11, 4, 2, 7, sk); px(14, 5, 2, 6, sk); // fingers
+    px(6, 12, 2, 4, sk);                    // thumb
+  } else if (id === "rod") {                // fishing rod: diagonal pole + line + hook
+    for (let i = 0; i < 9; i++) px(3 + i * 2, 20 - i * 2, 2, 2, wood); // pole tip top-right
+    px(20, 5, 1, 11, "#cfd6db");            // line
+    px(18, 15, 3, 2, steel); px(18, 16, 1, 2, steel); // hook
+  }
+}
+function buildToolIcons() {
+  for (const t of TOOLS) { const cv = document.createElement("canvas"); cv.width = 24; cv.height = 24; drawToolIcon(cv.getContext("2d"), t.id); TOOL_ICONS[t.id] = cv.toDataURL(); }
 }
 function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
