@@ -351,7 +351,7 @@ class MytharusRoom extends Room {
       const mob = key && this.state.mobs.get(key);
       if (!p || !mob || p.inside) return;
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
-      const maxHit = Math.max(8, p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] : 8) + 2;
+      const maxHit = p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] + 2 : 4; // bare fists hit for very little (0..4); a sword is a big upgrade
       const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
       mob.hp = Math.max(0, mob.hp - dealt);
       client.send("hitsplat", { id: key, dmg: dealt }); // attacker shows the rolled damage as a hit splat
@@ -646,6 +646,11 @@ class MytharusRoom extends Room {
         const biome = pieceBiome(this.mapId);
         const table = BIOME_SPAWN[biome] || {};
         for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
+        if (this.mapId === "1_1" && this.world.farm) { // pen a few animals INSIDE Maren's fenced farm (the fence keeps them in)
+          const fm = this.world.farm;
+          for (let i = 0; i < 2; i++) this.spawnServerMob("cow", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
+          for (let i = 0; i < 4; i++) this.spawnServerMob("chicken", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
+        }
         // the wilderness (N arm) has a lava pit along its top: demons + giants
         if (biome === "wilderness") {
           const lava = BIOME_SPAWN.lava || {};
@@ -658,15 +663,17 @@ class MytharusRoom extends Room {
 
   // place one mob on a free, non-solid tile inside THIS room's piece (optionally within a
   // y sub-range, e.g. the lava pit), away from the town spawn.
-  spawnServerMob(type, yMin, yMax) {
+  spawnServerMob(type, yMin, yMax, xMin, xMax) {
     const def = MOB_TYPES[type];
     if (!def) return;
     const y0 = yMin != null ? yMin : this.by0, y1 = yMax != null ? yMax : this.by1;
+    const fx0 = xMin != null ? xMin : this.bx0 + 1, fx1 = xMax != null ? xMax : this.bx1 - 1;
+    const penned = xMin != null; // a bounded spawn (e.g. the farm) — allow it near the town spawn
     for (let tries = 0; tries < 200; tries++) {
-      const x = this.bx0 + 1 + Math.floor(Math.random() * (this.bx1 - this.bx0 - 2));
+      const x = fx0 + Math.floor(Math.random() * Math.max(1, fx1 - fx0 + 1));
       const y = y0 + Math.floor(Math.random() * Math.max(1, y1 - y0 - 1));
       if (this.world.isSolid(x, y)) continue;
-      if (Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue;
+      if (!penned && Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue; // penned animals may be near spawn
       const mob = new Mob();
       mob.type = type; mob.x = x; mob.y = y; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
       const id = String(this.mobSeq++);

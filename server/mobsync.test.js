@@ -79,10 +79,10 @@ test("damage is a server-side random roll (0..maxHit), reported via hitsplat", a
   assert.ok(mob, "found a mob");
   for (let i = 0; i < 40; i++) { let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; }); if (p && Math.hypot(p.x - mob.x, p.y - mob.y) <= 1.5) break; r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) }); await wait(200); }
   const dmgs = []; r.onMessage("hitsplat", (m) => dmgs.push(m.dmg));
-  for (let i = 0; i < 24 && r.state.mobs.has(id); i++) { r.send("attackmob", { id }); await wait(110); } // bare-hand maxHit = 10
+  for (let i = 0; i < 24 && r.state.mobs.has(id); i++) { r.send("attackmob", { id }); await wait(110); } // bare-hand maxHit = 4 (fists are weak)
   await wait(150);
   assert.ok(dmgs.length >= 3, `server reported hit-splat damage (${dmgs.length} rolls)`);
-  assert.ok(dmgs.every((d) => d >= 0 && d <= 12), "every roll is within 0..maxHit");
+  assert.ok(dmgs.every((d) => d >= 0 && d <= 4), "every bare-fist roll is within 0..4");
   assert.ok(Math.max(...dmgs) > Math.min(...dmgs), "damage varies between hits (random roll, not fixed)");
   await r.leave();
 });

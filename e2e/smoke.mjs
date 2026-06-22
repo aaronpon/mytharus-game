@@ -21,7 +21,7 @@ await page.screenshot({ path: "/tmp/e2e-game.png" });
 
 await page.waitForSelector("#hotbar .slot", { timeout: 8000 });
 ok((await page.$$eval("#hotbar .slot", (e) => e.length)) === 8, "hotbar has 8 slots");
-ok((await page.$$eval("#hotbar .slot.empty", (e) => e.length)) === 7, "7 empty slots + Hand");
+ok((await page.$$eval("#hotbar .slot.empty", (e) => e.length)) === 8, "8 empty slots (no Hand — fists are automatic)");
 ok((await page.textContent("#map-name").catch(() => "")) === "Mainland", "area name = Mainland");
 
 const panels = [["#inv-btn", "#inventory", "#inv-close"], ["#market-btn", "#market", "#market-close"], ["#skills-btn", "#skills", "#skills-close"], ["#quests-btn", "#quests", "#quests-close"]];

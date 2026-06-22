@@ -957,6 +957,10 @@ export class Renderer {
           ctx.fill();
         }
       }
+    } else if (p.type === "fence") {
+      this._shadow(cx, cy, z, 8);
+      const post = "#7a5430";                                 // a row of pickets (box can only do square footprints, so no wide-slab rails)
+      for (const o of [-7, -2.4, 2.4, 7]) this.box(cx + o * z, cy - Math.abs(o) * 0.5 * z, z, o === -2.4 || o === 2.4 ? 7 : 10, post, 0.1, true);
     }
   }
 

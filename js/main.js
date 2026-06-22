@@ -272,7 +272,7 @@ function attackMobs(t) {
     // hit splat comes from the server's rolled damage (net.onMobHit), not a local guess
     return true;
   }
-  const maxHit = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // max scales with weapon + combat level
+  const maxHit = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : tool === "hand" ? 4 : 6) + lvl("combat"); // bare fists (hand) hit for very little
   const dmg = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style roll 0..maxHit (offline fallback)
   best.hp -= dmg; best.hurtT = 0.25;
   floatHit(best.x, best.y, dmg); // hit splat
@@ -398,7 +398,7 @@ function finishGather(g, res) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 20; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 21; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -584,8 +584,8 @@ let selectedTool = 5; // start on Hand (the only tool you own until a teacher gi
 const HOTBAR_SLOTS = 8;
 let hotbarSlots = loadHotbarSlots();
 function loadHotbarSlots() {
-  try { const a = JSON.parse(lsGet("mytharus_hotslots") || "null"); if (Array.isArray(a) && a.length === HOTBAR_SLOTS) return a.map((x) => (typeof x === "string" ? x : null)); } catch { /* fall through */ }
-  const s = new Array(HOTBAR_SLOTS).fill(null); s[0] = "hand"; return s; // start with just Hand in slot 1
+  try { const a = JSON.parse(lsGet("mytharus_hotslots") || "null"); if (Array.isArray(a) && a.length === HOTBAR_SLOTS) return a.map((x) => (typeof x === "string" && x !== "hand" ? x : null)); } catch { /* fall through */ } // drop legacy Hand
+  return new Array(HOTBAR_SLOTS).fill(null); // hotbar starts EMPTY — no Hand tile; bare fists are automatic when you attack without a weapon
 }
 function saveHotbarSlots() { try { localStorage.setItem("mytharus_hotslots", JSON.stringify(hotbarSlots)); } catch { /* private mode */ } }
 // the usable (owned) tools currently in the bar — for number keys / scroll / first-owned selection

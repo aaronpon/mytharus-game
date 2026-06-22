@@ -326,7 +326,7 @@ export class World {
     // (added LAST so the homes sit on top of the finished biome terrain). Each teacher
     // hands you the skill's tool and is rendered as a player-style character.
     const teachers = [
-      { hx: 37, hy: 44, model: "cottage", nx: 38, ny: 47, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
+      { hx: 37, hy: 44, model: "cottage", nx: 36, ny: 51, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } }, // NPC stands inside her farm (below)
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
       { hx: 51, hy: 28, model: "hut",     nx: 48, ny: 31, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 53, hy: 49, model: "hut",     nx: 51, ny: 52, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
@@ -370,6 +370,19 @@ export class World {
     for (let y = LAVA_DEPTH + 1; y <= LAVA_DEPTH + 4; y++) for (let x = 37; x <= 43; x++) if (this.inBounds(x, y)) { // clear a charred apron round the rift
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL;
     }
+
+    // ---- Maren's fenced farm (cows + chickens roam inside; she works here), just south of her cottage ----
+    this.farm = { x0: 33, y0: 48, x1: 39, y1: 54, gate: { x: 36, y: 48 } };
+    {
+      const f = this.farm;
+      for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) if (this.inBounds(x, y)) { // clear the plot to grass
+        const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
+      }
+      for (let y = f.y0 + 1; y < f.y1; y++) for (let x = f.x0 + 1; x < f.x1; x++) if ((x * 3 + y) % 4 === 0 && this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.DIRT; // tilled patches
+      const fence = (x, y) => { if (this.inBounds(x, y) && !(x === f.gate.x && y === f.gate.y)) this.props[this.idx(x, y)] = { type: "fence" }; };
+      for (let x = f.x0; x <= f.x1; x++) { fence(x, f.y0); fence(x, f.y1); } // top + bottom rails (gate gap in the top)
+      for (let y = f.y0; y <= f.y1; y++) { fence(f.x0, y); fence(f.x1, y); } // left + right rails
+    }
   }
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }
@@ -380,7 +393,7 @@ export class World {
     if (this.isWater(x, y)) return true;
     if (this.ground[this.idx(x, y)] === T.LAVA) return true; // can't walk on lava
     const p = this.props[this.idx(x, y)];
-    if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree" || p.type === "shack")) return true;
+    if (p && (p.type === "tree" || p.type === "rock" || p.type === "cactus" || p.type === "deadtree" || p.type === "shack" || p.type === "fence")) return true;
     if (this.fountain && Math.abs(x - this.fountain.x) + Math.abs(y - this.fountain.y) <= 1) return true; // round basin: block the centre + 4 edges, leave the corners walkable so you can walk around it
     if (this.npcs) { for (const n of this.npcs) if (x === n.x && y === n.y) return true; } // NPCs (interact adjacent)
     // (bin/trader/bank interaction tiles are walkable now — no floating stalls; you trade
