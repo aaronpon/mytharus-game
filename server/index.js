@@ -332,8 +332,10 @@ class MytharusRoom extends Room {
       const mob = key && this.state.mobs.get(key);
       if (!p || !mob || p.inside) return;
       if (Math.hypot(p.x - mob.x, p.y - mob.y) > 2.0) return; // must be adjacent
-      const dealt = Math.max(8, p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] : 8) + 2;
+      const maxHit = Math.max(8, p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] : 8) + 2;
+      const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
       mob.hp = Math.max(0, mob.hp - dealt);
+      client.send("hitsplat", { id: key, dmg: dealt }); // attacker shows the rolled damage as a hit splat
       // knockback away from the attacker (respecting collisions)
       const kx = mob.x - p.x, ky = mob.y - p.y, kl = Math.hypot(kx, ky) || 1;
       const nx = mob.x + (kx / kl) * 0.5, ny = mob.y + (ky / kl) * 0.5;
@@ -674,7 +676,8 @@ class MytharusRoom extends Room {
         if (nd < 1.4 && ai.at <= 0) {
           ai.at = def.attackCd;
           const red = near.armorTier > 0 ? ARMOR_REDUCE[near.armorTier - 1] : 0;
-          near.health = Math.max(0, near.health - def.dmg * (1 - red));
+          const hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
+          near.health = Math.max(0, near.health - Math.round(hit * (1 - red)));
           const vc = this.clientForPlayer(near);
           // tell everyone: lunge this mob + spray blood at the victim (and flash the victim)
           this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood });

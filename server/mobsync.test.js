@@ -46,8 +46,8 @@ test("attacking a mob: in-range damages (server-decided), out-of-range is ignore
     await wait(200);
   }
   const hpNear = mob.hp;
-  r.send("attackmob", { id });
-  await wait(200);
+  for (let i = 0; i < 8; i++) { r.send("attackmob", { id }); await wait(110); } // several hits (damage is now a 0..max roll, so one could miss)
+  await wait(150);
   assert.ok(mob.hp < hpNear || !r.state.mobs.has(id), "mob took damage (or died) when adjacent");
   await r.leave();
 });
@@ -66,7 +66,23 @@ test("a hostile mob bites a player in range (server applies the damage)", async 
     r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) });
     await wait(200);
   }
-  await wait(2000); // attack cooldowns are ~1-1.5s
+  for (let i = 0; i < 30 && me().health >= 100; i++) await wait(200); // wait for a bite to land (damage is a 0..max roll, so some miss)
   assert.ok(me().health < 100, "the mob damaged the player server-side");
+  await r.leave();
+});
+
+test("damage is a server-side random roll (0..maxHit), reported via hitsplat", async () => {
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Roller", token: sign("Roller"), map: "1_0" });
+  await wait(400);
+  let mob, id;
+  r.state.mobs.forEach((m, k) => { if (!mob) { mob = m; id = k; } });
+  assert.ok(mob, "found a mob");
+  for (let i = 0; i < 40; i++) { let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; }); if (p && Math.hypot(p.x - mob.x, p.y - mob.y) <= 1.5) break; r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) }); await wait(200); }
+  const dmgs = []; r.onMessage("hitsplat", (m) => dmgs.push(m.dmg));
+  for (let i = 0; i < 24 && r.state.mobs.has(id); i++) { r.send("attackmob", { id }); await wait(110); } // bare-hand maxHit = 10
+  await wait(150);
+  assert.ok(dmgs.length >= 3, `server reported hit-splat damage (${dmgs.length} rolls)`);
+  assert.ok(dmgs.every((d) => d >= 0 && d <= 12), "every roll is within 0..maxHit");
+  assert.ok(Math.max(...dmgs) > Math.min(...dmgs), "damage varies between hits (random roll, not fixed)");
   await r.leave();
 });

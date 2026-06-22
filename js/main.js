@@ -265,10 +265,11 @@ function attackMobs(t) {
     const s = mobSmooth.get(best.id); if (s) s.hurtT = 0.25;
     spawnParticles(best.x, best.y, def.blood, 6, 22);
     playSfx("hit");
-    floatHit(best.x, best.y, Math.max(8, player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].dmg : 8) + 2); // hit splat (mirrors the server's damage)
+    // hit splat comes from the server's rolled damage (net.onMobHit), not a local guess
     return true;
   }
-  const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // +1 dmg/combat level
+  const maxHit = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // max scales with weapon + combat level
+  const dmg = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style roll 0..maxHit (offline fallback)
   best.hp -= dmg; best.hurtT = 0.25;
   floatHit(best.x, best.y, dmg); // hit splat
   playSfx("hit"); // no per-hit XP — combat XP comes only on the kill
@@ -2239,6 +2240,11 @@ net.onMobAttack = (m) => { // a mob struck a player: lunge it + spray blood (+ f
   }
   playMobSfx(m.type);                          // the mob's attack cry
   if (m.victim && m.victim === net.self) { env.hurt = 0.5; playSfx("hurt"); }
+};
+net.onHitSplat = (m) => { // server rolled our damage on a mob -> show the hit splat at that mob
+  if (!m || m.id == null) return;
+  const mob = (env.mobs || []).find((x) => String(x.id) === String(m.id));
+  if (mob) floatHit(mob.x, mob.y, m.dmg | 0);
 };
 net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arrives via econ snapshot)
   if (!m || !m.type) return;

@@ -119,6 +119,7 @@ export class Net {
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
     room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
     room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
+    room.onMessage("hitsplat", (m) => { if (this.onHitSplat) this.onHitSplat(m); }); // server-rolled damage for the hit splat
     room.onMessage("mobattack", (m) => { if (this.onMobAttack) this.onMobAttack(m); });
     room.onMessage("leaderboard", (m) => { if (this.onLeaderboard) this.onLeaderboard(m.rows || []); });
     room.onMessage("spin", (m) => { if (this.onSpin) this.onSpin(m); });
