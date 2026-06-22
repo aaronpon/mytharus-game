@@ -2755,5 +2755,6 @@ if (location.search.includes("e2e")) {
     tombs: () => (net.room && net.room.state && net.room.state.tombstones) ? net.room.state.tombstones.size : 0,
     hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
     give: (id) => giveTool(id), // tools only (no economic value — gathering is node-gated server-side)
+    others: () => (env.remotePlayers || []).map((o) => ({ id: o.id, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100 })), // extrapolated remote positions
   };
 }
