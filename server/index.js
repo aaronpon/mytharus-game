@@ -463,7 +463,7 @@ class MytharusRoom extends Room {
     // FARMING is server-owned: planting records a crop on the account with a ripen time,
     // and harvest only pays out for a REAL, RIPE crop the player actually planted — so
     // harvest can't be spammed to mint produce. (GROW_UNIT shrinks under a test flag.)
-    const GROW_UNIT = process.env.MYTHARUS_FAST_GROW ? 150 : 300000; // ms per stage-day (~5min live)
+    const GROW_UNIT = process.env.MYTHARUS_FAST_GROW ? 500 : 300000; // ms per stage-day (~5min live; test flag = 500ms so the wall-clock ripen has margin against parallel-suite message latency)
     const cropKey = (p, m) => {
       const x = Math.round(Number(m && m.x)), y = Math.round(Number(m && m.y));
       if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(livePos(p).x - x, livePos(p).y - y) > 1.9) return null;

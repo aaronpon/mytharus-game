@@ -669,7 +669,7 @@ addEventListener("keydown", (e) => {
   if (k === "c") makeFire();
   if (k === "h") makeShack();
   if (k === " " || k === "z") trySleep();
-  if (k === "-" || k === "_") cam.zoom = Math.max(0.5, +(cam.zoom - 0.1).toFixed(2));
+  if (k === "-" || k === "_") cam.zoom = Math.max(0.8, +(cam.zoom - 0.1).toFixed(2));
   if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
   if (k === "i") toggleInventory();
   if (k === "k") { if (skillsEl.classList.contains("hidden")) openSkills(); else closeSkills(); }
@@ -710,8 +710,8 @@ canvas.addEventListener("wheel", (e) => {
     if (owned.length) { const curSlot = Math.max(0, owned.indexOf(selectedTool)); selectTool(owned[(curSlot + (e.deltaY > 0 ? 1 : -1) + owned.length) % owned.length]); }
   } else {
     // plain wheel zooms the camera
-    const factor = e.deltaY > 0 ? 0.9 : 1.1;
-    cam.zoom = Math.max(0.5, Math.min(2.5, +(cam.zoom * factor).toFixed(3)));
+    const factor = e.deltaY > 0 ? 0.95 : 1.05; // gentler zoom step
+    cam.zoom = Math.max(0.8, Math.min(2.5, +(cam.zoom * factor).toFixed(3)));
   }
 }, { passive: false });
 
@@ -759,7 +759,7 @@ canvas.addEventListener("touchstart", (e) => {
 canvas.addEventListener("touchmove", (e) => {
   if (!started || connLost) return;
   if (e.touches.length >= 2 && pinchD0) {
-    cam.zoom = Math.max(0.5, Math.min(2.5, pinchZ0 * touchDist(e.touches) / pinchD0));
+    cam.zoom = Math.max(0.8, Math.min(2.5, pinchZ0 * (1 + (touchDist(e.touches) / pinchD0 - 1) * 0.5))); // halve pinch sensitivity
   } else if (e.touches.length === 1) {
     mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY;
   }
@@ -1537,11 +1537,11 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated">` : `<span class="fist">✊</span>`; // empty slot = bare fists
+    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated">` : ""; // empty slot = blank (tap still selects fists)
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
-      if (!tool) { selectTool(TOOLS.findIndex((t) => t.id === "hand")); flash("✊ Bare fists"); return; } // empty slot -> fight with fists
+      if (!tool) { if (player.weaponTier > 0) equipInventory("weapon", player.weaponTier); selectTool(TOOLS.findIndex((t) => t.id === "hand")); flash("✊ Fists — weapon unequipped"); return; } // empty slot -> bare fists (truly unequips the weapon: empty hands + low fist damage)
       const idx = TOOLS.indexOf(tool);
       if (idx === selectedTool && tool.id === "seed") cycleSeed(); else selectTool(idx);
     });
@@ -2098,8 +2098,15 @@ function renderInventory() {
     cells.push(`<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="image-rendering:pixelated"></div></div>`);
   const GC = ["#b87333", "#c8ccd0", "#9aa6b4"]; // bronze / iron / steel tints so the tiers are visually distinct
   const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
-  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1]) cells.push(invItem(chip("🗡️", t), WEAPONS[t - 1].name + (player.weaponTier === t ? " ✓" : ""), "", "weapon", t)); // tap to equip/unequip
-  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1]) cells.push(invItem(chip("🛡️", t), ARMORS[t - 1].name + (player.armorTier === t ? " ✓" : ""), "", "armor", t));
+  // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
+  const eqSlot = (kind, label, tier, arr, emoji) => {
+    const g = tier > 0 && arr[tier - 1];
+    return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="No ${label} equipped — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${g ? chip(emoji, tier) : `<span class="eq-ph">${emoji}</span>`}</div><div class="eq-lbl">${g ? arr[tier - 1].name : "No " + label}</div></div>`;
+  };
+  const equipHtml = `<div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("armor", "armor", player.armorTier, ARMORS, "🛡️")}</div>`;
+  // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
+  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) cells.push(invItem(chip("🗡️", t), WEAPONS[t - 1].name, "", "weapon", t));
+  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1] && player.armorTier !== t) cells.push(invItem(chip("🛡️", t), ARMORS[t - 1].name, "", "armor", t));
   for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) cells.push(invItem(chip("⛏️", t), PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), "", "pick", t));
   for (const c of SEED_ORDER) if (inv.seeds[c] > 0) cells.push(invItem("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c));
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) cells.push(invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
@@ -2114,7 +2121,7 @@ function renderInventory() {
   if (inv.flint) cells.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
   if (inv.berry) cells.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
   if (inv.meat) cells.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
-  invBody.innerHTML = `<div class="inv-grid">${cells.join("")}</div>`;
+  invBody.innerHTML = equipHtml + `<div class="inv-grid">${cells.join("")}</div>`;
 }
 // eat food for energy, or equip seeds/materials
 function eat(amount, label) { // food now restores HEALTH (energy system removed)
@@ -2783,7 +2790,7 @@ bankBody.addEventListener("click", (e) => {
 document.getElementById("t-action").addEventListener("click", interact);
 document.getElementById("t-buy").addEventListener("click", buySeed);
 document.getElementById("t-fire").addEventListener("click", makeFire);
-document.getElementById("tz-out").addEventListener("click", () => { cam.zoom = Math.max(0.5, +(cam.zoom - 0.15).toFixed(2)); });
+document.getElementById("tz-out").addEventListener("click", () => { cam.zoom = Math.max(0.8, +(cam.zoom - 0.15).toFixed(2)); });
 document.getElementById("tz-in").addEventListener("click", () => { cam.zoom = Math.min(2.5, +(cam.zoom + 0.15).toFixed(2)); });
 
 buildHotbar();

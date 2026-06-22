@@ -1,0 +1,16 @@
+import { chromium } from "playwright";
+const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
+const b = await chromium.launch();
+const page = await (await b.newContext({ viewport: { width: 820, height: 200 }, deviceScaleFactor: 2 })).newPage();
+await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForSelector("#title", { timeout: 15000 });
+await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+let a = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
+if (a) await page.click("#dash-play");
+await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });
+await page.waitForTimeout(700);
+const sizes = await page.$$eval("#hud-right button", (bs) => bs.map((x) => `${Math.round(x.getBoundingClientRect().width)}x${Math.round(x.getBoundingClientRect().height)}`));
+console.log("HUD button sizes:", sizes.join(" "));
+console.log(new Set(sizes).size === 1 ? "✓ all HUD buttons uniform size" : "✗ uneven");
+await page.screenshot({ path: "/tmp/hud.png", clip: { x: 360, y: 0, width: 460, height: 56 } });
+await b.close();

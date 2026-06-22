@@ -131,6 +131,8 @@ canvas#game {
 .slot .qty { position: absolute; bottom: 2px; right: 4px; font-size: 11px; color: #d8c98a; font-weight: bold; }
 
 #hud-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+#hud-right button { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; padding: 0; background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 7px; cursor: pointer; transition: border-color .12s; } /* uniform HUD icon buttons */
+#hud-right button:hover { border-color: var(--accent); }
 #online {
   background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px;
   padding: 5px 9px; font-size: 11px; letter-spacing: .5px; text-shadow: 0 1px 2px #000;
@@ -270,6 +272,16 @@ canvas#game {
   background: #0d0f0a; border: 1px solid var(--ui-edge); color: var(--ui-text); font-size: 11px;
   padding: 3px 8px; border-radius: 5px; white-space: nowrap; z-index: 30; pointer-events: none; box-shadow: 0 2px 8px #000a;
 }
+/* worn-equipment slots at the top of the inventory (RuneScape-style) */
+.equip-slots { display: flex; gap: 8px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--ui-edge); }
+.eq-slot { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 10px; background: #15170f; border: 1px solid var(--ui-edge); border-radius: 6px; }
+.eq-slot.clickable { cursor: pointer; transition: border-color .12s, background .12s; }
+.eq-slot.filled { border-color: var(--accent); }
+.eq-slot.clickable:hover { background: #1c2018; }
+.eq-ico { font-size: 22px; line-height: 1; }
+.eq-ico .eq-ph { opacity: .3; filter: grayscale(1); }
+.eq-lbl { font-size: 12px; color: var(--ui-text); }
+.eq-slot:not(.filled) .eq-lbl { color: var(--ui-dim); font-style: italic; }
 
 /* ---------- Username (title) ---------- */
 #username, #password {
@@ -352,7 +364,7 @@ canvas#game {
   #health, #energy { width: 96px; }
   /* HUD buttons (incl. 🎒 inventory) must stay reachable on narrow screens: let them wrap, keep them touch-sized */
   #hud-right { flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 62vw; }
-  #hud-right button { font-size: 17px; padding: 6px 9px; line-height: 1; }
+  #hud-right button { width: 34px; height: 34px; font-size: 16px; padding: 0; }
   #online { font-size: 11px; padding: 2px 5px; }
   #cash { font-size: 13px; }
 }

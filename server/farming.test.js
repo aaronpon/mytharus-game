@@ -8,7 +8,7 @@ import { Client } from "colyseus.js";
 process.env.MYTHARUS_DB = "/tmp/mytharus-farming-test.db";
 process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_NO_MOBS = "1";
-process.env.MYTHARUS_FAST_GROW = "1"; // 150ms per stage-day -> turnip ripens in ~450ms
+process.env.MYTHARUS_FAST_GROW = "1"; // 500ms per stage-day -> turnip (4 stages) ripens in ~1500ms (wide margin for parallel-suite latency)
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
 
@@ -46,10 +46,10 @@ test("farming: plant -> wait to ripen -> harvest yields produce", async () => {
   const r = await join("Patient", { x: 41, y: 38 });
   let econ = null; r.onMessage("econ", (s) => { econ = s; });
   await wait(400);
-  r.send("econ_plant", { crop: "turnip", x: 41, y: 38 }); await wait(250);
-  r.send("econ_harvest", { crop: "turnip", x: 41, y: 38 }); await wait(150); // too soon
-  assert.equal((econ.produce && econ.produce.turnip) || 0, 0, "still not ripe at ~250ms");
-  await wait(450); // now past the ~450ms ripen
+  r.send("econ_plant", { crop: "turnip", x: 41, y: 38 }); await wait(300);
+  r.send("econ_harvest", { crop: "turnip", x: 41, y: 38 }); await wait(150); // too soon (well before the ~1500ms ripen)
+  assert.equal((econ.produce && econ.produce.turnip) || 0, 0, "still not ripe early");
+  await wait(1700); // now past the ~1500ms ripen
   r.send("econ_harvest", { crop: "turnip", x: 41, y: 38 }); await wait(250);
   assert.equal((econ.produce && econ.produce.turnip) || 0, 1, "ripe crop harvested for produce");
   await r.leave();
