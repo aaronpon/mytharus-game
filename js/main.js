@@ -2765,5 +2765,8 @@ if (location.search.includes("e2e")) {
     hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
     give: (id) => giveTool(id), // tools only (no economic value — gathering is node-gated server-side)
     others: () => (env.remotePlayers || []).map((o) => ({ id: o.id, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100 })), // extrapolated remote positions
+    talk: (name) => { const n = (world.npcs || []).find((x) => x.name && x.name.toLowerCase().includes(name.toLowerCase())); if (n && n.tools) n.tools.forEach((t) => giveTool(t)); return n ? { npc: n.name, tools: n.tools } : null; }, // the REAL teacher-gift path (giveTool per npc.tools)
+    buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy
+    gear: () => ({ pickItems: (player.tools.pick ? 1 : 0) + (inv.picksOwned || []).length, picksOwned: [...(inv.picksOwned || [])], hasPickTool: !!player.tools.pick, pickTier: player.pickTier, money: inv.money }),
   };
 }

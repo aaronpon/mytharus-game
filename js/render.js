@@ -354,6 +354,7 @@ export class Renderer {
     ctx.fillRect(0, 0, cam.vw, cam.vh);
 
     const z = cam.zoom;
+    this.world = world; // expose for _prop neighbour lookups (e.g. connecting fence rails)
     const wave = env.now || (env.timeMin || 0) * 0.05; // real-time seconds for water animation
     this._now = env.now || 0;
 
@@ -959,8 +960,19 @@ export class Renderer {
       }
     } else if (p.type === "fence") {
       this._shadow(cx, cy, z, 6);
-      const post = "#7a5430";                                 // thin pickets (box is square-footprint, so a row of slim posts = the fence)
-      for (const o of [-6.5, -2.2, 2.2, 6.5]) this.box(cx + o * z, cy - Math.abs(o) * 0.5 * z, z, 6, post, 0.045, true);
+      const ctx = this.ctx, W = this.world, wood = "#6f4a28", woodTop = "#8a6438";
+      // connect to adjacent fence tiles: draw two rails from this post to the SHARED EDGE (half-step
+      // toward each fence neighbour), so neighbouring tiles' rails meet -> one continuous fence.
+      const isFence = (x, y) => W && W.props && W.inBounds && W.inBounds(x, y) && (W.props[W.idx(x, y)] || {}).type === "fence";
+      const nb = [[1, 0, 16, 8], [-1, 0, -16, -8], [0, 1, -16, 8], [0, -1, 16, -8]]; // [dgx,dgy, edge dx,dy (×z)]
+      ctx.lineCap = "round";
+      for (const [dx, dy, ex, ey] of nb) {
+        if (!isFence(gx + dx, gy + dy)) continue;
+        const mx = cx + ex * z, my = cy + ey * z;
+        ctx.lineWidth = 2.3 * z; ctx.strokeStyle = woodTop; ctx.beginPath(); ctx.moveTo(cx, cy - 9.5 * z); ctx.lineTo(mx, my - 9.5 * z); ctx.stroke(); // top rail
+        ctx.strokeStyle = wood; ctx.beginPath(); ctx.moveTo(cx, cy - 3.5 * z); ctx.lineTo(mx, my - 3.5 * z); ctx.stroke();                    // lower rail
+      }
+      this.box(cx, cy, z, 13, wood, 0.09, true); // the post
     }
   }
 
