@@ -2212,6 +2212,7 @@ function applyEconSnapshot(s) {
   inv.bank = s.bank || {};
   inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || []; inv.picksOwned = s.picksOwned || [];
   player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0; player.pickTier = s.pickTier | 0;
+  if (player.pickTier > 0 && !player.tools.pick) { player.tools.pick = true; buildHotbar(); } // owning a shop pickaxe lets you mine
   updateHud(); updateHotbar();
   if (!invEl.classList.contains("hidden")) renderInventory();
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();
