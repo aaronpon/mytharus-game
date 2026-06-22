@@ -2724,3 +2724,18 @@ window.__mytharus = {
     showDashboard(a.name, a.token); // remembered session -> straight to the lobby (Play Now enters)
   } else if (a) clearAuth();
 }
+
+// read-only test hook for the headless E2E suite (only when the page is opened with ?e2e). Exposes
+// client state (already inspectable via the console) + self-damage (the server-side mobhit test hook,
+// which can only hurt the sender) — no economy/progression cheat, the server stays authoritative.
+if (location.search.includes("e2e")) {
+  window.__dbg = {
+    pos: () => ({ x: Math.round(player.gx), y: Math.round(player.gy), map: clientMap, hp: Math.round(player.health), inside }),
+    tools: () => Object.keys(player.tools).filter((k) => player.tools[k]),
+    slots: () => hotbarSlots.slice(),
+    inv: () => ({ wood: inv.wood, stone: inv.stone, coal: inv.coal, iron: inv.iron, seeds: Object.values(inv.seeds).reduce((s, n) => s + n, 0), money: inv.money, weapons: (inv.weaponsOwned || []).length }),
+    tombs: () => (net.room && net.room.state && net.room.state.tombstones) ? net.room.state.tombstones.size : 0,
+    hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
+    give: (id) => giveTool(id), // tools only (no economic value — gathering is node-gated server-side)
+  };
+}

@@ -101,6 +101,7 @@ canvas#game {
   flex-wrap: wrap;
   justify-content: center;
   pointer-events: auto;
+  z-index: 9; /* above the inventory/panels (z-8) so you can drag/tap tools onto slots while the backpack is open */
 }
 .slot {
   width: 56px; height: 56px;
