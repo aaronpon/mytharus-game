@@ -1,0 +1,18 @@
+import { chromium } from "playwright";
+const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
+const b = await chromium.launch();
+const page = await (await b.newContext({ viewport: { width: 760, height: 680 }, deviceScaleFactor: 2 })).newPage();
+await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForSelector("#title", { timeout: 15000 });
+await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+let a = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
+if (a) await page.click("#dash-play");
+await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });
+await page.waitForTimeout(800);
+await page.evaluate(() => { ["wood","stone","coal","iron","gold","berry","meat","flint"].forEach((m) => window.__dbg.give(m)); });
+await page.evaluate(() => { window.__dbg.talk("Doran"); window.__dbg.talk("Bjorn"); });
+await page.waitForTimeout(400);
+await page.click("#inv-btn"); await page.waitForTimeout(500);
+await page.screenshot({ path: "/tmp/inv.png", clip: { x: 0, y: 0, width: 760, height: 680 } });
+console.log("shot saved");
+await b.close();

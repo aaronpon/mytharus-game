@@ -2061,7 +2061,10 @@ const CROP_ICO = {
 const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
-  return `<div class="inv-item${kind ? " clickable" : ""}"${tag}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
+  const eq = / ✓$/.test(name);                          // equipped marker -> show as a glow (name is hover-only now)
+  const nm = String(name).replace(/"/g, "&quot;");
+  // uniform square cell: icon centred, quantity as a corner badge, name only on hover (data-name -> CSS tooltip)
+  return `<div class="inv-item bag${eq ? " equipped" : ""}${kind ? " clickable" : ""}"${tag} data-name="${nm}" title="${nm}"><div class="ii-ico">${ico}</div>${qty !== "" && qty != null ? `<div class="ii-qty">${qty}</div>` : ""}</div>`;
 }
 function renderInventory() {
   // ONE simple flat grid — no category sections (everything is an item; equipment drops on death)
@@ -2070,7 +2073,7 @@ function renderInventory() {
   cells.push(invItem("💰", "Cash", "$" + inv.money));
   // owned tools — draggable (and tap-to-pick) so you can place them in a hotbar slot
   for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
-    cells.push(`<div class="inv-item clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="20" height="20" style="image-rendering:pixelated"></div><div class="ii-qty"></div><div class="ii-name">${TOOL_NM[id]}</div></div>`);
+    cells.push(`<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="image-rendering:pixelated"></div></div>`);
   const GC = ["#b87333", "#c8ccd0", "#9aa6b4"]; // bronze / iron / steel tints so the tiers are visually distinct
   const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
   for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1]) cells.push(invItem(chip("🗡️", t), WEAPONS[t - 1].name + (player.weaponTier === t ? " ✓" : ""), "", "weapon", t)); // tap to equip/unequip

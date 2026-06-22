@@ -257,6 +257,17 @@ canvas#game {
 .inv-item.clickable:hover { border-color: var(--accent); transform: translateY(-2px); }
 .inv-item.clickable:active { transform: translateY(0); }
 
+/* Backpack: every cell a uniform square — icon centred, quantity as a corner badge, name on hover only */
+.inv-item.bag { padding: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; position: relative; }
+.inv-item.bag .ii-ico { font-size: 30px; line-height: 1; margin: 0; display: flex; align-items: center; justify-content: center; }
+.inv-item.bag .ii-qty { position: absolute; top: 2px; right: 5px; margin: 0; font-size: 13px; font-weight: bold; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.inv-item.bag.equipped { outline: 2px solid var(--accent); outline-offset: -2px; }
+.inv-item.bag:hover::after {
+  content: attr(data-name); position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
+  background: #0d0f0a; border: 1px solid var(--ui-edge); color: var(--ui-text); font-size: 11px;
+  padding: 3px 8px; border-radius: 5px; white-space: nowrap; z-index: 30; pointer-events: none; box-shadow: 0 2px 8px #000a;
+}
+
 /* ---------- Username (title) ---------- */
 #username, #password {
   background: #15170f;
