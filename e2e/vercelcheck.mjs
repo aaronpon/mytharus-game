@@ -1,0 +1,18 @@
+import { chromium } from "playwright";
+const URL = "https://mytharus.com/";
+const b = await chromium.launch();
+const page = await (await b.newContext({ viewport: { width: 900, height: 650 } })).newPage();
+const log = [];
+page.on("console", (m) => { const t = m.text(); if (/disconnect|reconnect|reach|Map load|error|fail|close|lost|ws/i.test(t) || m.type() === "error") log.push(`[${m.type()}] ${t.slice(0, 150)}`); });
+page.on("pageerror", (e) => log.push(`[pageerror] ${e.message.slice(0, 150)}`));
+page.on("websocket", (ws) => { log.push(`[WS OPEN] ${ws.url().slice(0, 55)}`); ws.on("close", () => log.push(`[WS CLOSE] ${ws.url().slice(0, 55)}`)); });
+await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForSelector("#title", { timeout: 15000 });
+await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+let a = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
+if (a) await page.click("#dash-play"); else log.push("[auth] no dashboard");
+await page.waitForTimeout(16000);
+const online = await page.textContent("#online").catch(() => "?");
+console.log("online indicator:", online);
+console.log("=== events ===\n" + (log.join("\n") || "(none)"));
+await b.close();

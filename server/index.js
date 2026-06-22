@@ -772,7 +772,7 @@ class MytharusRoom extends Room {
         this.accts.delete(oldSid); this.acctKeys.delete(oldSid);
         if (this.lastMove) this.lastMove.delete(oldSid);
         prev.client._evicted = true;                        // its onLeave must NOT re-hold the seat
-        try { prev.client.leave(1000); } catch (e) { /* may be a held/awaiting client */ }
+        try { prev.client.leave(4001); } catch (e) { /* may be a held/awaiting client */ } // 4001 = evicted by a newer login -> the old client stops instead of reconnecting (no ping-pong)
       }
       const acct = await loadAccount(authed); // account is keyed by the TOKEN, not the display name
       p.coins = acct.coins;
