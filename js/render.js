@@ -556,10 +556,9 @@ export class Renderer {
         const s = cam.worldToScreen(f.wx, f.wy);
         const y = s.y - (14 + f.z) * z;
         ctx.globalAlpha = Math.max(0, Math.min(1, f.life / f.max));
-        if (f.splat) { // RuneScape-style hit splat: coloured blob behind a white number
-          const w = (11 + f.text.length * 6) * z, h = 16 * z;
-          ctx.fillStyle = f.color; this._roundRect(s.x - w / 2, y - h / 2, w, h, 5 * z); ctx.fill();
-          ctx.fillStyle = "rgba(0,0,0,0.25)"; this._roundRect(s.x - w / 2, y + h / 2 - 3 * z, w, 3 * z, 2 * z); ctx.fill(); // shaded base
+        if (f.splat) { // RuneScape-style hit splat: irregular spiky blob behind a white number
+          const rx = (9 + f.text.length * 3.5) * z, ry = 10 * z;
+          this._hitsplat(s.x, y, rx, ry, f.color);
           ctx.fillStyle = "#fff"; ctx.fillText(f.text, s.x, y);
         } else {
           ctx.strokeStyle = "#14100c"; ctx.strokeText(f.text, s.x, y);
@@ -1349,6 +1348,16 @@ export class Renderer {
     ctx.closePath(); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.fillRect(-0.5 * z, -5 * z - len, 1 * z, len * 0.7); // shine
     ctx.restore();
+  }
+
+  // RuneScape-style hit splat: an irregular spiky "splatter" blob (fixed shape, dark outline)
+  _hitsplat(cx, cy, rx, ry, color) {
+    const ctx = this.ctx;
+    const R = [1.0, 0.5, 0.92, 0.45, 1.0, 0.52, 0.88, 0.47, 1.0, 0.46, 0.94, 0.5]; // 12 pts: spike/dip
+    const path = (sc) => { ctx.beginPath(); for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 - Math.PI / 2, r = R[i] * sc; const x = cx + Math.cos(a) * rx * r, py = cy + Math.sin(a) * ry * r; i ? ctx.lineTo(x, py) : ctx.moveTo(x, py); } ctx.closePath(); };
+    ctx.fillStyle = "rgba(18,7,5,0.55)"; path(1.14); ctx.fill(); // dark outline
+    ctx.fillStyle = color; path(1.0); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.18)"; path(0.5); ctx.fill(); // subtle highlight core
   }
 
   _roundRect(x, y, w, h, r) {
