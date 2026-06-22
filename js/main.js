@@ -673,6 +673,7 @@ addEventListener("keydown", (e) => {
   if (k === "=" || k === "+") cam.zoom = Math.min(2.5, +(cam.zoom + 0.1).toFixed(2));
   if (k === "i") toggleInventory();
   if (k === "k") { if (skillsEl.classList.contains("hidden")) openSkills(); else closeSkills(); }
+  if (k === "f") { if (friendsEl.classList.contains("hidden")) openFriends(); else closeFriends(); }
   if (k === "j") { if (questsEl.classList.contains("hidden")) openQuests(); else closeQuests(); }
   if (k === "m") { if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); }
   if (k === "n") { toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on"); }
@@ -787,6 +788,11 @@ function handleTap(sx, sy) {
     if (Math.hypot(npc.x - player.gx, npc.y - player.gy) <= 1.8) { player.nav = null; player.pendingTalk = null; talkToNpc(); }
     else { player.nav = { x: npc.x, y: npc.y }; player.pendingTalk = npc; }
     return;
+  }
+  // tap another player OUTSIDE a PvP zone -> add them as a friend (in a PvP zone, a tap is an attack)
+  if (!inside && net.connected && !inPvpZone(Math.round(player.gx), Math.round(player.gy))) {
+    const op = (env.remotePlayers || []).find((o) => o.name && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+    if (op) { net.sendFriend("add", op.name); flash(`Added ${op.name} as a friend ✓`); playSfx && playSfx("coin"); return; }
   }
   const tool = TOOLS[selectedTool].id;
   const hasMob = !inside && (net.connected ? env.mobs : mobs || []).some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4); // online mobs live in env.mobs
@@ -2320,7 +2326,7 @@ net.onGathered = (m) => { // server confirmed a gather -> show the real yield as
   for (const k in m.items) { const meta = META[k] || [k, "#fff"]; floatText(m.x, m.y - dy, `+${m.items[k]} ${meta[0]}`, meta[1]); dy += 0.45; }
 };
 net.onOnline = (names) => toast(`🌐 Online (${names.length}): ${names.join(", ").slice(0, 200)}`);
-net.onFriends = (list) => { const s = list.map((f) => `${f.online ? "🟢" : "⚪"} ${f.name}`).join("  "); toast(`👥 Friends (${list.length}): ${s || "none yet — /friend add <name>"}`); };
+net.onFriends = (list) => renderFriends(list); // update the Friends panel (server pushes this on add/remove/list + when a friend logs in/out)
 net.onDm = (m) => {
   if (!m) return;
   if (m.error) { flash(m.error); return; }
@@ -2436,6 +2442,32 @@ function closeSkills() { skillsEl.classList.add("hidden"); }
 document.getElementById("skills-close").addEventListener("click", closeSkills);
 document.getElementById("skills-btn").addEventListener("click", (e) => { e.stopPropagation(); openSkills(); });
 skillsEl.addEventListener("click", (e) => { if (e.target === skillsEl) closeSkills(); });
+
+// ---------------- friends panel ----------------
+const friendsEl = document.getElementById("friends"), friendsBody = document.getElementById("friends-body"), friendsCount = document.getElementById("friends-count");
+let friendsList = [];
+function renderFriends(list) {
+  if (list) friendsList = list;
+  friendsCount.textContent = `${friendsList.length}/50`;
+  if (!friendsList.length) { friendsBody.innerHTML = `<div style="padding:20px;text-align:center;color:#9a8048;font-size:13px">No friends yet.<br>Tap another player in the world to add them.</div>`; return; }
+  friendsBody.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:6px;max-height:60vh;overflow-y:auto";
+  friendsBody.innerHTML = friendsList.slice().sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name)).map((f) =>
+    `<div style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:8px 10px">
+      <span style="font-size:13px">${f.online ? "🟢" : "⚪"}</span>
+      <span style="flex:1;color:#e8dcc0;font-weight:700;font-size:13px;text-shadow:0 1px 0 #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.name}</span>
+      <span style="color:${f.online ? "#7fe04a" : "#9a8048"};font-size:11px;font-weight:600">${f.online ? "online" : "offline"}</span>
+      <button data-rmfriend="${f.name}" style="background:#5a2a26;border:1px solid #8a3a32;color:#f0c0b8;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">remove</button>
+    </div>`).join("");
+}
+function openFriends() { friendsEl.classList.remove("hidden"); if (net.connected) net.sendFriend("list", ""); renderFriends(); }
+function closeFriends() { friendsEl.classList.add("hidden"); }
+document.getElementById("friends-close").addEventListener("click", closeFriends);
+document.getElementById("friends-btn").addEventListener("click", (e) => { e.stopPropagation(); openFriends(); });
+friendsEl.addEventListener("click", (e) => {
+  if (e.target === friendsEl) { closeFriends(); return; }
+  const rm = e.target.closest("[data-rmfriend]");
+  if (rm) { net.sendFriend("remove", rm.dataset.rmfriend); friendsList = friendsList.filter((f) => f.name.toLowerCase() !== rm.dataset.rmfriend.toLowerCase()); renderFriends(); }
+});
 
 // ---------------- in-game wardrobe: recolour each body part live (server-sanitised) ----------------
 let wardrobeEl = null, wardrobeCv = null;
