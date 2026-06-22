@@ -1306,24 +1306,24 @@ export class Renderer {
     }
   }
 
-  // worn armour overlay on the torso, unique per tier (leather / iron / golden)
+  // worn armour overlay on the torso, unique per tier (bronze / iron / steel)
   _armor(cx, by, z, tier) {
-    const col = ["#8a5e34", "#c6cace", "#e8c33a"][tier - 1] || "#c6cace";
-    const dark = ["#6a4626", "#9aa0a4", "#caa83a"][tier - 1] || "#9aa0a4";
+    const col = ["#b87333", "#c8ccd0", "#9aa6b4"][tier - 1] || "#c8ccd0";
+    const dark = ["#8a5526", "#9aa0a6", "#71808e"][tier - 1] || "#9aa0a6";
     this.box(cx, by - 9 * z, z, 7.4, col, 0.38, true);          // chestplate over the jacket
     this.box(cx - 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true); // shoulder pads
     this.box(cx + 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true);
     const ctx = this.ctx;
     ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, z);
     ctx.beginPath(); ctx.moveTo(cx, by - 14 * z); ctx.lineTo(cx, by - 4 * z); ctx.stroke(); // centre seam
-    if (tier === 3) { ctx.fillStyle = "#fff4b0"; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // gold gem
+    if (tier === 3) { ctx.fillStyle = "#e6eef4"; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // steel rivet
   }
 
-  // wielded sword, unique per tier (wooden / iron / golden)
+  // wielded sword, unique per tier (bronze / iron / steel)
   _sword(ox, oy, z, tier, angle) {
     const ctx = this.ctx;
-    const blade = ["#b08a52", "#d2d6da", "#f0d24a"][tier - 1] || "#d2d6da";
-    const guard = tier >= 3 ? "#caa84a" : tier === 2 ? "#9aa0a4" : "#7a5a32";
+    const blade = ["#c89058", "#d2d6da", "#aeb8c4"][tier - 1] || "#d2d6da";
+    const guard = tier >= 3 ? "#7e8a98" : tier === 2 ? "#9aa0a4" : "#8a6038";
     const len = (13 + tier * 4) * z;
     ctx.save(); ctx.translate(ox, oy); ctx.rotate(angle);
     ctx.fillStyle = "#5a3e22"; ctx.fillRect(-1.4 * z, -4 * z, 2.8 * z, 5 * z);  // grip
