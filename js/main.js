@@ -573,7 +573,7 @@ const TOOLS = [
   { id: "can",  ico: "🪣", lbl: "Water", key: "2" },
   { id: "seed", ico: "🌱", lbl: "Seeds", key: "3" },
   { id: "axe",  ico: "🪓", lbl: "Axe",   key: "4" },
-  { id: "pick", ico: "⚒", lbl: "Pick",  key: "5" },
+  { id: "pick", ico: "⚒", lbl: "Bronze Pick",  key: "5" },
   { id: "hand", ico: "✋", lbl: "Hand",  key: "6" },
   { id: "rod",  ico: "🎣", lbl: "Rod",   key: "7" },
 ];
@@ -2059,7 +2059,7 @@ function invItem(ico, name, qty, kind, id) {
 }
 function renderInventory() {
   // ONE simple flat grid — no category sections (everything is an item; equipment drops on death)
-  const TOOL_NM = { axe: "Axe", pick: "Pickaxe", rod: "Fishing Rod", hoe: "Hoe", can: "Watering Can", seed: "Seed Pouch" };
+  const TOOL_NM = { axe: "Axe", pick: "Bronze Pickaxe", rod: "Fishing Rod", hoe: "Hoe", can: "Watering Can", seed: "Seed Pouch" };
   const cells = [];
   cells.push(invItem("💰", "Cash", "$" + inv.money));
   // owned tools — draggable (and tap-to-pick) so you can place them in a hotbar slot
