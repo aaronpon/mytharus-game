@@ -798,11 +798,13 @@ class MytharusRoom extends Room {
   async onLeave(client, consented) {
     const p = this.state.players.get(client.sessionId);
     const acct = this.accts.get(client.sessionId);
-    // anti-combat-log: disconnecting within 10s of taking/dealing damage = a death (your loot drops) — no escaping a fight
-    if (p && acct && p.health > 0 && Date.now() - (p._combatAt || 0) < 10000) {
+    // anti-combat-log: a DROPPED connection (tab close / kill) within 10s of damage = a death (loot drops).
+    // A CONSENTED leave is a clean room change (switching maps -> room.leave(true)) or the logout button —
+    // NOT combat-logging — so it's exempt; health is persisted + carried to the next room either way.
+    if (!consented && p && acct && p.health > 0 && Date.now() - (p._combatAt || 0) < 10000) {
       try { this.respawn(p, client, "combat logging"); } catch (e) { /* client is already leaving */ }
     }
-    if (acct && p) acct.inv.health = p.health; // persist health so a reconnect can't heal you
+    if (acct && p) acct.inv.health = p.health; // persist health (carries across a map switch; blocks logout-heal)
     // persist immediately so a crash during the grace window can't lose progress
     if (acct) await persistAcct(acct.name, acct);
     if (p) p.connected = false;

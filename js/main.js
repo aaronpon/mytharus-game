@@ -593,7 +593,7 @@ function ownedHotbar() { return hotbarSlots.map((id, i) => ({ id, i })).filter((
 // a tool dropped onto a slot (from the backpack: "tool:axe") or another slot ("slot:3")
 function hotbarDrop(data, slot) {
   if (typeof data !== "string") return;
-  if (data.startsWith("tool:")) { hotbarSlots[slot] = data.slice(5); }
+  if (data.startsWith("tool:")) { const id = data.slice(5); hotbarSlots.forEach((s, i) => { if (s === id) hotbarSlots[i] = null; }); hotbarSlots[slot] = id; } // a tool lives in ONE slot
   else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
   else return;
   saveHotbarSlots(); buildHotbar();
@@ -1534,7 +1534,7 @@ function buildHotbar() {
     const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated">` : "";
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
-      if (invPick) { hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
+      if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
       if (!tool) { flash("Open your backpack (I) and drag a tool here"); return; }
       const idx = TOOLS.indexOf(tool);
       if (idx === selectedTool && tool.id === "seed") cycleSeed(); else selectTool(idx);
@@ -1746,6 +1746,7 @@ async function beginGame(name, token) {
     placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth;
     // death drops ALL gear + tools into the tombstone — mirror that on the client (the snapshot confirms; loot restores)
     player.tools = { hand: true }; player.weaponTier = 0; player.armorTier = 0; player.pickTier = 0;
+    selectTool(TOOLS.findIndex((t) => t.id === "hand")); // un-hold the dropped tool (no longer owned) -> bare hands
     inv.weaponsOwned = []; inv.armorsOwned = []; inv.picksOwned = [];
     buildHotbar(); updateHotbar();
     if (!invEl.classList.contains("hidden")) renderInventory(); // refresh an open backpack
