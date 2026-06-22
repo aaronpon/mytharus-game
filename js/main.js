@@ -1158,6 +1158,35 @@ function trySleep() {
   saveGame();
 }
 
+// ---------------- minimap (top-right overview) ----------------
+let mmCanvas = document.getElementById("minimap");
+if (!mmCanvas) { mmCanvas = document.createElement("canvas"); mmCanvas.id = "minimap"; mmCanvas.width = 144; mmCanvas.height = 144; (document.getElementById("game-wrap") || document.body).appendChild(mmCanvas); }
+const mmx = mmCanvas.getContext("2d");
+let mmCache = null, mmCacheKey = "";
+const MM_COL = { 0: "#2f6b9e", 1: "#d8c98a", 2: "#5a8a3c", 3: "#8a6a44", 4: "#7a5630", 5: "#9a9a92", 6: "#7a5a3a", 7: "#6a4a2a", 8: "#dde6ee", 9: "#34502a", 10: "#d2603a", 11: "#3a322e", 12: "#39353f" };
+function buildMmCache() { // the terrain is static per map -> render it once to an offscreen canvas
+  const w = activeWorld.w, h = activeWorld.h, off = document.createElement("canvas"); off.width = w; off.height = h;
+  const c = off.getContext("2d");
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = activeWorld.idx(x, y);
+    c.fillStyle = MM_COL[activeWorld.ground[i]] || "#333"; c.fillRect(x, y, 1, 1);
+    const p = activeWorld.props[i];
+    if (p) { c.fillStyle = p.type === "tree" ? "#2d5a24" : p.type === "rock" ? (p.ore === "gold" ? "#d4af37" : p.ore === "iron" ? "#b07a45" : p.ore === "coal" ? "#202024" : "#8c8c8c") : p.type === "bush" ? "#4a7a3a" : "#6a6a6a"; c.fillRect(x, y, 1, 1); }
+  }
+  mmCache = off;
+}
+function drawMinimap() {
+  if (!mmx || !started || mmCanvas.classList.contains("hidden")) return;
+  const key = clientMap + "|" + (inside ? "in" : "out") + "|" + activeWorld.w + "x" + activeWorld.h;
+  if (key !== mmCacheKey || !mmCache) { buildMmCache(); mmCacheKey = key; }
+  const W = mmCanvas.width, H = mmCanvas.height, sx = W / activeWorld.w, sy = H / activeWorld.h;
+  mmx.clearRect(0, 0, W, H); mmx.imageSmoothingEnabled = false; mmx.drawImage(mmCache, 0, 0, W, H);
+  try { if (net && net.others) for (const o of net.others()) { mmx.fillStyle = "#fff"; mmx.fillRect(o.x * sx - 1, o.y * sy - 1, 3, 3); } } catch (e) { /* offline */ }
+  for (const n of (activeWorld.npcs || [])) { mmx.fillStyle = "#ffd24a"; mmx.fillRect(n.x * sx - 1.5, n.y * sy - 1.5, 3, 3); }
+  mmx.fillStyle = "#3ad0ff"; mmx.strokeStyle = "#06121a"; mmx.lineWidth = 1.5;
+  mmx.beginPath(); mmx.arc(player.gx * sx, player.gy * sy, 3.2, 0, 7); mmx.fill(); mmx.stroke();
+}
+
 // ---------------- update ----------------
 let last = performance.now();
 function loop(now) {
@@ -1166,6 +1195,7 @@ function loop(now) {
   if (started && !connLost) { update(dt); } // freeze the world while reconnecting (online-only)
   env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username;
   renderer.draw(activeWorld, cam, player, env);
+  drawMinimap();
   requestAnimationFrame(loop);
 }
 
