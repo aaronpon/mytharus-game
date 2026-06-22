@@ -903,17 +903,19 @@ export class Renderer {
     } else if (p.type === "rock") {
       const v = (p.variant || 0) % 4;
       this._shadow(cx, cy, z, 10);
-      if (p.ore !== undefined) { // a mine rock — dark cave stone with ore flecks (coal/iron/gold)
+      if (p.ore !== undefined) { // a mine rock — the WHOLE rock is tinted by ore type so it reads at a glance
         const ctx = this.ctx;
-        this.box(cx, cy, z, 11, "#5a525c", 0.62, true);
-        this.box(cx + 3 * z, cy + 2 * z, z, 5, "#48424e", 0.28, true);
-        this.box(cx - 3 * z, cy - 1 * z, z, 6, "#544c56", 0.24, true);
-        const OC = { coal: "#17171c", iron: "#c87a38", gold: "#f2c844" };
+        const BASE = { coal: ["#393540", "#2f2c37", "#423d49"], iron: ["#6d5a4c", "#5d4c40", "#776355"], gold: ["#6f6747", "#605840", "#787050"], _: ["#5a525c", "#48424e", "#544c56"] };
+        const b = BASE[p.ore] || BASE._;
+        this.box(cx, cy, z, 11, b[0], 0.62, true);
+        this.box(cx + 3 * z, cy + 2 * z, z, 5, b[1], 0.28, true);
+        this.box(cx - 3 * z, cy - 1 * z, z, 6, b[2], 0.24, true);
+        const OC = { coal: "#141318", iron: "#dd8a3e", gold: "#f8d23e" }; // bigger, brighter ore veins
         if (p.ore && OC[p.ore]) {
           ctx.fillStyle = OC[p.ore];
           const fl = (dx, dy, s) => ctx.fillRect(cx + dx * z - s * z, cy + dy * z - s * z, 2 * s * z, 2 * s * z);
-          fl(-2, -4, 1); fl(2.5, -6, 1.2); fl(-1, -8.5, 0.9); fl(3, -2.5, 1); fl(-3.5, -2, 0.8); fl(1, -10, 0.8);
-          if (p.ore === "gold") { ctx.fillStyle = "#fff0a8"; fl(2.5, -6, 0.5); fl(-2, -4, 0.45); } // sparkle
+          fl(-2, -4, 1.4); fl(2.5, -6, 1.6); fl(-1, -8.5, 1.2); fl(3, -2.5, 1.3); fl(-3.5, -2, 1.1); fl(1, -10, 1.1);
+          if (p.ore === "gold") { ctx.fillStyle = "#fff0a8"; fl(2.5, -6, 0.7); fl(-2, -4, 0.6); } // sparkle
         }
         return;
       }
