@@ -124,6 +124,8 @@ canvas#game {
 .slot.empty { border-style: dashed; border-color: #44493e; opacity: .65; } /* unfilled hotbar slot */
 .inv-item.picked { outline: 2px solid #ffd24a; box-shadow: 0 0 8px #ffd24a88; } /* a backpack tool picked to place in the hotbar */
 .slot .ico { font-size: 24px; line-height: 1; filter: saturate(.6); }
+.slot .fist { opacity: .3; font-size: 22px; line-height: 1; } /* empty-slot fists hint */
+.slot.active .fist { opacity: 1; } /* brightens when fists are the selected "tool" */
 .slot .lbl { font-size: 9px; color: var(--ui-dim); margin-top: 3px; letter-spacing: .5px; }
 .slot .key { position: absolute; top: 2px; left: 4px; font-size: 10px; color: var(--ui-dim); }
 .slot .qty { position: absolute; bottom: 2px; right: 4px; font-size: 11px; color: #d8c98a; font-weight: bold; }

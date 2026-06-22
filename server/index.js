@@ -177,7 +177,6 @@ const livePos = (p) => {
 class MytharusRoom extends Room {
   onCreate(options = {}) {
     this.maxClients = 200;
-    this.autoDispose = false; // keep the room (and its mobs/tombstones) alive when empty -> mobs FREEZE in place (updateMobs no-ops with no players) and RESUME when someone joins, instead of the room disposing + respawning a fresh batch
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
     this.world = WORLD;    // shared authoritative world (collision)
@@ -199,6 +198,11 @@ class MytharusRoom extends Room {
       const b = mapBounds(this.mapId);
       this.bx0 = b.x0; this.by0 = b.y0; this.bx1 = b.x1; this.by1 = b.y1;
     }
+    // Only a VALID map reaches here (invalid maps threw above and dispose normally). Keep this room
+    // + its mobs/tombstones alive when empty so mobs FREEZE in place (updateMobs no-ops with no
+    // players) and RESUME on the next join, instead of disposing + respawning a fresh batch.
+    // (Set AFTER validation: an autoDispose=false room left behind by a thrown onCreate hangs shutdown.)
+    this.autoDispose = false;
     ROOMS.add(this);
     this.mobAI = new Map(); // mob id -> server-only AI state {wt,wd,at}
     this.mobSeq = 1;

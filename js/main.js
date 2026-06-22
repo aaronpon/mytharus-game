@@ -1537,11 +1537,11 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated">` : "";
+    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated">` : `<span class="fist">✊</span>`; // empty slot = bare fists
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
-      if (!tool) { flash("Open your backpack (I) and drag a tool here"); return; }
+      if (!tool) { selectTool(TOOLS.findIndex((t) => t.id === "hand")); flash("✊ Bare fists"); return; } // empty slot -> fight with fists
       const idx = TOOLS.indexOf(tool);
       if (idx === selectedTool && tool.id === "seed") cycleSeed(); else selectTool(idx);
     });
@@ -1578,7 +1578,8 @@ function buildHotbar() {
 function updateHotbar() {
   [...hotbarEl.children].forEach((d, slot) => {
     const tool = slotTool(slot);
-    d.classList.toggle("active", !!tool && TOOLS.indexOf(tool) === selectedTool);
+    const fistsSel = TOOLS[selectedTool] && TOOLS[selectedTool].id === "hand";
+    d.classList.toggle("active", (!!tool && TOOLS.indexOf(tool) === selectedTool) || (!tool && fistsSel)); // empty slots glow when fists are equipped
     const lbl = d.querySelector(".lbl"), qty = d.querySelector(".qty");
     lbl.textContent = ""; // no tool name in the hotbar
     qty.textContent = tool && tool.id === "seed" ? inv.seeds[inv.selectedSeed] : ""; // keep only the seed count (a quantity, not a name)
