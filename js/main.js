@@ -1560,8 +1560,9 @@ function updateHotbar() {
     const tool = slotTool(slot);
     d.classList.toggle("active", !!tool && TOOLS.indexOf(tool) === selectedTool);
     const lbl = d.querySelector(".lbl"), qty = d.querySelector(".qty");
-    if (tool && tool.id === "seed") { lbl.textContent = CROPS[inv.selectedSeed].name; qty.textContent = inv.seeds[inv.selectedSeed]; }
-    else { lbl.textContent = tool ? tool.lbl : ""; qty.textContent = ""; }
+    lbl.textContent = ""; // no tool name in the hotbar
+    qty.textContent = tool && tool.id === "seed" ? inv.seeds[inv.selectedSeed] : ""; // keep only the seed count (a quantity, not a name)
+    d.title = tool ? (tool.id === "seed" ? CROPS[inv.selectedSeed].name + " seed" : tool.lbl) : ""; // name on hover only
   });
 }
 
@@ -2070,7 +2071,7 @@ function renderInventory() {
   // ONE simple flat grid — no category sections (everything is an item; equipment drops on death)
   const TOOL_NM = { axe: "Axe", pick: "Bronze Pickaxe", rod: "Fishing Rod", hoe: "Hoe", can: "Watering Can", seed: "Seed Pouch" };
   const cells = [];
-  cells.push(invItem("💰", "Cash", "$" + inv.money));
+  // cash is shown in the HUD (top-right) only — not a backpack item
   // owned tools — draggable (and tap-to-pick) so you can place them in a hotbar slot
   for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
     cells.push(`<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="image-rendering:pixelated"></div></div>`);

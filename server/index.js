@@ -177,6 +177,7 @@ const livePos = (p) => {
 class MytharusRoom extends Room {
   onCreate(options = {}) {
     this.maxClients = 200;
+    this.autoDispose = false; // keep the room (and its mobs/tombstones) alive when empty -> mobs FREEZE in place (updateMobs no-ops with no players) and RESUME when someone joins, instead of the room disposing + respawning a fresh batch
     this.setState(new State());
     this.setPatchRate(50); // 20 Hz state patches
     this.world = WORLD;    // shared authoritative world (collision)
@@ -696,7 +697,7 @@ class MytharusRoom extends Room {
     if (dt <= 0 || dt > 0.5) return; // ignore pauses/huge steps
     const players = [];
     this.state.players.forEach((p) => { if (!p.inside && p.connected) { const lp = livePos(p); players.push({ x: lp.x, y: lp.y, ref: p }); } }); // extrapolated live pos + ref to the schema player
-    if (!players.length) return; // OPTIMISATION: nobody outdoors -> freeze all mobs (nothing to render/simulate)
+    if (!players.length) { this.state.mobs.forEach((m) => { if (m.moving || m.vx || m.vy) { m.moving = false; m.vx = 0; m.vy = 0; m.ax = m.x; m.ay = m.y; } }); return; } // nobody outdoors -> freeze every mob where it stands (zero its intent so a rejoining client sees it parked, not drifting from a stale velocity)
     this.state.mobs.forEach((m, key) => {
       const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
       const ai = this.mobAI.get(key); if (!ai) return;
