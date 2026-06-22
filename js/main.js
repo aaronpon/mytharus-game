@@ -68,14 +68,14 @@ const player = {
 renderer.looks = LOOKS; // lets the renderer derive name-seeded looks for remote players
 // gear sold by the trader
 const WEAPONS = [
-  { name: "Wooden Sword", price: 80,  dmg: 16, color: "#8a5e34" },
+  { name: "Bronze Sword", price: 80,  dmg: 16, color: "#b87333" },
   { name: "Iron Sword",   price: 250, dmg: 28, color: "#c8ccd0" },
-  { name: "Golden Sword", price: 600, dmg: 44, color: "#e8c33a" },
+  { name: "Steel Sword",  price: 600, dmg: 44, color: "#9aa6b4" },
 ];
 const ARMORS = [
-  { name: "Leather Armor", price: 100, reduce: 0.2, color: "#8a5e34" },
-  { name: "Iron Armor",    price: 350, reduce: 0.4, color: "#c8ccd0" },
-  { name: "Golden Armor",  price: 700, reduce: 0.6, color: "#e8c33a" },
+  { name: "Bronze Armor", price: 100, reduce: 0.2, color: "#b87333" },
+  { name: "Iron Armor",   price: 350, reduce: 0.4, color: "#c8ccd0" },
+  { name: "Steel Armor",  price: 700, reduce: 0.6, color: "#9aa6b4" },
 ];
 const PICKS = [
   { name: "Bronze Pickaxe", price: 60,  color: "#b87333", note: "+25% mining speed" },
