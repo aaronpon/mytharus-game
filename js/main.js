@@ -1725,15 +1725,19 @@ async function beginGame(name, token) {
   net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
   net.onDied = (by) => {
-    playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth;
+    playSfx("die");
+    if (inside) { inside = false; activeInterior = null; activeWorld = world; clientMap = "1_1"; if (net.connected) net.switchMap("1_1", world.spawn.x, world.spawn.y); } // dying in the cave/volcano returns you to the surface
+    placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth;
     // death drops ALL gear + tools into the tombstone — mirror that on the client (the snapshot confirms; loot restores)
     player.tools = { hand: true }; player.weaponTier = 0; player.armorTier = 0; player.pickTier = 0;
     inv.weaponsOwned = []; inv.armorsOwned = []; inv.picksOwned = [];
     buildHotbar(); updateHotbar();
+    if (!invEl.classList.contains("hidden")) renderInventory(); // refresh an open backpack
     showDeath(by);
   };
   // restore saved position so we join the right realm, then REQUIRE a live connection
   const returning = loadGame();
+  buildHotbar(); updateHotbar(); // loadGame set player.tools — rebuild so the hotbar shows the loaded tools (was built once at startup with only Hand)
   clientMap = mapIdAt(player.gx, player.gy);
   const ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
   if (!ok) return false; // online-only — no offline fallback; the caller surfaces the error
