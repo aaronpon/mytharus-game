@@ -1,0 +1,22 @@
+import { chromium } from "playwright";
+const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
+const b = await chromium.launch();
+const page = await (await b.newContext({ viewport: { width: 900, height: 650 } })).newPage();
+await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForSelector("#title", { timeout: 15000 });
+await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+let a = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
+if (!a) { await page.click("#auth-switch"); await page.waitForTimeout(300); await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn"); await page.waitForSelector("#dashboard", { timeout: 15000, state: "visible" }); }
+await page.click("#dash-play");
+await page.waitForFunction(() => document.getElementById("title")?.classList.contains("hidden"), { timeout: 20000 });
+await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 10000 });
+await page.waitForTimeout(700);
+const dbg = (fn) => page.evaluate(fn);
+await dbg(() => window.__dbg.clearbar()); await page.waitForTimeout(200);
+const before = await dbg(() => window.__dbg.slots());
+await dbg(() => window.__dbg.talk("Doran")); await page.waitForTimeout(400);
+const after = await dbg(() => window.__dbg.slots());
+console.log("empty bar before:", JSON.stringify(before));
+console.log("after talk Doran:", JSON.stringify(after));
+console.log(after.includes("pick") && !before.includes("pick") ? "✓ tool auto-placed on the hotbar after talking" : "✗ FAIL not auto-placed");
+await b.close();

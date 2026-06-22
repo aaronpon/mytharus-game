@@ -727,8 +727,14 @@ function giveTool(id) {
   if (player.tools[id]) return false;
   player.tools[id] = true;
   econAct("econ_tool", { id }); // persist server-side so it survives disconnects (online); offline the local set above is enough
+  ensureInHotbar(id); // a freshly-received tool auto-fills a free hotbar slot
   buildHotbar(); updateHotbar(); saveGame();
   return true;
+}
+function ensureInHotbar(id) { // put an owned tool in the first free hotbar slot if it isn't already on the bar
+  if (id === "hand" || !player.tools[id] || hotbarSlots.includes(id)) return;
+  const e = hotbarSlots.indexOf(null); if (e < 0) return; // bar full -> leave it in the backpack
+  hotbarSlots[e] = id; saveHotbarSlots();
 }
 
 // ---- touch / mobile ----
@@ -1974,7 +1980,7 @@ function talkToNpc() {
   const teach = ROLE_TEACH[npc.role] || ["..."];
   const intro = [ROLE_GREET[npc.role] || "Well met."];
   const gave = [];
-  if (npc.tools) for (const t of npc.tools) if (giveTool(t)) gave.push((TOOLS.find((x) => x.id === t) || {}).lbl || t);
+  if (npc.tools) { for (const t of npc.tools) { if (giveTool(t)) gave.push((TOOLS.find((x) => x.id === t) || {}).lbl || t); ensureInHotbar(t); } buildHotbar(); updateHotbar(); } // place each tool on the bar (even already-owned ones not currently slotted)
   if (gave.length) { intro.push(`Here — take the ${gave.join(" + ")}. ${teach[0]}`); playSfx("coin"); flash(`Received: ${gave.join(", ")}`); }
   else intro.push(`Back again? ${teach[0]}`);
   openDialog(npc.name, intro, [
@@ -2801,7 +2807,8 @@ if (location.search.includes("e2e")) {
     hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
     give: (id) => giveTool(id), // tools only (no economic value — gathering is node-gated server-side)
     others: () => (env.remotePlayers || []).map((o) => ({ id: o.id, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100 })), // extrapolated remote positions
-    talk: (name) => { const n = (world.npcs || []).find((x) => x.name && x.name.toLowerCase().includes(name.toLowerCase())); if (n && n.tools) n.tools.forEach((t) => giveTool(t)); return n ? { npc: n.name, tools: n.tools } : null; }, // the REAL teacher-gift path (giveTool per npc.tools)
+    talk: (name) => { const n = (world.npcs || []).find((x) => x.name && x.name.toLowerCase().includes(name.toLowerCase())); if (n && n.tools) n.tools.forEach((t) => { giveTool(t); ensureInHotbar(t); }); return n ? { npc: n.name, tools: n.tools } : null; }, // the REAL teacher-gift path (giveTool + hotbar place)
+    clearbar: () => { for (let i = 0; i < hotbarSlots.length; i++) hotbarSlots[i] = null; saveHotbarSlots(); buildHotbar(); }, // test: empty the hotbar
     buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy
     gear: () => ({ pickItems: (player.tools.pick ? 1 : 0) + (inv.picksOwned || []).length, picksOwned: [...(inv.picksOwned || [])], hasPickTool: !!player.tools.pick, pickTier: player.pickTier, money: inv.money }),
   };
