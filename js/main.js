@@ -579,21 +579,24 @@ const TOOLS = [
 ];
 const TOOL_ICONS = {}; // drawn pixel-art hotbar icons (emoji rendered wrong/inconsistently per device)
 let selectedTool = 5; // start on Hand (the only tool you own until a teacher gives the rest)
-// the hotbar layout is user-arrangeable: hotbarOrder[slot] = index into TOOLS (persisted, cosmetic-only)
-let hotbarOrder = loadHotbarOrder();
-let hbDrag = null, hbPick = null, longPressed = false, lpTimer = 0; // drag-reorder + touch long-press-to-swap state
-function loadHotbarOrder() {
-  try { const a = JSON.parse(lsGet("mytharus_hotbar") || "null"); if (Array.isArray(a) && a.length === TOOLS.length && a.every((n) => Number.isInteger(n) && n >= 0 && n < TOOLS.length) && new Set(a).size === TOOLS.length) return a; } catch { /* fall through */ }
-  return TOOLS.map((_, i) => i);
+// the hotbar is 8 slots you fill by dragging tools in from the backpack. hotbarSlots[slot] = a tool id
+// (or null). Persisted. A slot is usable only while you own that tool (so death-strip empties it).
+const HOTBAR_SLOTS = 8;
+let hotbarSlots = loadHotbarSlots();
+function loadHotbarSlots() {
+  try { const a = JSON.parse(lsGet("mytharus_hotslots") || "null"); if (Array.isArray(a) && a.length === HOTBAR_SLOTS) return a.map((x) => (typeof x === "string" ? x : null)); } catch { /* fall through */ }
+  const s = new Array(HOTBAR_SLOTS).fill(null); s[0] = "hand"; return s; // start with just Hand in slot 1
 }
-function saveHotbarOrder() { try { localStorage.setItem("mytharus_hotbar", JSON.stringify(hotbarOrder)); } catch { /* private mode */ } }
-function ownedHotbar() { return hotbarOrder.filter((idx) => player.tools[TOOLS[idx].id]); } // only TOOLS you actually own, in custom order
-function swapHotbar(toolA, toolB) { // swap two tools' positions in the order (args are TOOLS indices)
-  if (toolA == null || toolB == null || toolA === toolB) return;
-  const pa = hotbarOrder.indexOf(toolA), pb = hotbarOrder.indexOf(toolB);
-  if (pa < 0 || pb < 0) return;
-  const t = hotbarOrder[pa]; hotbarOrder[pa] = hotbarOrder[pb]; hotbarOrder[pb] = t;
-  saveHotbarOrder(); buildHotbar();
+function saveHotbarSlots() { try { localStorage.setItem("mytharus_hotslots", JSON.stringify(hotbarSlots)); } catch { /* private mode */ } }
+// the usable (owned) tools currently in the bar — for number keys / scroll / first-owned selection
+function ownedHotbar() { return hotbarSlots.map((id, i) => ({ id, i })).filter((s) => s.id && (s.id === "hand" || player.tools[s.id])).map((s) => TOOLS.findIndex((t) => t.id === s.id)).filter((idx) => idx >= 0); }
+// a tool dropped onto a slot (from the backpack: "tool:axe") or another slot ("slot:3")
+function hotbarDrop(data, slot) {
+  if (typeof data !== "string") return;
+  if (data.startsWith("tool:")) { hotbarSlots[slot] = data.slice(5); }
+  else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
+  else return;
+  saveHotbarSlots(); buildHotbar();
 }
 const ENERGY_COST = { hoe: 2, can: 1, seed: 1, axe: 4, pick: 5, hand: 1, rod: 0 };
 
@@ -652,13 +655,9 @@ addEventListener("keydown", (e) => {
   if (e.target && e.target.tagName === "INPUT") return; // typing in chat/username
   const k = e.key.toLowerCase();
   keys.add(k);
-  if (k >= "1" && k <= "7") {
-    const owned = ownedHotbar(), slot = +k - 1;
-    if (slot < owned.length) {
-      const idx = owned[slot]; // number key selects by visible slot, honouring the custom order
-      if (idx === selectedTool && TOOLS[idx].id === "seed") cycleSeed();
-      selectTool(idx);
-    }
+  if (k >= "1" && k <= "8") {
+    const tool = slotTool(+k - 1); // number key 1-8 selects that hotbar slot's tool (if filled + owned)
+    if (tool) { const idx = TOOLS.indexOf(tool); if (idx === selectedTool && tool.id === "seed") cycleSeed(); selectTool(idx); }
   }
   if (k === "e") interact();
   if (k === "b") buySeed();
@@ -701,8 +700,8 @@ canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   if (e.shiftKey) {
     // shift+wheel cycles the hotbar tool (also: number keys 1–9, or click the hotbar)
-    const owned = ownedHotbar(), curSlot = Math.max(0, owned.indexOf(selectedTool)); // scroll cycles owned tools in custom order
-    selectTool(owned[(curSlot + (e.deltaY > 0 ? 1 : -1) + owned.length) % owned.length]);
+    const owned = ownedHotbar(); // scroll cycles the usable tools currently in the bar
+    if (owned.length) { const curSlot = Math.max(0, owned.indexOf(selectedTool)); selectTool(owned[(curSlot + (e.deltaY > 0 ? 1 : -1) + owned.length) % owned.length]); }
   } else {
     // plain wheel zooms the camera
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
@@ -1494,53 +1493,42 @@ function updateHud() {
   if (player.badges && !player.badges.tycoon && inv.money >= 5000) checkBadges(); // wealth milestone
 }
 
+let invPick = null; // a tool tapped in the backpack, waiting to be placed in a hotbar slot (touch path)
+const slotTool = (slot) => { const id = hotbarSlots[slot]; return id && (id === "hand" || player.tools[id]) ? TOOLS.find((t) => t.id === id) : null; }; // the usable tool in a slot (null = empty/unowned)
 function buildHotbar() {
   if (!TOOL_ICONS.hoe) buildToolIcons();
   hotbarEl.innerHTML = "";
-  ownedHotbar().forEach((toolIdx, slot) => { // only render tools you own; slot = visible position
-    const tool = TOOLS[toolIdx];
+  hotbarSlots.forEach((toolId, slot) => {
+    const tool = slotTool(slot);
     const d = document.createElement("div");
-    d.className = "slot" + (toolIdx === hbPick ? " picked" : "");
-    d.dataset.tool = toolIdx;
-    d.draggable = true;
-    d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico"><img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated"></span><span class="lbl"></span><span class="qty"></span>`;
+    d.className = "slot" + (tool ? "" : " empty");
+    d.dataset.slot = slot;
+    d.draggable = !!tool;
+    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated">` : "";
+    d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
-      if (longPressed) { longPressed = false; return; }      // the long-press already picked this slot up
-      if (hbPick != null) { swapHotbar(hbPick, toolIdx); hbPick = null; return; } // a slot is held -> drop it here (swap)
-      if (toolIdx === selectedTool && tool.id === "seed") cycleSeed();
-      else selectTool(toolIdx);
+      if (invPick) { hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
+      if (!tool) { flash("Open your backpack (I) and drag a tool here"); return; }
+      const idx = TOOLS.indexOf(tool);
+      if (idx === selectedTool && tool.id === "seed") cycleSeed(); else selectTool(idx);
     });
-    // desktop: drag a slot onto another to swap
-    d.addEventListener("dragstart", (e) => { hbDrag = toolIdx; clearTimeout(lpTimer); d.classList.add("dragging"); try { e.dataTransfer.setData("text/plain", String(toolIdx)); } catch { /* ignore */ } });
-    d.addEventListener("dragend", () => { hbDrag = null; [...hotbarEl.children].forEach((c) => c.classList.remove("dragging", "dragover")); });
+    if (tool) d.addEventListener("dragstart", (e) => { try { e.dataTransfer.setData("text/plain", "slot:" + slot); } catch { /* ignore */ } d.classList.add("dragging"); });
+    d.addEventListener("dragend", () => [...hotbarEl.children].forEach((c) => c.classList.remove("dragging", "dragover")));
     d.addEventListener("dragover", (e) => { e.preventDefault(); d.classList.add("dragover"); });
     d.addEventListener("dragleave", () => d.classList.remove("dragover"));
-    d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("dragover"); swapHotbar(hbDrag, toolIdx); });
-    // touch/mobile: long-press a slot to pick it up, then tap another to swap
-    d.addEventListener("pointerdown", () => { clearTimeout(lpTimer); lpTimer = setTimeout(() => { hbPick = toolIdx; longPressed = true; d.classList.add("picked"); flash("Tap another slot to swap"); }, 420); });
-    d.addEventListener("pointerup", () => clearTimeout(lpTimer));
-    d.addEventListener("pointercancel", () => clearTimeout(lpTimer));
-    d.addEventListener("pointerleave", () => clearTimeout(lpTimer));
+    d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("dragover"); hotbarDrop((e.dataTransfer && e.dataTransfer.getData("text/plain")) || "", slot); });
     hotbarEl.appendChild(d);
   });
   updateHotbar();
 }
 
 function updateHotbar() {
-  [...hotbarEl.children].forEach((d) => {
-    const toolIdx = +d.dataset.tool;
-    const tool = TOOLS[toolIdx];
-    if (!tool) return;
-    d.classList.toggle("active", toolIdx === selectedTool);
-    const lbl = d.querySelector(".lbl");
-    const qty = d.querySelector(".qty");
-    if (tool.id === "seed") {
-      lbl.textContent = CROPS[inv.selectedSeed].name;
-      qty.textContent = inv.seeds[inv.selectedSeed];
-    } else {
-      lbl.textContent = tool.lbl;
-      qty.textContent = "";
-    }
+  [...hotbarEl.children].forEach((d, slot) => {
+    const tool = slotTool(slot);
+    d.classList.toggle("active", !!tool && TOOLS.indexOf(tool) === selectedTool);
+    const lbl = d.querySelector(".lbl"), qty = d.querySelector(".qty");
+    if (tool && tool.id === "seed") { lbl.textContent = CROPS[inv.selectedSeed].name; qty.textContent = inv.seeds[inv.selectedSeed]; }
+    else { lbl.textContent = tool ? tool.lbl : ""; qty.textContent = ""; }
   });
 }
 
@@ -2046,8 +2034,9 @@ function renderInventory() {
   const TOOL_NM = { axe: "Axe", pick: "Pickaxe", rod: "Fishing Rod", hoe: "Hoe", can: "Watering Can", seed: "Seed Pouch" };
   const cells = [];
   cells.push(invItem("💰", "Cash", "$" + inv.money));
+  // owned tools — draggable (and tap-to-pick) so you can place them in a hotbar slot
   for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
-    cells.push(invItem(`<img src="${TOOL_ICONS[id] || ""}" width="20" height="20" style="image-rendering:pixelated">`, TOOL_NM[id], ""));
+    cells.push(`<div class="inv-item clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="20" height="20" style="image-rendering:pixelated"></div><div class="ii-qty"></div><div class="ii-name">${TOOL_NM[id]}</div></div>`);
   for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1]) cells.push(invItem("🗡️", WEAPONS[t - 1].name + (player.weaponTier === t ? " ✓" : ""), ""));
   for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1]) cells.push(invItem("🛡️", ARMORS[t - 1].name + (player.armorTier === t ? " ✓" : ""), ""));
   for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) cells.push(invItem("⛏️", PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), ""));
@@ -2506,8 +2495,12 @@ invEl.addEventListener("click", (e) => {
 });
 invBody.addEventListener("click", (e) => {
   const cell = e.target.closest(".inv-item");
-  if (cell && cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
+  if (!cell) return;
+  if (cell.dataset.tool) { invPick = (invPick === cell.dataset.tool) ? null : cell.dataset.tool; renderInventory(); flash(invPick ? "Now tap a hotbar slot to place it" : "Cancelled"); return; } // touch: pick a tool, then tap a slot
+  if (cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
 });
+// desktop: drag a tool from the backpack onto a hotbar slot
+invBody.addEventListener("dragstart", (e) => { const cell = e.target.closest("[data-tool]"); if (cell && e.dataTransfer) e.dataTransfer.setData("text/plain", "tool:" + cell.dataset.tool); });
 
 // ---------------- shop / market ----------------
 const shopEl = document.getElementById("shop");
