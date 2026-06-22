@@ -193,7 +193,10 @@ class MytharusRoom extends Room {
       this.bx0 = 0; this.by0 = 0; this.bx1 = VOLCANO_WORLD.w; this.by1 = VOLCANO_WORLD.h;
     } else {
       const [mc, mr] = String(map).split("_").map(Number);
-      if (!isCrossCell(mc, mr)) throw new Error("invalid map");
+      // Validate the RAW string, not just the coerced (c,r): filterBy(["map"]) keys rooms on the raw
+      // string, but Number() collapses many strings ("1_01"," 1_1","1_1.0","1__1","+1_1"...) onto the
+      // same valid cell — each distinct raw string would spawn its OWN persistent room -> room-flood DoS.
+      if (!Number.isInteger(mc) || !Number.isInteger(mr) || !isCrossCell(mc, mr) || map !== mc + "_" + mr) throw new Error("invalid map"); // integers rule out "1_1.5" (+ infinite decimals); canonical-string rules out "1_01"/" 1_1"
       this.mapId = map;
       const b = mapBounds(this.mapId);
       this.bx0 = b.x0; this.by0 = b.y0; this.bx1 = b.x1; this.by1 = b.y1;
@@ -357,6 +360,7 @@ class MytharusRoom extends Room {
       const key = m && String(m.id);
       const mob = key && this.state.mobs.get(key);
       if (!p || !mob || p.inside) return;
+      const atkNow = Date.now(); if (p._atkAt && atkNow - p._atkAt < 450) return; p._atkAt = atkNow; // per-swing cooldown (client swings ~every 600ms; mirrors PVP_COOLDOWN — was only the 60/s flood cap)
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
       const maxHit = p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] + 2 : 4; // bare fists hit for very little (0..4); a sword is a big upgrade
       const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
@@ -824,6 +828,9 @@ class MytharusRoom extends Room {
     }
     if (acct) await persistAcct(acct.name, acct);
     const key = this.acctKeys.get(client.sessionId);
+    // INVARIANT (audited): keep these two synchronous — NO await between them. releaseAccount persists the
+    // final state; an await inserted here would open a lost-credit race (e.g. an offline-sale payout landing
+    // after ONLINE.delete but before the persist-on-release), letting a concurrent credit vanish.
     if (key && ONLINE.get(key) && ONLINE.get(key).client === client) ONLINE.delete(key); // global registry
     if (key) await releaseAccount(key); // refcounted shared account: persist + evict on last session
     this.accts.delete(client.sessionId);
