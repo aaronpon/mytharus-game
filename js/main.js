@@ -1711,7 +1711,14 @@ async function beginGame(name, token) {
   };
   net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
-  net.onDied = (by) => { playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth; showDeath(by); };
+  net.onDied = (by) => {
+    playSfx("die"); placePlayer(world.spawn.x, world.spawn.y); player.facing = 0; player.health = player.maxHealth;
+    // death drops ALL gear + tools into the tombstone — mirror that on the client (the snapshot confirms; loot restores)
+    player.tools = { hand: true }; player.weaponTier = 0; player.armorTier = 0; player.pickTier = 0;
+    inv.weaponsOwned = []; inv.armorsOwned = []; inv.picksOwned = [];
+    buildHotbar(); updateHotbar();
+    showDeath(by);
+  };
   // restore saved position so we join the right realm, then REQUIRE a live connection
   const returning = loadGame();
   clientMap = mapIdAt(player.gx, player.gy);
@@ -2017,33 +2024,29 @@ function invItem(ico, name, qty, kind, id) {
   return `<div class="inv-item${kind ? " clickable" : ""}"${tag}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div></div>`;
 }
 function renderInventory() {
-  const seeds = SEED_ORDER.filter((c) => inv.seeds[c] > 0)
-    .map((c) => invItem("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c)).join("");
-  const produce = SEED_ORDER.filter((c) => inv.produce[c] > 0)
-    .map((c) => invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c)).join("");
-  const fish = Object.keys(FISH).filter((f) => inv.fish[f] > 0)
-    .map((f) => invItem("🐟", FISH[f].name, inv.fish[f], "fish", f)).join("");
-  const cooked = [];
-  if (inv.cookedFish) cooked.push(invItem("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
-  if (inv.cookedMeat) cooked.push(invItem("🍖", "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
-  const mats = [];
-  if (inv.wood) mats.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
-  if (inv.stone) mats.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
-  if (inv.coal) mats.push(invItem("⚫", "Coal", inv.coal, "material", "coal"));
-  if (inv.iron) mats.push(invItem("🟤", "Iron Ore", inv.iron, "material", "iron"));
-  if (inv.gold) mats.push(invItem("🟡", "Gold Ore", inv.gold, "material", "gold"));
-  if (inv.flint) mats.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
-  if (inv.berry) mats.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
-  if (inv.meat) mats.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
-  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
-  const cookTip = nearFire() ? "tap to cook" : "needs a campfire";
-  invBody.innerHTML =
-    `<div class="inv-section-title">Wallet</div><div class="inv-grid">${invItem("💰", "Cash", "$" + inv.money)}</div>` +
-    `<div class="inv-section-title">Seeds</div><div class="inv-grid">${seeds || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Produce${dim("tap to eat")}</div><div class="inv-grid">${produce || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Raw Fish${dim(cookTip)}</div><div class="inv-grid">${fish || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Cooked${dim("tap to eat")}</div><div class="inv-grid">${cooked.join("") || '<div class="inv-empty">— none —</div>'}</div>` +
-    `<div class="inv-section-title">Materials${dim("raw meat cooks · berry eats · rest hold")}</div><div class="inv-grid">${mats.join("") || '<div class="inv-empty">— none —</div>'}</div>`;
+  // ONE simple flat grid — no category sections (everything is an item; equipment drops on death)
+  const TOOL_NM = { axe: "Axe", pick: "Pickaxe", rod: "Fishing Rod", hoe: "Hoe", can: "Watering Can", seed: "Seed Pouch" };
+  const cells = [];
+  cells.push(invItem("💰", "Cash", "$" + inv.money));
+  for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
+    cells.push(invItem(`<img src="${TOOL_ICONS[id] || ""}" width="20" height="20" style="image-rendering:pixelated">`, TOOL_NM[id], ""));
+  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1]) cells.push(invItem("🗡️", WEAPONS[t - 1].name + (player.weaponTier === t ? " ✓" : ""), ""));
+  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1]) cells.push(invItem("🛡️", ARMORS[t - 1].name + (player.armorTier === t ? " ✓" : ""), ""));
+  for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) cells.push(invItem("⛏️", PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), ""));
+  for (const c of SEED_ORDER) if (inv.seeds[c] > 0) cells.push(invItem("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c));
+  for (const c of SEED_ORDER) if (inv.produce[c] > 0) cells.push(invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
+  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) cells.push(invItem("🐟", FISH[f].name, inv.fish[f], "fish", f));
+  if (inv.cookedFish) cells.push(invItem("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
+  if (inv.cookedMeat) cells.push(invItem("🍖", "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
+  if (inv.wood) cells.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
+  if (inv.stone) cells.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
+  if (inv.coal) cells.push(invItem("⚫", "Coal", inv.coal, "material", "coal"));
+  if (inv.iron) cells.push(invItem("🟤", "Iron Ore", inv.iron, "material", "iron"));
+  if (inv.gold) cells.push(invItem("🟡", "Gold Ore", inv.gold, "material", "gold"));
+  if (inv.flint) cells.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
+  if (inv.berry) cells.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
+  if (inv.meat) cells.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
+  invBody.innerHTML = `<div class="inv-grid">${cells.join("")}</div>`;
 }
 // eat food for energy, or equip seeds/materials
 function eat(amount, label) { // food now restores HEALTH (energy system removed)

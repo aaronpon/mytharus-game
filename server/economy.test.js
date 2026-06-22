@@ -75,6 +75,22 @@ test("grantTool persists NPC tools (survive disconnect) + rides the snapshot", (
   assert.deepEqual(econ.snapshot(a).tools, { axe: true, pick: true }, "granted tools are in the client snapshot");
 });
 
+test("equipment drops on death (stripEquipment) and loots back (restoreEquipment)", () => {
+  const a = fresh();
+  a.inv.weaponsOwned = [1, 2]; a.inv.weaponTier = 2;
+  a.inv.picksOwned = [1]; a.inv.pickTier = 1;
+  a.inv.tools = { axe: true, pick: true };
+  const loot = econ.stripEquipment(a);
+  assert.deepEqual(a.inv.weaponsOwned, [], "weapons cleared on death");
+  assert.equal(a.inv.weaponTier, 0, "weapon unequipped on death");
+  assert.deepEqual(a.inv.tools, {}, "tools cleared on death");
+  assert.ok(loot["@w1"] && loot["@w2"] && loot["@k1"] && loot["@taxe"] && loot["@tpick"], "all gear+tools are in the loot");
+  for (const k in loot) { assert.ok(econ.isEquipKey(k)); econ.restoreEquipment(a, k); }
+  assert.deepEqual(a.inv.weaponsOwned.sort(), [1, 2], "weapons restored on loot");
+  assert.deepEqual(a.inv.picksOwned, [1], "picks restored on loot");
+  assert.ok(a.inv.tools.axe && a.inv.tools.pick, "tools restored on loot");
+});
+
 test("buySeed refuses when broke", () => {
   const a = fresh();
   a.coins = 0;

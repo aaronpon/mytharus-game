@@ -220,6 +220,7 @@ class MytharusRoom extends Room {
         }
       };
       drain(inv.items, ""); drain(inv.produce, "p_"); drain(inv.fish, "f_");
+      const eq = econ.stripEquipment(acct); for (const k in eq) { loot[k] = 1; total++; } // armour/weapons/picks/tools drop too
       if (total <= 0) return;
       const id = String(this.tombSeq++);
       const ownerKey = this.acctKeys.get(client.sessionId) || p.name; // grace check by ACCOUNT, not spoofable display name
@@ -241,7 +242,7 @@ class MytharusRoom extends Room {
       const myKey = this.acctKeys.get(client.sessionId) || (p && p.name);
       if (data.owner !== myKey && Date.now() - data.at < 60000) return;  // owner-only (by account) for 60s, then anyone
       const acct = this.accts.get(client.sessionId);
-      if (acct) { for (const k in data.loot) econ.give(acct, k, data.loot[k]); this.afterEcon(client, p, acct); }
+      if (acct) { for (const k in data.loot) { if (econ.isEquipKey(k)) econ.restoreEquipment(acct, k); else econ.give(acct, k, data.loot[k]); } this.afterEcon(client, p, acct); }
       this.state.tombstones.delete(id); this.tombLoot.delete(id);
     });
     // expire tombstones after 3 minutes (loot lost)

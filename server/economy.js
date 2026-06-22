@@ -112,6 +112,25 @@ export function grantTool(acct, id) { // persist an NPC-given tool so it survive
   if (!TOOL_IDS.has(String(id))) return false;
   acct.inv.tools[id] = true; return true;
 }
+// ---- equipment as droppable items: on death ALL gear + tools drop into the tombstone ----
+export const isEquipKey = (k) => typeof k === "string" && k[0] === "@"; // tombstone loot key for a gear/tool item
+export function stripEquipment(acct) { // -> { lootKey: 1 }; also CLEARS the gear/tools from the account
+  ensureEcon(acct); const inv = acct.inv, loot = {};
+  for (const t of inv.weaponsOwned) loot["@w" + t] = 1;
+  for (const t of inv.armorsOwned) loot["@a" + t] = 1;
+  for (const t of inv.picksOwned) loot["@k" + t] = 1;
+  for (const id in inv.tools) if (inv.tools[id]) loot["@t" + id] = 1;
+  inv.weaponsOwned = []; inv.armorsOwned = []; inv.picksOwned = []; inv.tools = {};
+  inv.weaponTier = 0; inv.armorTier = 0; inv.pickTier = 0;
+  return loot;
+}
+export function restoreEquipment(acct, key) { // looting one gear/tool item back onto the account (unequipped)
+  ensureEcon(acct); const inv = acct.inv, c = key[1], rest = key.slice(2);
+  if (c === "w") { const t = +rest; if (t && !inv.weaponsOwned.includes(t)) inv.weaponsOwned.push(t); }
+  else if (c === "a") { const t = +rest; if (t && !inv.armorsOwned.includes(t)) inv.armorsOwned.push(t); }
+  else if (c === "k") { const t = +rest; if (t && !inv.picksOwned.includes(t)) inv.picksOwned.push(t); }
+  else if (c === "t" && TOOL_IDS.has(rest)) { inv.tools[rest] = true; }
+}
 
 // ---- generic item movement (gathering, loot, marketplace escrow) ----
 export function give(acct, id, qty) {
