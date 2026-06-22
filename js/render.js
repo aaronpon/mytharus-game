@@ -556,8 +556,15 @@ export class Renderer {
         const s = cam.worldToScreen(f.wx, f.wy);
         const y = s.y - (14 + f.z) * z;
         ctx.globalAlpha = Math.max(0, Math.min(1, f.life / f.max));
-        ctx.strokeStyle = "#14100c"; ctx.strokeText(f.text, s.x, y);
-        ctx.fillStyle = f.color; ctx.fillText(f.text, s.x, y);
+        if (f.splat) { // RuneScape-style hit splat: coloured blob behind a white number
+          const w = (11 + f.text.length * 6) * z, h = 16 * z;
+          ctx.fillStyle = f.color; this._roundRect(s.x - w / 2, y - h / 2, w, h, 5 * z); ctx.fill();
+          ctx.fillStyle = "rgba(0,0,0,0.25)"; this._roundRect(s.x - w / 2, y + h / 2 - 3 * z, w, 3 * z, 2 * z); ctx.fill(); // shaded base
+          ctx.fillStyle = "#fff"; ctx.fillText(f.text, s.x, y);
+        } else {
+          ctx.strokeStyle = "#14100c"; ctx.strokeText(f.text, s.x, y);
+          ctx.fillStyle = f.color; ctx.fillText(f.text, s.x, y);
+        }
       }
       ctx.globalAlpha = 1; ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
@@ -1264,13 +1271,17 @@ export class Renderer {
       rLift = -Math.sin(p * Math.PI) * 7 * z - 2 * z;
       swinging = true;
     }
-    // armour covers the arms too: armoured sleeves (tier colour) with a darker bracer at the wrist
+    // armour covers the arms too: armoured sleeves (tier colour); the hands stick out a bit
+    // (lower + outward) so they read as hands, with a darker bracer at the wrist when armoured
     const armCol = pl.armorTier > 0 ? (["#b87333", "#c8ccd0", "#9aa6b4"][pl.armorTier - 1] || "#c8ccd0") : sleeve;
-    const brac = pl.armorTier > 0 ? (["#8a5526", "#9aa0a6", "#71808e"][pl.armorTier - 1] || "#9aa0a6") : skin;
-    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 11, armCol, 0.12, true); // left sleeve
-    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 2.6, brac, 0.12, true);  // left hand/bracer
-    this.box(cx + ax + fx, by - 2 * z + rLift, z, 11, armCol, 0.12, true);  // right sleeve
-    this.box(cx + ax + fx, by - 2 * z + rLift, z, 2.6, brac, 0.12, true);   // right hand/bracer
+    const brac = pl.armorTier > 0 ? (["#8a5526", "#9aa0a6", "#71808e"][pl.armorTier - 1] || "#9aa0a6") : sleeve;
+    const handOut = 1.7 * z, handDrop = 2.6 * z;
+    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 10, armCol, 0.12, true);                          // left sleeve
+    if (pl.armorTier > 0) this.box(cx - ax + fx, by - 1 * z + walkSw, z, 2.4, brac, 0.12, true);     // left wrist bracer
+    this.box(cx - ax - handOut + fx, by - 2 * z + walkSw + handDrop, z, 3.4, skin, 0.12, true);      // left hand (sticks out)
+    this.box(cx + ax + fx, by - 2 * z + rLift, z, 10, armCol, 0.12, true);                           // right sleeve
+    if (pl.armorTier > 0) this.box(cx + ax + fx, by - 1 * z + rLift, z, 2.4, brac, 0.12, true);      // right wrist bracer
+    this.box(cx + ax + handOut + fx, by - 2 * z + rLift + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
     this.box(cx, by - 16 * z, z, 7, skin, 0.34, true); // head
     this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair);
 
@@ -1279,7 +1290,7 @@ export class Renderer {
 
     // ---- held tool / item, anchored to the (right) hand (follows the swing lift) ----
     const side = pl.facing === 1 ? -1 : 1;
-    const hx = cx + side * 7.5 * z + fx, hy = by - 2.5 * z + rLift; // matches the right-hand cube
+    const hx = cx + side * 8.5 * z + fx, hy = by - 2.5 * z + rLift + handDrop; // matches the (sticking-out) right hand
 
     if (swinging && pl.swingTool) {
       const prog = 1 - pl.swingT / pl.swingMax;

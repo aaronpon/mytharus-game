@@ -121,6 +121,7 @@ let pendingGather = null; // a clicked resource to start mining once we walk up 
 let pendingFish = null;   // a clicked water tile to cast at once we reach the shore
 let combatTarget = null;  // id of a mob we're chasing + auto-attacking
 let attackCd = 0;         // client attack-swing cooldown (s)
+let lastHealth = 100;     // for the "damage taken" hit splat (detect health drops)
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
 let regrowAccum = 0;
@@ -132,6 +133,11 @@ const floaters = [];       // rising "+1 item" texts (FarmVille-style): {wx,wy,z
 function floatText(tx, ty, text, color = "#fff7e6") {
   const w = gridToWorld(tx, ty);
   floaters.push({ wx: w.x, wy: w.y, z: 18, text, color, life: 1.2, max: 1.2 });
+}
+// RuneScape-style hit splat: a red blob with the damage number (blue 0 on a miss), barely rising
+function floatHit(tx, ty, dmg) {
+  const w = gridToWorld(tx, ty);
+  floaters.push({ wx: w.x, wy: w.y, z: 12, text: String(dmg), color: dmg > 0 ? "#d8392a" : "#3a6ea8", life: 0.9, max: 0.9, splat: true, rise: 7 });
 }
 const propFx = [];         // transient prop animations: {kind:"fall"|"break", x,y,variant,t,max,dir}
 function spawnPropFx(kind, x, y, variant, dir = 1) {
@@ -259,11 +265,12 @@ function attackMobs(t) {
     const s = mobSmooth.get(best.id); if (s) s.hurtT = 0.25;
     spawnParticles(best.x, best.y, def.blood, 6, 22);
     playSfx("hit");
-    flash(`Hit the ${def.label.toLowerCase()}`); // combat XP is granted on the KILL (see onMobKill), not per hit
+    floatHit(best.x, best.y, Math.max(8, player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].dmg : 8) + 2); // hit splat (mirrors the server's damage)
     return true;
   }
   const dmg = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : 6) + lvl("combat"); // +1 dmg/combat level
   best.hp -= dmg; best.hurtT = 0.25;
+  floatHit(best.x, best.y, dmg); // hit splat
   playSfx("hit"); // no per-hit XP — combat XP comes only on the kill
   const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
   if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
@@ -1299,7 +1306,9 @@ function update(dt) {
     if (p.shakeT <= 0) { p.shakeT = 0; shakingProps.splice(i, 1); }
   }
   for (let i = propFx.length - 1; i >= 0; i--) { propFx[i].t += dt; if (propFx[i].t >= propFx[i].max) propFx.splice(i, 1); }
-  for (let i = floaters.length - 1; i >= 0; i--) { const f = floaters[i]; f.life -= dt; f.z += 22 * dt; if (f.life <= 0) floaters.splice(i, 1); }
+  for (let i = floaters.length - 1; i >= 0; i--) { const f = floaters[i]; f.life -= dt; f.z += (f.rise != null ? f.rise : 22) * dt; if (f.life <= 0) floaters.splice(i, 1); }
+  if (player.health < lastHealth - 0.5) floatHit(player.gx, player.gy, Math.round(lastHealth - player.health)); // hit splat for damage taken
+  lastHealth = player.health;
   // regrow chopped trees from their stumps after TREE_REGROW seconds (scan ~every 2s)
   regrowAccum += dt;
   if (regrowAccum >= 2) {
