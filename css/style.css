@@ -282,6 +282,7 @@ canvas#game {
 .eq-ico .eq-ph { opacity: .3; filter: grayscale(1); }
 .eq-lbl { font-size: 12px; color: var(--ui-text); }
 .eq-slot:not(.filled) .eq-lbl { color: var(--ui-dim); font-style: italic; }
+.inv-item.bag.empty-cell { background: #14160e; border-style: dashed; border-color: #2c3024; cursor: default; } /* empty backpack slot */
 
 /* ---------- Username (title) ---------- */
 #username, #password {

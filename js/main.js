@@ -2103,7 +2103,7 @@ function renderInventory() {
     const g = tier > 0 && arr[tier - 1];
     return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="No ${label} equipped — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${g ? chip(emoji, tier) : `<span class="eq-ph">${emoji}</span>`}</div><div class="eq-lbl">${g ? arr[tier - 1].name : "No " + label}</div></div>`;
   };
-  const equipHtml = `<div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("armor", "armor", player.armorTier, ARMORS, "🛡️")}</div>`;
+  const equipHtml = `<div class="inv-section-title">Armour Slots</div><div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("armor", "armor", player.armorTier, ARMORS, "🛡️")}</div>`;
   // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
   for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) cells.push(invItem(chip("🗡️", t), WEAPONS[t - 1].name, "", "weapon", t));
   for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1] && player.armorTier !== t) cells.push(invItem(chip("🛡️", t), ARMORS[t - 1].name, "", "armor", t));
@@ -2121,7 +2121,8 @@ function renderInventory() {
   if (inv.flint) cells.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
   if (inv.berry) cells.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
   if (inv.meat) cells.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
-  invBody.innerHTML = equipHtml + `<div class="inv-grid">${cells.join("")}</div>`;
+  while (cells.length < 24) cells.push(`<div class="inv-item bag empty-cell"></div>`); // always show a full 24-slot grid
+  invBody.innerHTML = equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${cells.join("")}</div>`;
 }
 // eat food for energy, or equip seeds/materials
 function eat(amount, label) { // food now restores HEALTH (energy system removed)
