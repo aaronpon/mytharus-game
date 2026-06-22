@@ -86,3 +86,12 @@ test("damage is a server-side random roll (0..maxHit), reported via hitsplat", a
   assert.ok(Math.max(...dmgs) > Math.min(...dmgs), "damage varies between hits (random roll, not fixed)");
   await r.leave();
 });
+
+test("the Volcano is its own world north of the Wilderness, with tough mobs", async () => {
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "Diver", token: sign("Diver"), map: "volcano" });
+  await wait(500);
+  assert.ok(r.state.mobs.size > 0, "the volcano spawned mobs");
+  let tough = false; r.state.mobs.forEach((m) => { if (["demon", "giant", "golem", "dragon"].includes(m.type)) tough = true; });
+  assert.ok(tough, "the volcano has demons/giants/golems/a dragon");
+  await r.leave();
+});

@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=2";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=2";
 import { Camera, gridToWorld } from "./iso.js?v=2";
 import { Renderer } from "./render.js?v=2";
 import { Net } from "./net.js?v=2";
@@ -20,6 +20,7 @@ function getInterior(kind) {
 }
 let activeInterior = null; // the interior room we're currently inside
 let caveWorld = makeCaveWorld(); // the standalone mine (regenerated fresh each time you enter)
+let volcanoWorld = makeVolcanoWorld(); // the standalone volcano north of the Wilderness
 let activeWorld = world;   // swaps to an interior while indoors
 let inside = false;
 let caveReturn = null;     // where to drop the player when they leave the mine
@@ -31,11 +32,13 @@ const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
-const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines" };
+const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano" };
 let lastMapName = "";
 function updateMapName() {
   const el = document.getElementById("map-name"); if (!el) return;
-  const n = (inside && activeInterior && activeInterior.isCave) ? "The Mines" : inside ? lastMapName : (MAP_NAMES[clientMap] || "Mainland");
+  const n = (inside && activeInterior && activeInterior.isVolcano) ? "The Volcano"
+    : (inside && activeInterior && activeInterior.isCave) ? "The Mines"
+    : inside ? lastMapName : (MAP_NAMES[clientMap] || "Mainland");
   if (n && n !== lastMapName) { lastMapName = n; el.textContent = n; el.style.opacity = "1"; }
 }
 // preload the RPG font so the canvas (not just the DOM) renders with it
@@ -394,7 +397,7 @@ function finishGather(g, res) {
 
 // ---------------- save / load (localStorage) ----------------
 const SAVE_KEY = "mytharus_save_v1";
-const GEN_VERSION = 18; // bump when the map generation changes so saves don't restore stale terrain
+const GEN_VERSION = 20; // bump when the map generation changes so saves don't restore stale terrain
 function lsGet(k) { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch { return null; } }
 function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
@@ -1021,6 +1024,7 @@ function checkDoor() {
     if (world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) { returnPos = world.spawn; enterHouse("house", "Entered your house"); return; }
     if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building")); return; }
     if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCave(); return; } // step into the cave mouth
+    if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
   } else if (activeInterior && px === activeInterior.exit.x && py === activeInterior.exit.y) {
     if (activeInterior.isCave) exitCave(); else exitHouse();
   }
@@ -1040,6 +1044,15 @@ function exitCave() {
   clientMap = r.map; placePlayer(r.x, r.y); player.facing = 0;
   if (net.connected) net.switchMap(r.map, r.x, r.y);
   playSfx("door"); env.secFlash = 0.6; flash("You climb back to the surface");
+}
+// the Volcano is a SEPARATE world north of the Wilderness (reuses the cave's exit plumbing)
+function enterVolcano() {
+  caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.volcanoRiftOut.x, y: world.volcanoRiftOut.y };
+  volcanoWorld = makeVolcanoWorld();
+  activeInterior = volcanoWorld; inside = true; activeWorld = volcanoWorld;
+  const s = volcanoWorld.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
+  if (net.connected) net.switchMap("volcano", s.x, s.y);
+  playSfx("door"); env.secFlash = 0.6; flash("You step through the rift into the Volcano");
 }
 function nearCaveExit() { return inside && activeInterior && activeInterior.isCave && Math.hypot(activeInterior.exit.x - player.gx, activeInterior.exit.y - player.gy) <= 1.6; }
 
@@ -1419,7 +1432,7 @@ function update(dt) {
   env.navMark = player.nav ? { x: player.nav.x, y: player.nav.y } : null; // click-to-walk destination marker
   // mark each NPC with a "!" when it still has something for you (a tool, or the tutorial)
   if (world.npcs) for (const n of world.npcs) n._gift = n.role === "tutor" ? (quests.tutorialStep < TUTORIAL.length) : !!(n.tools && n.tools.some((t) => !player.tools[t]));
-  env.inCave = inside && !!activeInterior && !!activeInterior.isCave; // torch-lit gloom underground
+  env.inCave = inside && !!activeInterior && !!activeInterior.isCave && !activeInterior.isVolcano; // torch-lit gloom underground (not the lava-lit volcano)
 
   updateHud();
   updateMapName();

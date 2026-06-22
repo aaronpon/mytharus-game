@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld } from "../js/world.js";
+import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -25,6 +25,7 @@ const WORLD_SEED = 1337;
 const RECON_GRACE = Math.max(1, Number(process.env.MYTHARUS_RECON_GRACE) || 40); // reconnection grace (s); tests set it low
 const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision); shared by all maps
 const CAVE_WORLD = makeCaveWorld();          // the standalone underground mine (its own room/world)
+const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of the Wilderness (its own room/world)
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
@@ -171,6 +172,9 @@ class MytharusRoom extends Room {
     if (map === "cave") {                       // the standalone mine: its own world, not a cross cell
       this.mapId = "cave"; this.world = CAVE_WORLD;
       this.bx0 = 0; this.by0 = 0; this.bx1 = CAVE_WORLD.w; this.by1 = CAVE_WORLD.h;
+    } else if (map === "volcano") {              // the standalone volcano: its own world, not a cross cell
+      this.mapId = "volcano"; this.world = VOLCANO_WORLD;
+      this.bx0 = 0; this.by0 = 0; this.bx1 = VOLCANO_WORLD.w; this.by1 = VOLCANO_WORLD.h;
     } else {
       const [mc, mr] = String(map).split("_").map(Number);
       if (!isCrossCell(mc, mr)) throw new Error("invalid map");
@@ -616,13 +620,19 @@ class MytharusRoom extends Room {
     // ---- spawn THIS piece's biome mobs + run its AI loop ----
     // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
     if (!process.env.MYTHARUS_NO_MOBS && this.mapId !== "cave") { // the mine has no mobs (yet)
-      const biome = pieceBiome(this.mapId);
-      const table = BIOME_SPAWN[biome] || {};
-      for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
-      // the wilderness (N arm) has a lava pit along its top: demons + giants
-      if (biome === "wilderness") {
+      if (this.mapId === "volcano") {                            // dedicated combat arena: demons/giants/golems + a dragon
         const lava = BIOME_SPAWN.lava || {};
-        for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type, this.by0, LAVA_DEPTH);
+        for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type);
+        this.spawnServerMob("dragon");
+      } else {
+        const biome = pieceBiome(this.mapId);
+        const table = BIOME_SPAWN[biome] || {};
+        for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
+        // the wilderness (N arm) has a lava pit along its top: demons + giants
+        if (biome === "wilderness") {
+          const lava = BIOME_SPAWN.lava || {};
+          for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type, this.by0, LAVA_DEPTH);
+        }
       }
       this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
     }

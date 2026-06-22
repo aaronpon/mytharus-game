@@ -33,7 +33,7 @@ export function mapBounds(id) {
 }
 
 // Biomes: centre Town · N Wilderness (lava pit up top) · S Desert · W Snow · E Grass.
-export const LAVA_DEPTH = 9; // lava reaches this many tiles down from the top of the N arm
+export const LAVA_DEPTH = 14; // lava reaches this many tiles down from the top of the N arm (extended)
 export function biomeAt(x, y) {
   const c = bandOf(x), r = bandOf(y);
   if (!isCrossCell(c, r)) return "void";        // corner -> open water
@@ -362,6 +362,14 @@ export class World {
     for (let y = 33; y <= 37; y++) for (let x = 52; x <= 56; x++) if (this.inBounds(x, y)) { // clear a grassy apron round the mouth
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
     }
+
+    // ---- the Volcano rift: a portal at the top of the Wilderness (just below the lava) into a
+    // SEPARATE volcano world (makeVolcanoWorld). Sits in the walkable wilderness (N arm). ----
+    this.volcanoRift = { x: 40, y: LAVA_DEPTH + 2 };       // step on it to enter the volcano
+    this.volcanoRiftOut = { x: 40, y: LAVA_DEPTH + 3 };    // where you return, just below the rift
+    for (let y = LAVA_DEPTH + 1; y <= LAVA_DEPTH + 4; y++) for (let x = 37; x <= 43; x++) if (this.inBounds(x, y)) { // clear a charred apron round the rift
+      const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL;
+    }
   }
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }
@@ -541,6 +549,37 @@ export function makeCaveWorld() {
       if (p.hp <= 0) { props[i] = null; return "stone"; }
       return "hit";
     },
+    till() { return false; }, plant() { return false; }, water() { return false; },
+    harvest() { return null; }, newDay() {},
+  };
+}
+
+// The Volcano — a SEPARATE world north of the Wilderness (reached through a rift). A combat arena:
+// charcoal floor, impassable lava pools, basalt columns; the server spawns demons/giants here.
+export function makeVolcanoWorld() {
+  const w = 30, h = 26;
+  const ground = new Uint8Array(w * h).fill(T.CHARCOAL);
+  const props = new Array(w * h).fill(null);
+  const idx = (x, y) => y * w + x;
+  const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+  const ch = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + s * 1013904223) >>> 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = idx(x, y);
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { props[i] = { type: "rock", hp: 99, variant: (x + y) % 3, ore: null }; continue; } // basalt wall
+    const n = ch(x, y, 5);
+    if (n > 0.82) ground[i] = T.LAVA;                                              // lava pool (impassable hazard)
+    else if (n > 0.74) props[i] = { type: "rock", hp: 99, variant: Math.floor(ch(x, y, 9) * 3), ore: null }; // basalt column
+  }
+  const exit = { x: w >> 1, y: h - 2 };          // rift back to the Wilderness
+  const spawnInside = { x: w >> 1, y: h - 3 };
+  for (let y = h - 5; y <= h - 2; y++) for (let x = (w >> 1) - 2; x <= (w >> 1) + 2; x++) if (inBounds(x, y)) { props[idx(x, y)] = null; ground[idx(x, y)] = T.CHARCOAL; } // safe arrival pocket
+  return {
+    kind: "volcano", isVolcano: true, isCave: true, w, h, ground, props, crops: new Map(), // isCave reuses the interior enter/exit plumbing
+    exit, spawnInside, caveExit: exit,
+    idx, inBounds,
+    isWater() { return false; },
+    isSolid(x, y) { if (!inBounds(x, y)) return true; if (ground[idx(x, y)] === T.LAVA) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "wall")); },
+    hitProp() { return null; }, // basalt is unbreakable
     till() { return false; }, plant() { return false; }, water() { return false; },
     harvest() { return null; }, newDay() {},
   };

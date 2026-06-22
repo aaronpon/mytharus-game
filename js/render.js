@@ -465,6 +465,7 @@ export class Renderer {
     if (world.spinner) ents.push({ d: world.spinner.x + world.spinner.y, gx: world.spinner.x, gy: world.spinner.y, kind: "spinner" });
     if (world.npcs && !env.inside) for (const n of world.npcs) ents.push({ d: n.x + n.y + 0.04, gx: n.x, gy: n.y, kind: "npc", data: n });
     if (world.caveMouth) ents.push({ d: world.caveMouth.x + world.caveMouth.y, gx: world.caveMouth.x, gy: world.caveMouth.y, kind: "cavemouth" }); // town surface
+    if (world.volcanoRift) ents.push({ d: world.volcanoRift.x + world.volcanoRift.y, gx: world.volcanoRift.x, gy: world.volcanoRift.y, kind: "volcanorift" }); // wilderness rift
     if (world.caveExit) ents.push({ d: world.caveExit.x + world.caveExit.y + 0.05, gx: world.caveExit.x, gy: world.caveExit.y, kind: "caveexit" }); // inside the mine
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
@@ -520,7 +521,8 @@ export class Renderer {
       else if (e.kind === "tomb") this._tombstone(cx, cy, z, e.data);
       else if (e.kind === "spinner") this._spinner(cx, cy, z);
       else if (e.kind === "cavemouth") this._caveMouth(cx, cy, z);
-      else if (e.kind === "caveexit") this._caveExit(cx, cy, z);
+      else if (e.kind === "volcanorift") this._volcanoRift(cx, cy, z);
+      else if (e.kind === "caveexit") { if (world.isVolcano) this._volcanoRift(cx, cy, z); else this._caveExit(cx, cy, z); }
       else if (e.kind === "npc") this._npc(cx, cy, z, e.data, env);
     }
 
@@ -1784,6 +1786,17 @@ export class Renderer {
     ctx.fillRect(cx - 8.2 * z, cy - 9 * z, 2.4 * z, 11 * z); ctx.fillRect(cx + 5.8 * z, cy - 9 * z, 2.4 * z, 11 * z);
     ctx.fillRect(cx - 8.2 * z, cy - 11 * z, 16.4 * z, 2.6 * z);
     ctx.fillStyle = "rgba(255,196,86,0.85)"; ctx.beginPath(); ctx.arc(cx + 7 * z, cy - 6 * z, 1.7 * z, 0, 7); ctx.fill(); // lantern
+  }
+
+  // the Volcano rift — a glowing molten tear you step into (in the Wilderness)
+  _volcanoRift(cx, cy, z) {
+    const ctx = this.ctx;
+    this._shadow(cx, cy, z, 11);
+    this.box(cx, cy, z, 6, "#2e2629", 1.0, true);                  // charred basalt base
+    const g = ctx.createRadialGradient(cx, cy - 7 * z, 1, cx, cy - 7 * z, 11 * z);
+    g.addColorStop(0, "#fff2c0"); g.addColorStop(0.35, "#ff8a2a"); g.addColorStop(0.7, "#d8331a"); g.addColorStop(1, "rgba(120,20,10,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy - 7 * z, 6.5 * z, 12 * z, 0, 0, 7); ctx.fill(); // molten glow
+    ctx.fillStyle = "#1a0e0c"; ctx.beginPath(); ctx.ellipse(cx, cy - 7 * z, 2.2 * z, 7 * z, 0, 0, 7); ctx.fill(); // dark rift core
   }
 
   // the way out of the cave — a ladder up into daylight (press Use to climb)
