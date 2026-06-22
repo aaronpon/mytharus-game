@@ -138,8 +138,10 @@ defineTypes(Player, {
 class Mob extends Schema {}
 defineTypes(Mob, {
   type: "string",
-  x: "number",
-  y: "number",
+  ax: "number",   // dead-reckoning ANCHOR (synced). m.x/m.y stay PLAIN server-side as the live AI position.
+  ay: "number",
+  vx: "number",   // velocity (tiles/sec) — clients extrapolate ax + v*elapsed between updates
+  vy: "number",
   facing: "uint8",
   hp: "number",
   maxHp: "number",
@@ -675,7 +677,7 @@ class MytharusRoom extends Room {
       if (this.world.isSolid(x, y)) continue;
       if (!penned && Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue; // penned animals may be near spawn
       const mob = new Mob();
-      mob.type = type; mob.x = x; mob.y = y; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
+      mob.type = type; mob.x = x; mob.y = y; mob.ax = x; mob.ay = y; mob.vx = 0; mob.vy = 0; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
       const id = String(this.mobSeq++);
       this.state.mobs.set(id, mob);
       this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0 });
@@ -699,9 +701,10 @@ class MytharusRoom extends Room {
       const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
       const ai = this.mobAI.get(key); if (!ai) return;
       if (ai.at > 0) ai.at -= dt;
+      const px = m.x, py = m.y; // pre-move position, for the dead-reckoning velocity
       let near = null, nd = 1e9;
       for (const p of players) { const d = Math.hypot(p.x - m.x, p.y - m.y); if (d < nd) { nd = d; near = p; } }
-      if (nd > 24) { if (m.moving) m.moving = false; return; } // OPTIMISATION: off-screen for everyone -> skip AI + movement
+      if (nd > 24) { if (m.moving || m.vx || m.vy) { m.moving = false; m.vx = 0; m.vy = 0; m.ax = m.x; m.ay = m.y; } return; } // OPTIMISATION: off-screen -> freeze + publish a stopped intent
       let mvx = 0, mvy = 0, chasing = false;
       const wander = () => { ai.wt -= dt; if (ai.wt <= 0) { ai.wt = 1 + Math.random() * 2.5; ai.wd = Math.random() * Math.PI * 2; } mvx = Math.cos(ai.wd) * 0.5; mvy = Math.sin(ai.wd) * 0.5; };
       if (def.passive) {
@@ -727,6 +730,11 @@ class MytharusRoom extends Room {
       const ny = Math.max(this.by0, Math.min(this.by1 - 1, m.y + mvy * sp));
       if (!this.world.isSolid(Math.round(nx), Math.round(m.y))) m.x = nx;
       if (!this.world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
+      // dead-reckoning: publish the intent (anchor + velocity) only on a real change + a slow keepalive WHILE moving
+      const avx = dt > 0 ? (m.x - px) / dt : 0, avy = dt > 0 ? (m.y - py) / dt : 0, nowMs = Date.now();
+      if (Math.abs(avx - (ai.lvx || 0)) > 0.4 || Math.abs(avy - (ai.lvy || 0)) > 0.4 || ((Math.abs(avx) + Math.abs(avy) > 0.05) && nowMs - (ai.lmt || 0) > 900)) {
+        m.ax = m.x; m.ay = m.y; m.vx = avx; m.vy = avy; ai.lvx = avx; ai.lvy = avy; ai.lmt = nowMs;
+      }
       const moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
       m.moving = moving;
       if (moving) { // 8-direction facing: front screen-angle = 135° + d*45° (voxelSprite8)

@@ -38,7 +38,8 @@ export class Net {
   serverMobs() {
     if (!this.connected || !this.room || !this.room.state || !this.room.state.mobs) return [];
     const out = [];
-    this.room.state.mobs.forEach((m, id) => out.push({ id, type: m.type, x: m.x, y: m.y, facing: m.facing, hp: m.hp, maxHp: m.maxHp, moving: m.moving }));
+    this.room.state.mobs.forEach((m, id) => out.push({ id, type: m.type, ax: m.ax, ay: m.ay, vx: m.vx || 0, vy: m.vy || 0, facing: m.facing, hp: m.hp, maxHp: m.maxHp, moving: m.moving })); // dead-reckoning intent
+
     return out;
   }
   serverTombs() {

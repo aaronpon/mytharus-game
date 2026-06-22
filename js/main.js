@@ -1424,9 +1424,12 @@ function update(dt) {
     for (const m of sm) {
       seenM.add(m.id);
       let s = mobSmooth.get(m.id);
-      if (!s) { s = { x: m.x, y: m.y, hurtT: 0, animT: Math.random() * 5 }; mobSmooth.set(m.id, s); }
-      if (Math.hypot(m.x - s.x, m.y - s.y) > 3) { s.x = m.x; s.y = m.y; }
-      else { s.x += (m.x - s.x) * km; s.y += (m.y - s.y) * km; }
+      if (!s) { s = { x: m.ax, y: m.ay, ax: m.ax, ay: m.ay, vx: m.vx, vy: m.vy, t: env.now, hurtT: 0, animT: Math.random() * 5 }; mobSmooth.set(m.id, s); }
+      if (m.ax !== s.ax || m.ay !== s.ay || m.vx !== s.vx || m.vy !== s.vy) { s.ax = m.ax; s.ay = m.ay; s.vx = m.vx; s.vy = m.vy; s.t = env.now; } // new intent -> re-anchor
+      const el = Math.min(1.5, env.now - s.t);
+      const tx = s.ax + s.vx * el, ty = s.ay + s.vy * el; // extrapolated live target
+      if (Math.hypot(tx - s.x, ty - s.y) > 3) { s.x = tx; s.y = ty; }
+      else { s.x += (tx - s.x) * km; s.y += (ty - s.y) * km; }
       if (s.hurtT > 0) s.hurtT -= dt;
       if (s.lungeT > 0) s.lungeT -= dt;
       if (m.moving) s.animT += dt;

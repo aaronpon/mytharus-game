@@ -5,7 +5,7 @@
 import { Client } from "colyseus.js";
 process.env.MYTHARUS_DB = "/tmp/mytharus-load.db";
 process.env.MYTHARUS_TOKEN_SECRET = "load-secret";
-process.env.MYTHARUS_NO_MOBS = "1";
+if (process.argv[5] !== "mobs") process.env.MYTHARUS_NO_MOBS = "1";
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
 

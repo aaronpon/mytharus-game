@@ -41,8 +41,8 @@ test("attacking a mob: in-range damages (server-decided), out-of-range is ignore
   // walk onto the mob (server speed-clamps movement now), then attack -> it must take damage
   for (let i = 0; i < 40; i++) {
     let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; });
-    if (p && Math.hypot(p.x - mob.x, p.y - mob.y) <= 1.5) break;
-    r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) });
+    if (p && Math.hypot(p.x - mob.ax, p.y - mob.ay) <= 1.5) break;
+    r.send("move", { x: Math.round(mob.ax), y: Math.round(mob.ay) });
     await wait(200);
   }
   const hpNear = mob.hp;
@@ -62,8 +62,8 @@ test("a hostile mob bites a player in range (server applies the damage)", async 
   // walk onto the mob (server speed-clamps movement now), then wait for it to attack
   for (let i = 0; i < 40; i++) {
     let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; });
-    if (p && Math.hypot(p.x - mob.x, p.y - mob.y) <= 1.5) break;
-    r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) });
+    if (p && Math.hypot(p.x - mob.ax, p.y - mob.ay) <= 1.5) break;
+    r.send("move", { x: Math.round(mob.ax), y: Math.round(mob.ay) });
     await wait(200);
   }
   for (let i = 0; i < 30 && me().health >= 100; i++) await wait(200); // wait for a bite to land (damage is a 0..max roll, so some miss)
@@ -77,7 +77,7 @@ test("damage is a server-side random roll (0..maxHit), reported via hitsplat", a
   let mob, id;
   r.state.mobs.forEach((m, k) => { if (!mob) { mob = m; id = k; } });
   assert.ok(mob, "found a mob");
-  for (let i = 0; i < 40; i++) { let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; }); if (p && Math.hypot(p.x - mob.x, p.y - mob.y) <= 1.5) break; r.send("move", { x: Math.round(mob.x), y: Math.round(mob.y) }); await wait(200); }
+  for (let i = 0; i < 40; i++) { let p; r.state.players.forEach((pl, k) => { if (k === r.sessionId) p = pl; }); if (p && Math.hypot(p.x - mob.ax, p.y - mob.ay) <= 1.5) break; r.send("move", { x: Math.round(mob.ax), y: Math.round(mob.ay) }); await wait(200); }
   const dmgs = []; r.onMessage("hitsplat", (m) => dmgs.push(m.dmg));
   for (let i = 0; i < 24 && r.state.mobs.has(id); i++) { r.send("attackmob", { id }); await wait(110); } // bare-hand maxHit = 4 (fists are weak)
   await wait(150);
