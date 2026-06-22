@@ -117,6 +117,9 @@ canvas#game {
 }
 .slot:hover { border-color: #5a6150; }
 .slot.active { border-color: var(--accent); transform: translateY(-4px); }
+.slot.dragging { opacity: .45; }
+.slot.dragover { outline: 2px dashed #fff; outline-offset: -2px; }
+.slot.picked { outline: 2px solid #ffd24a; outline-offset: -2px; box-shadow: 0 0 8px #ffd24a88; }
 .slot .ico { font-size: 24px; line-height: 1; filter: saturate(.6); }
 .slot .lbl { font-size: 9px; color: var(--ui-dim); margin-top: 3px; letter-spacing: .5px; }
 .slot .key { position: absolute; top: 2px; left: 4px; font-size: 10px; color: var(--ui-dim); }

@@ -561,6 +561,15 @@ const TOOLS = [
 ];
 const TOOL_ICONS = {}; // drawn pixel-art hotbar icons (emoji rendered wrong/inconsistently per device)
 let selectedTool = 5; // start on Hand (the only tool you own until a teacher gives the rest)
+// the hotbar layout is user-arrangeable: hotbarOrder[slot] = index into TOOLS (persisted, cosmetic-only)
+let hotbarOrder = loadHotbarOrder();
+let hbDrag = null, hbPick = null, longPressed = false, lpTimer = 0; // drag-reorder + touch long-press-to-swap state
+function loadHotbarOrder() {
+  try { const a = JSON.parse(lsGet("mytharus_hotbar") || "null"); if (Array.isArray(a) && a.length === TOOLS.length && a.every((n) => Number.isInteger(n) && n >= 0 && n < TOOLS.length) && new Set(a).size === TOOLS.length) return a; } catch { /* fall through */ }
+  return TOOLS.map((_, i) => i);
+}
+function saveHotbarOrder() { try { localStorage.setItem("mytharus_hotbar", JSON.stringify(hotbarOrder)); } catch { /* private mode */ } }
+function swapHotbar(a, b) { if (a === b || a == null || b == null) return; const t = hotbarOrder[a]; hotbarOrder[a] = hotbarOrder[b]; hotbarOrder[b] = t; saveHotbarOrder(); buildHotbar(); }
 const ENERGY_COST = { hoe: 2, can: 1, seed: 1, axe: 4, pick: 5, hand: 1, rod: 0 };
 
 // time
@@ -619,9 +628,12 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   keys.add(k);
   if (k >= "1" && k <= "7") {
-    const idx = +k - 1;
-    if (idx === selectedTool && TOOLS[idx].id === "seed") cycleSeed();
-    selectTool(idx);
+    const slot = +k - 1;
+    if (slot < hotbarOrder.length) {
+      const idx = hotbarOrder[slot]; // number key selects by SLOT, honouring the custom order
+      if (idx === selectedTool && TOOLS[idx].id === "seed") cycleSeed();
+      selectTool(idx);
+    }
   }
   if (k === "e") interact();
   if (k === "b") buySeed();
@@ -664,7 +676,8 @@ canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   if (e.shiftKey) {
     // shift+wheel cycles the hotbar tool (also: number keys 1–9, or click the hotbar)
-    selectTool((selectedTool + (e.deltaY > 0 ? 1 : -1) + TOOLS.length) % TOOLS.length);
+    const curSlot = Math.max(0, hotbarOrder.indexOf(selectedTool)); // scroll cycles through the slots in their custom order
+    selectTool(hotbarOrder[(curSlot + (e.deltaY > 0 ? 1 : -1) + hotbarOrder.length) % hotbarOrder.length]);
   } else {
     // plain wheel zooms the camera
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
@@ -1439,24 +1452,40 @@ function updateHud() {
 function buildHotbar() {
   if (!TOOL_ICONS.hoe) buildToolIcons();
   hotbarEl.innerHTML = "";
-  TOOLS.forEach((tool, i) => {
+  hotbarOrder.forEach((toolIdx, slot) => {
+    const tool = TOOLS[toolIdx];
     const d = document.createElement("div");
-    d.className = "slot";
-    d.dataset.i = i;
-    d.innerHTML = `<span class="key">${tool.key}</span><span class="ico"><img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated"></span><span class="lbl"></span><span class="qty"></span>`;
+    d.className = "slot" + (slot === hbPick ? " picked" : "");
+    d.dataset.slot = slot; d.dataset.tool = toolIdx;
+    d.draggable = true;
+    d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico"><img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated"></span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
-      if (i === selectedTool && tool.id === "seed") cycleSeed();
-      else selectTool(i);
+      if (longPressed) { longPressed = false; return; }      // the long-press already picked this slot up
+      if (hbPick != null) { swapHotbar(hbPick, slot); hbPick = null; return; } // a slot is held -> drop it here (swap)
+      if (toolIdx === selectedTool && tool.id === "seed") cycleSeed();
+      else selectTool(toolIdx);
     });
+    // desktop: drag a slot onto another to swap
+    d.addEventListener("dragstart", (e) => { hbDrag = slot; clearTimeout(lpTimer); d.classList.add("dragging"); try { e.dataTransfer.setData("text/plain", String(slot)); } catch { /* ignore */ } });
+    d.addEventListener("dragend", () => { hbDrag = null; [...hotbarEl.children].forEach((c) => c.classList.remove("dragging", "dragover")); });
+    d.addEventListener("dragover", (e) => { e.preventDefault(); d.classList.add("dragover"); });
+    d.addEventListener("dragleave", () => d.classList.remove("dragover"));
+    d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("dragover"); swapHotbar(hbDrag, slot); });
+    // touch/mobile: long-press a slot to pick it up, then tap another to swap
+    d.addEventListener("pointerdown", () => { clearTimeout(lpTimer); lpTimer = setTimeout(() => { hbPick = slot; longPressed = true; d.classList.add("picked"); flash("Tap another slot to swap"); }, 420); });
+    d.addEventListener("pointerup", () => clearTimeout(lpTimer));
+    d.addEventListener("pointercancel", () => clearTimeout(lpTimer));
+    d.addEventListener("pointerleave", () => clearTimeout(lpTimer));
     hotbarEl.appendChild(d);
   });
   updateHotbar();
 }
 
 function updateHotbar() {
-  [...hotbarEl.children].forEach((d, i) => {
-    const tool = TOOLS[i];
-    d.classList.toggle("active", i === selectedTool);
+  [...hotbarEl.children].forEach((d, slot) => {
+    const tool = TOOLS[hotbarOrder[slot]];
+    if (!tool) return;
+    d.classList.toggle("active", hotbarOrder[slot] === selectedTool);
     const lbl = d.querySelector(".lbl");
     const qty = d.querySelector(".qty");
     if (tool.id === "seed") {
