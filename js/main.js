@@ -2055,9 +2055,11 @@ function renderInventory() {
   // owned tools — draggable (and tap-to-pick) so you can place them in a hotbar slot
   for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
     cells.push(`<div class="inv-item clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="20" height="20" style="image-rendering:pixelated"></div><div class="ii-qty"></div><div class="ii-name">${TOOL_NM[id]}</div></div>`);
-  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1]) cells.push(invItem("🗡️", WEAPONS[t - 1].name + (player.weaponTier === t ? " ✓" : ""), ""));
-  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1]) cells.push(invItem("🛡️", ARMORS[t - 1].name + (player.armorTier === t ? " ✓" : ""), ""));
-  for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) cells.push(invItem("⛏️", PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), ""));
+  const GC = ["#b87333", "#c8ccd0", "#9aa6b4"]; // bronze / iron / steel tints so the tiers are visually distinct
+  const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
+  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1]) cells.push(invItem(chip("🗡️", t), WEAPONS[t - 1].name + (player.weaponTier === t ? " ✓" : ""), "", "weapon", t)); // tap to equip/unequip
+  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1]) cells.push(invItem(chip("🛡️", t), ARMORS[t - 1].name + (player.armorTier === t ? " ✓" : ""), "", "armor", t));
+  for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) cells.push(invItem(chip("⛏️", t), PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), "", "pick", t));
   for (const c of SEED_ORDER) if (inv.seeds[c] > 0) cells.push(invItem("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c));
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) cells.push(invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
   for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) cells.push(invItem("🐟", FISH[f].name, inv.fish[f], "fish", f));
@@ -2081,6 +2083,13 @@ function eat(amount, label) { // food now restores HEALTH (energy system removed
   return true;
 }
 function equipInventory(kind, id) {
+  if (kind === "weapon" || kind === "armor" || kind === "pick") { // tap gear in the backpack to equip/unequip (works on mobile)
+    const tier = +id, cur = kind === "weapon" ? player.weaponTier : kind === "pick" ? player.pickTier : player.armorTier;
+    const next = cur === tier ? 0 : tier;
+    econAct("econ_equipgear", { kind, idx: tier - 1 }, () => setEquipped(kind, next));
+    flash(next ? `Equipped ${gearTable(kind)[tier - 1].name}` : `Unequipped ${gearTable(kind)[tier - 1].name}`);
+    renderInventory(); return;
+  }
   if (kind === "seed") {
     inv.selectedSeed = id; selectTool(2); // seeds tool, shows the seed pouch in hand
     flash(`Equipped ${CROPS[id].name} seeds`);
