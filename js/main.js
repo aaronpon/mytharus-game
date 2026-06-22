@@ -2790,31 +2790,27 @@ function withdraw(id, qty) {
   econAct("econ_withdraw", { id, qty }, () => { inv.bank[id] -= qty; addItem(id, qty); });
   updateHud(); renderBank();
 }
-function bankRow(id, qty, act) {
-  const mt = itemMeta(id);
-  return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> <span class="mk-sub">×${qty}</span></div>` +
-    `<button class="mk-act" data-act="${act}" data-id="${id}">${act === "dep" ? "Deposit" : "Withdraw"} 1</button>` +
-    `<button class="mk-act" data-act="${act}all" data-id="${id}">All</button></div>`;
+function bankCell(id, qty, act) {
+  const mt = itemMeta(id), nm = String(mt.name).replace(/"/g, "&quot;");
+  return `<div class="inv-item bag clickable" data-act="${act}" data-id="${id}" data-name="${nm}" title="${nm} ×${qty} — tap to ${act === "dep" ? "deposit" : "withdraw"}"><div class="ii-ico">${mt.ico}</div><div class="ii-qty">${qty}</div></div>`;
 }
-function renderBank() {
-  const bp = bankBackpackIds().map((id) => bankRow(id, itemCount(id), "dep")).join("");
-  const vault = Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0).map((id) => bankRow(id, inv.bank[id], "wd")).join("");
+function renderBank() { // backpack-style grids; tap a stack to move it in/out of the vault
+  const bp = bankBackpackIds().map((id) => bankCell(id, itemCount(id), "dep")).join("");
+  const vault = Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0).map((id) => bankCell(id, inv.bank[id], "wd")).join("");
   bankBody.innerHTML =
-    `<div class="mk-note">Store items safely in your vault. ${net.connected ? "Saved server-side." : ""}</div>` +
-    `<div class="inv-section-title">Backpack → deposit</div>${bp || '<div class="inv-empty">— nothing to deposit —</div>'}` +
-    `<div class="inv-section-title">Vault → withdraw</div>${vault || '<div class="inv-empty">— vault is empty —</div>'}`;
+    `<div class="mk-note">Tap an item to move the whole stack in/out of your vault.${net.connected ? " Saved server-side." : ""}</div>` +
+    `<div class="inv-section-title">Vault</div><div class="inv-grid">${vault || '<div class="inv-empty">— empty —</div>'}</div>` +
+    `<div class="inv-section-title">Backpack</div><div class="inv-grid">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div>`;
 }
 function openBank() { renderBank(); bankEl.classList.remove("hidden"); bankOpenedAt = performance.now(); }
 function closeBank() { bankEl.classList.add("hidden"); }
 document.getElementById("bank-close").addEventListener("click", closeBank);
 bankEl.addEventListener("click", (e) => { if (e.target === bankEl && performance.now() - bankOpenedAt > 300) closeBank(); });
 bankBody.addEventListener("click", (e) => {
-  const btn = e.target.closest(".mk-act"); if (!btn) return;
-  const id = btn.dataset.id, act = btn.dataset.act;
-  if (act === "dep") deposit(id, 1);
-  else if (act === "depall") deposit(id, itemCount(id));
-  else if (act === "wd") withdraw(id, 1);
-  else if (act === "wdall") withdraw(id, inv.bank[id] || 0);
+  const cell = e.target.closest("[data-act]"); if (!cell) return;
+  const id = cell.dataset.id, act = cell.dataset.act;
+  if (act === "dep") deposit(id, itemCount(id));          // tap a backpack item -> whole stack into the vault
+  else if (act === "wd") withdraw(id, inv.bank[id] || 0); // tap a vault item -> whole stack back out
 });
 
 // on-screen mobile buttons
@@ -2872,6 +2868,7 @@ if (location.search.includes("e2e")) {
     others: () => (env.remotePlayers || []).map((o) => ({ id: o.id, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100 })), // extrapolated remote positions
     talk: (name) => { const n = (world.npcs || []).find((x) => x.name && x.name.toLowerCase().includes(name.toLowerCase())); if (n && n.tools) n.tools.forEach((t) => { giveTool(t); ensureInHotbar(t); }); return n ? { npc: n.name, tools: n.tools } : null; }, // the REAL teacher-gift path (giveTool + hotbar place)
     clearbar: () => { for (let i = 0; i < hotbarSlots.length; i++) hotbarSlots[i] = null; saveHotbarSlots(); buildHotbar(); }, // test: empty the hotbar
+    bank: () => { inv.wood = (inv.wood || 0) + 50; inv.stone = (inv.stone || 0) + 30; inv.bank = inv.bank || {}; inv.bank.flint = (inv.bank.flint || 0) + 12; renderBank(); bankEl.classList.remove("hidden"); }, // test: open the vault with sample items
     buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy
     gear: () => ({ pickItems: (player.tools.pick ? 1 : 0) + (inv.picksOwned || []).length, picksOwned: [...(inv.picksOwned || [])], hasPickTool: !!player.tools.pick, pickTier: player.pickTier, money: inv.money }),
   };
