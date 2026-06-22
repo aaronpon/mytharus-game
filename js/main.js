@@ -622,6 +622,11 @@ const remoteSmooth = new Map(); // id -> {x,y} eased render position for other p
 const mobSmooth = new Map();    // server-mob id -> {x,y,hurtT,animT} eased render state
 let username = "";
 let netSendAccum = 0;
+// dead-reckoning send state: only emit a move when our velocity/heading changes (not every frame)
+const lastMoveVel = { x: 0, y: 0 };   // velocity of the current/most-recent tile step (bridges the inter-step gap)
+let moveStoppedT = 0;                  // seconds since moving went false (debounces real stops vs. step gaps)
+const lastSentVel = { x: 0, y: 0 };    // last velocity we actually transmitted
+let lastSentMoving = false, lastSentFacing = 0, lastSentX = 0, lastSentY = 0;
 
 // ---------------- input ----------------
 const keys = new Set();
@@ -1351,28 +1356,41 @@ function update(dt) {
   env.now = performance.now() / 1000;
   if (inside) env.ambient = { r: 0, g: 0, b: 0, a: 0 }; // no day/night tint indoors
 
-  // multiplayer: broadcast our state ~10x/sec, gather co-located players to draw
+  // multiplayer: DEAD-RECKONING. Instead of streaming our position ~10x/sec, we send our movement
+  // INTENT (position + velocity) only when it changes (start/turn/stop) + a slow keepalive WHILE
+  // moving. Everyone else extrapolates our path locally, so walking traffic drops ~5-10x.
   netSendAccum += dt;
-  if (netSendAccum >= 0.1) {
-    netSendAccum = 0;
+  let vx = 0, vy = 0;
+  if (player.moving) {
+    const st = MOVE_TIME * (player.stepDist || 1) / (player.mount ? 1.7 : 1); // seconds for this tile step
+    vx = (player.tx - player.fromx) / st; vy = (player.ty - player.fromy) / st;
+    lastMoveVel.x = vx; lastMoveVel.y = vy; moveStoppedT = 0;
+  } else { moveStoppedT += dt; if (moveStoppedT < 0.1) { vx = lastMoveVel.x; vy = lastMoveVel.y; } } // bridge the 1-frame gap between tile steps
+  const movingNow = vx !== 0 || vy !== 0;
+  const intentChanged = Math.abs(vx - lastSentVel.x) > 0.15 || Math.abs(vy - lastSentVel.y) > 0.15 || movingNow !== lastSentMoving || player.facing !== lastSentFacing
+    || Math.hypot(player.gx - lastSentX, player.gy - lastSentY) > 1.5; // a teleport jumps position without changing the intent -> force a send
+  if (intentChanged || (movingNow && netSendAccum >= 0.7)) { // send on change, or keepalive while moving; idle = silent
+    netSendAccum = 0; lastSentVel.x = vx; lastSentVel.y = vy; lastSentMoving = movingNow; lastSentFacing = player.facing; lastSentX = player.gx; lastSentY = player.gy;
     net.sendMove({
-      x: player.gx, y: player.gy, facing: player.facing, moving: player.moving,
+      x: player.gx, y: player.gy, vx, vy, facing: player.facing, moving: movingNow,
       inside, equip: player.equip.kind === "tool" ? player.equip.tool : "item",
       weaponTier: player.weaponTier, armorTier: player.armorTier,
     });
   }
-  // remote players: ease the rendered position toward the latest server position so
-  // 20 Hz network updates look smooth at 60 fps (snap on big jumps = teleport/respawn).
+  // remote players: extrapolate each from their last intent (anchor + velocity*elapsed), then ease the
+  // rendered position toward that — sparse updates look smooth at 60 fps (snap on big jumps = teleport).
   const others = net.others().filter((o) => !!o.inside === inside);
   const seen = new Set();
   const k = 1 - Math.exp(-dt * 14);
   for (const o of others) {
     seen.add(o.id);
     let s = remoteSmooth.get(o.id);
-    if (!s) { s = { x: o.x, y: o.y }; remoteSmooth.set(o.id, s); }
-    if (Math.hypot(o.x - s.x, o.y - s.y) > 3) { s.x = o.x; s.y = o.y; }
-    else { s.x += (o.x - s.x) * k; s.y += (o.y - s.y) * k; }
-    o.x = s.x; o.y = s.y; // render + PvP read the smoothed position
+    if (!s) { s = { x: o.x, y: o.y, ax: o.x, ay: o.y, vx: o.vx, vy: o.vy, t: env.now }; remoteSmooth.set(o.id, s); }
+    if (o.x !== s.ax || o.y !== s.ay || o.vx !== s.vx || o.vy !== s.vy) { s.ax = o.x; s.ay = o.y; s.vx = o.vx; s.vy = o.vy; s.t = env.now; } // new intent -> re-anchor
+    const el = Math.min(1.5, env.now - s.t);
+    const tx = s.ax + s.vx * el, ty = s.ay + s.vy * el; // extrapolated live target
+    if (Math.hypot(tx - s.x, ty - s.y) > 3) { s.x = tx; s.y = ty; } else { s.x += (tx - s.x) * k; s.y += (ty - s.y) * k; }
+    o.x = s.x; o.y = s.y; // render + PvP read the smoothed, extrapolated position
   }
   for (const id of remoteSmooth.keys()) if (!seen.has(id)) remoteSmooth.delete(id);
   env.remotePlayers = others;

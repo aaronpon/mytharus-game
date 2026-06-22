@@ -116,8 +116,11 @@ async function releaseAccount(name) {
 // ---- schema (non-decorator API, since this is plain JS) ----
 class Player extends Schema {}
 defineTypes(Player, {
-  x: "number",
+  x: "number",       // ANCHOR position (where this player was at time `mt`) — NOT updated per tick
   y: "number",
+  vx: "number",      // velocity (tiles/sec) for dead-reckoning — clients + server extrapolate from (x,y,mt)
+  vy: "number",
+  mt: "number",      // server time (ms) the anchor/velocity were last set (a new move-intent)
   facing: "uint8",
   moving: "boolean",
   name: "string",
@@ -156,6 +159,17 @@ class State extends Schema {
   }
 }
 defineTypes(State, { players: { map: Player }, mobs: { map: Mob }, tombstones: { map: Tombstone } });
+
+// Dead-reckoning: a player's LIVE position is extrapolated from their movement intent
+// (anchor x/y + velocity vx/vy + anchor time mt). Stopped players sit at the anchor. The
+// extrapolation is capped so a stale/laggy/tampered client can't drift away unbounded — and since
+// players are stationary while gathering/attacking (moving=false → exact anchor), proximity gates
+// stay tight. Use this EVERYWHERE server logic needs a player's current position.
+const livePos = (p) => {
+  if (!p.moving || (!p.vx && !p.vy)) return p; // return p so callers can read .x/.y uniformly
+  const el = Math.min(1.5, (Date.now() - (p.mt || 0)) / 1000);
+  return { x: p.x + p.vx * el, y: p.y + p.vy * el };
+};
 
 // ---- room ----
 class MytharusRoom extends Room {
@@ -229,7 +243,7 @@ class MytharusRoom extends Room {
       const id = String(this.tombSeq++);
       const ownerKey = this.acctKeys.get(client.sessionId) || p.name; // grace check by ACCOUNT, not spoofable display name
       const tomb = new Tombstone();
-      tomb.x = Math.round(p.x); tomb.y = Math.round(p.y); tomb.owner = p.name; tomb.count = Math.min(65535, total);
+      const lp = livePos(p); tomb.x = Math.round(lp.x); tomb.y = Math.round(lp.y); tomb.owner = p.name; tomb.count = Math.min(65535, total);
       this.state.tombstones.set(id, tomb);
       this.tombLoot.set(id, { loot, owner: ownerKey, at: Date.now() });
       const pl = this.state.players.get(client.sessionId);
@@ -242,7 +256,7 @@ class MytharusRoom extends Room {
       const tomb = id && this.state.tombstones.get(id);
       const data = id && this.tombLoot.get(id);
       if (!p || !tomb || !data) return;
-      if (Math.hypot(p.x - tomb.x, p.y - tomb.y) > 2.2) return;          // must be adjacent
+      const lp = livePos(p); if (Math.hypot(lp.x - tomb.x, lp.y - tomb.y) > 2.2) return;          // must be adjacent
       const myKey = this.acctKeys.get(client.sessionId) || (p && p.name);
       if (data.owner !== myKey && Date.now() - data.at < 60000) return;  // owner-only (by account) for 60s, then anyone
       const acct = this.accts.get(client.sessionId);
@@ -270,7 +284,7 @@ class MytharusRoom extends Room {
       const acct = this.accts.get(client.sessionId);
       if (!p || !acct) { client.send("spin", { ok: false, msg: "Sign in to spin" }); return; }
       const sp = this.world.spinner;
-      if (!sp || Math.hypot(p.x - sp.x, p.y - sp.y) > 2.5) { client.send("spin", { ok: false, msg: "Stand by the wheel" }); return; }
+      if (!sp || Math.hypot(livePos(p).x - sp.x, livePos(p).y - sp.y) > 2.5) { client.send("spin", { ok: false, msg: "Stand by the wheel" }); return; }
       econ.ensureEcon(acct);
       const now = Date.now(), COOLDOWN = 12 * 3600 * 1000, last = acct.inv.lastSpin || 0;
       if (now - last < COOLDOWN) { client.send("spin", { ok: false, msg: `Free spin in ~${Math.ceil((COOLDOWN - (now - last)) / 3600000)}h` }); return; }
@@ -314,7 +328,7 @@ class MytharusRoom extends Room {
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
       if (client) this.dropTombstone(p, client); // death drops ALL carried items into a tombstone (anywhere)
-      p.health = 100; p.x = SPAWN.x; p.y = SPAWN.y; p.inside = false;
+      p.health = 100; p.x = SPAWN.x; p.y = SPAWN.y; p.inside = false; p.vx = 0; p.vy = 0; p.moving = false; p.mt = Date.now(); // stop dead-reckoning at the spawn
       if (client) { this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); client.send("died", { by: by || "" }); } // reset anti-teleport tracker
     };
     // PvE: client reports mob damage (low-stakes — only hurts the sender)
@@ -336,13 +350,13 @@ class MytharusRoom extends Room {
       const key = m && String(m.id);
       const mob = key && this.state.mobs.get(key);
       if (!p || !mob || p.inside) return;
-      if (Math.hypot(p.x - mob.x, p.y - mob.y) > 2.0) return; // must be adjacent
+      const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
       const maxHit = Math.max(8, p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] : 8) + 2;
       const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
       mob.hp = Math.max(0, mob.hp - dealt);
       client.send("hitsplat", { id: key, dmg: dealt }); // attacker shows the rolled damage as a hit splat
       // knockback away from the attacker (respecting collisions)
-      const kx = mob.x - p.x, ky = mob.y - p.y, kl = Math.hypot(kx, ky) || 1;
+      const kx = mob.x - lp.x, ky = mob.y - lp.y, kl = Math.hypot(kx, ky) || 1;
       const nx = mob.x + (kx / kl) * 0.5, ny = mob.y + (ky / kl) * 0.5;
       if (!this.world.isSolid(Math.round(nx), Math.round(mob.y))) mob.x = nx;
       if (!this.world.isSolid(Math.round(mob.x), Math.round(ny))) mob.y = ny;
@@ -366,8 +380,9 @@ class MytharusRoom extends Room {
       if (!a || !t || t === a) return;
       const now = Date.now();
       if (a._pvpAt && now - a._pvpAt < PVP_COOLDOWN * 1000) return;
-      if (!inPvpZone(Math.round(a.x), Math.round(a.y)) || !inPvpZone(Math.round(t.x), Math.round(t.y))) return;
-      if (Math.hypot(a.x - t.x, a.y - t.y) > 2.0) return;
+      const la = livePos(a), lt = livePos(t);
+      if (!inPvpZone(Math.round(la.x), Math.round(la.y)) || !inPvpZone(Math.round(lt.x), Math.round(lt.y))) return;
+      if (Math.hypot(la.x - lt.x, la.y - lt.y) > 2.0) return;
       a._pvpAt = now;
       t.health = Math.max(0, t.health - PVP_DMG);
       const tClient = this.clients.find((c) => c.sessionId === m.target);
@@ -407,7 +422,7 @@ class MytharusRoom extends Room {
     const gatherNode = (p, m, wantType) => {                          // returns the node prop, or null
       const x = Math.round(Number(m && m.x)), y = Math.round(Number(m && m.y));
       if (!Number.isFinite(x) || !Number.isFinite(y) || !this.world.inBounds(x, y)) return null;
-      if (Math.hypot(p.x - x, p.y - y) > 1.9) return null;            // must be beside the node
+      if (Math.hypot(livePos(p).x - x, livePos(p).y - y) > 1.9) return null;            // must be beside the node
       const prop = this.world.props[this.world.idx(x, y)];
       if (!prop || prop.type !== wantType) return null;              // a real node of the right type
       const key = x + "," + y, now = Date.now(), until = this.depletedAt.get(key);
@@ -444,7 +459,7 @@ class MytharusRoom extends Room {
     const GROW_UNIT = process.env.MYTHARUS_FAST_GROW ? 150 : 300000; // ms per stage-day (~5min live)
     const cropKey = (p, m) => {
       const x = Math.round(Number(m && m.x)), y = Math.round(Number(m && m.y));
-      if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(p.x - x, p.y - y) > 1.9) return null;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(livePos(p).x - x, livePos(p).y - y) > 1.9) return null;
       return x + "," + y;
     };
     this.onMessage("econ_harvest", this.onEcon((p, a, m) => {
@@ -462,7 +477,7 @@ class MytharusRoom extends Room {
       if (now - (this.srcAt.get(client.sessionId) || 0) < 250) return;
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
-      if (!nearWater(this, Math.round(p.x), Math.round(p.y))) return; // must be at the water's edge
+      if (!nearWater(this, Math.round(livePos(p).x), Math.round(livePos(p).y))) return; // must be at the water's edge
       if (!econ.catchFish(acct, String((m && m.fish) || ""))) return;
       this.srcAt.set(client.sessionId, now);
       this.afterEcon(client, p, acct);
@@ -578,6 +593,9 @@ class MytharusRoom extends Room {
           if (dist > maxD) { const s = maxD / dist; fx = last.x + (nx - last.x) * s; fy = last.y + (ny - last.y) * s; }
         }
         p.x = fx; p.y = fy;
+        p.vx = Math.max(-9, Math.min(9, Number(m.vx) || 0)); // clamped velocity (dead-reckoning); ~9 > max mounted speed
+        p.vy = Math.max(-9, Math.min(9, Number(m.vy) || 0));
+        p.mt = now; // anchor time, so livePos() extrapolates from here
         this.lastMove.set(client.sessionId, { x: fx, y: fy, t: now });
       }
       if (typeof m.facing === "number" && Number.isFinite(m.facing)) p.facing = m.facing & 3;
@@ -668,7 +686,7 @@ class MytharusRoom extends Room {
   updateMobs(dt) {
     if (dt <= 0 || dt > 0.5) return; // ignore pauses/huge steps
     const players = [];
-    this.state.players.forEach((p) => { if (!p.inside && p.connected) players.push(p); });
+    this.state.players.forEach((p) => { if (!p.inside && p.connected) { const lp = livePos(p); players.push({ x: lp.x, y: lp.y, ref: p }); } }); // extrapolated live pos + ref to the schema player
     if (!players.length) return; // OPTIMISATION: nobody outdoors -> freeze all mobs (nothing to render/simulate)
     this.state.mobs.forEach((m, key) => {
       const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
@@ -687,13 +705,13 @@ class MytharusRoom extends Room {
         if (nd > 1.0) { mvx = (near.x - m.x) / nd; mvy = (near.y - m.y) / nd; }
         if (nd < 1.4 && ai.at <= 0) {
           ai.at = def.attackCd;
-          const red = near.armorTier > 0 ? ARMOR_REDUCE[near.armorTier - 1] : 0;
+          const red = near.ref.armorTier > 0 ? ARMOR_REDUCE[near.ref.armorTier - 1] : 0;
           const hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
-          near.health = Math.max(0, near.health - Math.round(hit * (1 - red)));
-          const vc = this.clientForPlayer(near);
+          near.ref.health = Math.max(0, near.ref.health - Math.round(hit * (1 - red)));
+          const vc = this.clientForPlayer(near.ref);
           // tell everyone: lunge this mob + spray blood at the victim (and flash the victim)
           this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood });
-          if (near.health <= 0) this.respawn(near, vc, def.label);
+          if (near.ref.health <= 0) this.respawn(near.ref, vc, def.label);
         }
       } else wander();
       const sp = def.speed * (chasing ? 1 : 0.5) * dt;
@@ -715,6 +733,7 @@ class MytharusRoom extends Room {
     const p = new Player();
     p.x = typeof options.x === "number" ? options.x : 40;
     p.y = typeof options.y === "number" ? options.y : 36;
+    p.vx = 0; p.vy = 0; p.mt = Date.now(); // dead-reckoning anchor starts at the spawn
     p.facing = 0;
     p.moving = false;
     p.inside = false;
