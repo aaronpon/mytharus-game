@@ -1264,10 +1264,13 @@ export class Renderer {
       rLift = -Math.sin(p * Math.PI) * 7 * z - 2 * z;
       swinging = true;
     }
-    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 11, sleeve, 0.12, true); // left sleeve
-    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 2.6, skin, 0.12, true);  // left hand
-    this.box(cx + ax + fx, by - 2 * z + rLift, z, 11, sleeve, 0.12, true);  // right sleeve
-    this.box(cx + ax + fx, by - 2 * z + rLift, z, 2.6, skin, 0.12, true);   // right hand
+    // armour covers the arms too: armoured sleeves (tier colour) with a darker bracer at the wrist
+    const armCol = pl.armorTier > 0 ? (["#b87333", "#c8ccd0", "#9aa6b4"][pl.armorTier - 1] || "#c8ccd0") : sleeve;
+    const brac = pl.armorTier > 0 ? (["#8a5526", "#9aa0a6", "#71808e"][pl.armorTier - 1] || "#9aa0a6") : skin;
+    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 11, armCol, 0.12, true); // left sleeve
+    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 2.6, brac, 0.12, true);  // left hand/bracer
+    this.box(cx + ax + fx, by - 2 * z + rLift, z, 11, armCol, 0.12, true);  // right sleeve
+    this.box(cx + ax + fx, by - 2 * z + rLift, z, 2.6, brac, 0.12, true);   // right hand/bracer
     this.box(cx, by - 16 * z, z, 7, skin, 0.34, true); // head
     this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair);
 
