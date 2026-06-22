@@ -515,6 +515,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_tool", this.onEcon((p, a, m) => econ.grantTool(a, String(m && m.id)))); // persist NPC-given tools
     this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
+    this.onMessage("econ_reorder", this.onEcon((p, a, m) => econ.reorder(a, m.order))); // cosmetic backpack slot positions (counts untouched)
     this.onMessage("econ_query", (client) => {
       if (this._flood(client)) return;
       const acct = this.accts.get(client.sessionId);

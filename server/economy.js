@@ -190,5 +190,23 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools };
+  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools, slotOrder: i.slotOrder || {} };
+}
+
+// Backpack slot positions are COSMETIC ONLY: this records which display slot each stack sits in and
+// NEVER reads/writes counts or types. So a forged reorder packet can at most rearrange icons — it
+// cannot dupe, mint, or convert anything (quantities stay 100% server-authoritative elsewhere).
+export function reorder(acct, order) {
+  if (!order || typeof order !== "object" || Array.isArray(order)) return false;
+  const clean = {};
+  let n = 0;
+  for (const k in order) {
+    if (++n > 64) break;                            // bound the map (backpack is 24 slots)
+    if (typeof k !== "string" || !k || k.length > 40) continue;
+    const slot = order[k] | 0;
+    if (slot < 0 || slot > 23) continue;            // valid backpack slots only
+    clean[k] = slot;
+  }
+  acct.inv.slotOrder = clean;
+  return true;
 }

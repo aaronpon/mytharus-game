@@ -2105,6 +2105,7 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 // inventory panel
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
+let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
 const CROP_ICO = {
   turnip: "🥬", potato: "🥔", carrot: "🥕", tomato: "🍅", strawberry: "🍓", corn: "🌽", wheat: "🌾", pumpkin: "🎃",
   parsnip: "🥕", cauliflower: "🥦", kale: "🥬", beet: "🟣", melon: "🍈", blueberry: "🫐", eggplant: "🍆",
@@ -2112,7 +2113,7 @@ const CROP_ICO = {
 };
 const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
 function invItem(ico, name, qty, kind, id) {
-  const tag = kind ? ` data-kind="${kind}" data-id="${id}" role="button"` : "";
+  const tag = kind ? ` data-kind="${kind}" data-id="${id}" data-key="${kind}:${id}" role="button" draggable="true"` : "";
   const eq = / ✓$/.test(name);                          // equipped marker -> show as a glow (name is hover-only now)
   const nm = String(name).replace(/"/g, "&quot;");
   // uniform square cell: icon centred, quantity as a corner badge, name only on hover (data-name -> CSS tooltip)
@@ -2121,13 +2122,13 @@ function invItem(ico, name, qty, kind, id) {
 function renderInventory() {
   // ONE simple flat grid — no category sections (everything is an item; equipment drops on death)
   const TOOL_NM = { axe: "Axe", pick: "Bronze Pickaxe", rod: "Fishing Rod", hoe: "Hoe", can: "Watering Can", seed: "Seed Pouch" };
-  const cells = [];
-  // cash is shown in the HUD (top-right) only — not a backpack item
-  // owned tools — draggable (and tap-to-pick) so you can place them in a hotbar slot
-  for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
-    cells.push(`<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="image-rendering:pixelated"></div></div>`);
   const GC = ["#b87333", "#c8ccd0", "#9aa6b4"]; // bronze / iron / steel tints so the tiers are visually distinct
   const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
+  const cell = (ico, name, qty, kind, id) => ({ key: kind + ":" + id, html: invItem(ico, name, qty, kind, id) });
+  const stacks = []; // {key, html}
+  // owned tools — draggable to the hotbar AND reorderable within the pack
+  for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
+    stacks.push({ key: "tool:" + id, html: `<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-key="tool:${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="image-rendering:pixelated"></div></div>` });
   // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
   const eqSlot = (kind, label, tier, arr, emoji) => {
     const g = tier > 0 && arr[tier - 1];
@@ -2135,24 +2136,29 @@ function renderInventory() {
   };
   const equipHtml = `<div class="inv-section-title">Armour Slots</div><div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("armor", "armor", player.armorTier, ARMORS, "🛡️")}</div>`;
   // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
-  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) cells.push(invItem(chip("🗡️", t), WEAPONS[t - 1].name, "", "weapon", t));
-  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1] && player.armorTier !== t) cells.push(invItem(chip("🛡️", t), ARMORS[t - 1].name, "", "armor", t));
-  for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) cells.push(invItem(chip("⛏️", t), PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), "", "pick", t));
-  for (const c of SEED_ORDER) if (inv.seeds[c] > 0) cells.push(invItem("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c));
-  for (const c of SEED_ORDER) if (inv.produce[c] > 0) cells.push(invItem(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
-  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) cells.push(invItem("🐟", FISH[f].name, inv.fish[f], "fish", f));
-  if (inv.cookedFish) cells.push(invItem("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
-  if (inv.cookedMeat) cells.push(invItem("🍖", "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
-  if (inv.wood) cells.push(invItem("🪵", "Wood", inv.wood, "material", "wood"));
-  if (inv.stone) cells.push(invItem("🪨", "Stone", inv.stone, "material", "stone"));
-  if (inv.coal) cells.push(invItem("⚫", "Coal", inv.coal, "material", "coal"));
-  if (inv.iron) cells.push(invItem("🟤", "Iron Ore", inv.iron, "material", "iron"));
-  if (inv.gold) cells.push(invItem("🟡", "Gold Ore", inv.gold, "material", "gold"));
-  if (inv.flint) cells.push(invItem("🪨", "Flint", inv.flint, "material", "flint"));
-  if (inv.berry) cells.push(invItem("🫐", "Berry", inv.berry, "material", "berry"));
-  if (inv.meat) cells.push(invItem("🥩", "Raw Meat", inv.meat, "material", "meat"));
-  while (cells.length < 24) cells.push(`<div class="inv-item bag empty-cell"></div>`); // always show a full 24-slot grid
-  invBody.innerHTML = equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${cells.join("")}</div>`;
+  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) stacks.push(cell(chip("🗡️", t), WEAPONS[t - 1].name, "", "weapon", t));
+  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1] && player.armorTier !== t) stacks.push(cell(chip("🛡️", t), ARMORS[t - 1].name, "", "armor", t));
+  for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) stacks.push(cell(chip("⛏️", t), PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), "", "pick", t));
+  for (const c of SEED_ORDER) if (inv.seeds[c] > 0) stacks.push(cell("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c));
+  for (const c of SEED_ORDER) if (inv.produce[c] > 0) stacks.push(cell(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
+  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) stacks.push(cell("🐟", FISH[f].name, inv.fish[f], "fish", f));
+  if (inv.cookedFish) stacks.push(cell("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
+  if (inv.cookedMeat) stacks.push(cell("🍖", "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
+  if (inv.wood) stacks.push(cell("🪵", "Wood", inv.wood, "material", "wood"));
+  if (inv.stone) stacks.push(cell("🪨", "Stone", inv.stone, "material", "stone"));
+  if (inv.coal) stacks.push(cell("⚫", "Coal", inv.coal, "material", "coal"));
+  if (inv.iron) stacks.push(cell("🟤", "Iron Ore", inv.iron, "material", "iron"));
+  if (inv.gold) stacks.push(cell("🟡", "Gold Ore", inv.gold, "material", "gold"));
+  if (inv.flint) stacks.push(cell("🪨", "Flint", inv.flint, "material", "flint"));
+  if (inv.berry) stacks.push(cell("🫐", "Berry", inv.berry, "material", "berry"));
+  if (inv.meat) stacks.push(cell("🥩", "Raw Meat", inv.meat, "material", "meat"));
+  // place each stack at its saved slot (server-stored, cosmetic positions); unplaced -> first free slot
+  const order = inv.slotOrder || {}, slots = new Array(24).fill(null), overflow = [];
+  for (const st of stacks) { const s = order[st.key]; if (Number.isInteger(s) && s >= 0 && s < 24 && slots[s] === null) slots[s] = st; else overflow.push(st); }
+  for (const st of overflow) { let f = slots.indexOf(null); if (f < 0) { f = slots.length; slots.push(null); } slots[f] = st; }
+  invSlots = slots.map((st) => st ? st.key : null);
+  const grid = slots.map((st, i) => st ? st.html.replace('class="inv-item', `data-slot="${i}" class="inv-item`) : `<div class="inv-item bag empty-cell" data-slot="${i}"></div>`).join("");
+  invBody.innerHTML = equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
 function eat(amount, label) { // food now restores HEALTH (energy system removed)
@@ -2338,6 +2344,7 @@ function applyEconSnapshot(s) {
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bank = s.bank || {};
+  inv.slotOrder = s.slotOrder || {}; // cosmetic backpack positions (server-stored)
   inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || []; inv.picksOwned = s.picksOwned || [];
   player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0; player.pickTier = s.pickTier | 0;
   // tools are SERVER-authoritative. FIRST snapshot only: keep the player's localStorage tools and
@@ -2631,8 +2638,38 @@ invBody.addEventListener("click", (e) => {
   if (cell.dataset.tool) { invPick = (invPick === cell.dataset.tool) ? null : cell.dataset.tool; renderInventory(); flash(invPick ? "Now tap a hotbar slot to place it" : "Cancelled"); return; } // touch: pick a tool, then tap a slot
   if (cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
 });
-// desktop: drag a tool from the backpack onto a hotbar slot
-invBody.addEventListener("dragstart", (e) => { const cell = e.target.closest("[data-tool]"); if (cell && e.dataTransfer) e.dataTransfer.setData("text/plain", "tool:" + cell.dataset.tool); });
+// drag: a tool can go onto a hotbar slot; ANY item can drop on another backpack slot to reorder (positions only)
+function reorderSlot(key, toSlot) {
+  if (!key || !Number.isInteger(toSlot) || toSlot < 0 || toSlot > 23) return;
+  const order = {}; invSlots.forEach((k, i) => { if (k) order[k] = i; }); // snapshot the current layout
+  const from = order[key]; if (from === undefined || from === toSlot) return;
+  const occ = Object.keys(order).find((k) => order[k] === toSlot && k !== key);
+  if (occ) order[occ] = from;  // swap with whatever sat there
+  order[key] = toSlot;
+  inv.slotOrder = order;
+  econAct("econ_reorder", { order }); // server validates + stores POSITIONS only — never counts
+  renderInventory();
+}
+invBody.addEventListener("dragstart", (e) => { const cell = e.target.closest("[data-key]"); if (cell && e.dataTransfer) { e.dataTransfer.setData("text/plain", cell.dataset.key); e.dataTransfer.effectAllowed = "move"; } });
+invBody.addEventListener("dragover", (e) => { if (e.target.closest("[data-slot]")) e.preventDefault(); });
+invBody.addEventListener("drop", (e) => { const s = e.target.closest("[data-slot]"); if (!s) return; e.preventDefault(); reorderSlot(e.dataTransfer.getData("text/plain"), +s.dataset.slot); });
+// touch drag-to-reorder (a plain tap still equips/picks)
+let invTouch = null;
+invBody.addEventListener("touchstart", (e) => { const cell = e.target.closest("[data-key][data-slot]"); if (!cell) return; const t = e.touches[0]; invTouch = { key: cell.dataset.key, x: t.clientX, y: t.clientY, moved: false, el: cell }; }, { passive: true });
+invBody.addEventListener("touchmove", (e) => {
+  if (!invTouch) return; const t = e.touches[0];
+  if (!invTouch.moved && Math.hypot(t.clientX - invTouch.x, t.clientY - invTouch.y) < 8) return;
+  invTouch.moved = true; e.preventDefault(); invTouch.el.classList.add("dragging");
+  const el = document.elementFromPoint(t.clientX, t.clientY), tgt = el && el.closest("[data-slot]");
+  [...invBody.querySelectorAll(".inv-item")].forEach((c) => c.classList.toggle("dragover", c === tgt && c !== invTouch.el));
+}, { passive: false });
+invBody.addEventListener("touchend", (e) => {
+  if (!invTouch) return; const it = invTouch; invTouch = null;
+  it.el.classList.remove("dragging"); [...invBody.querySelectorAll(".inv-item")].forEach((c) => c.classList.remove("dragover"));
+  if (!it.moved) return; e.preventDefault();
+  const t = e.changedTouches[0], el = document.elementFromPoint(t.clientX, t.clientY), tgt = el && el.closest("[data-slot]");
+  if (tgt && tgt.dataset.slot != null) reorderSlot(it.key, +tgt.dataset.slot);
+}, { passive: false });
 
 // ---------------- shop / market ----------------
 const shopEl = document.getElementById("shop");
