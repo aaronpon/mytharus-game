@@ -333,6 +333,11 @@ canvas#game {
   #day, #season { font-size: 10px; }
   #time { font-size: 18px; }
   #health, #energy { width: 96px; }
+  /* HUD buttons (incl. 🎒 inventory) must stay reachable on narrow screens: let them wrap, keep them touch-sized */
+  #hud-right { flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 62vw; }
+  #hud-right button { font-size: 17px; padding: 6px 9px; line-height: 1; }
+  #online { font-size: 11px; padding: 2px 5px; }
+  #cash { font-size: 13px; }
 }
 
 /* ---------- Touch controls (mobile only) ---------- */
