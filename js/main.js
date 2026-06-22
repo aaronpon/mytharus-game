@@ -1550,6 +1550,26 @@ function buildHotbar() {
     d.addEventListener("dragover", (e) => { e.preventDefault(); d.classList.add("dragover"); });
     d.addEventListener("dragleave", () => d.classList.remove("dragover"));
     d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("dragover"); hotbarDrop((e.dataTransfer && e.dataTransfer.getData("text/plain")) || "", slot); });
+    // touch: drag a slot onto another to rearrange the hotbar (HTML5 drag-and-drop is desktop-only)
+    let tDrag = null;
+    d.addEventListener("touchstart", (e) => { if (!slotTool(slot)) return; const t = e.touches[0]; tDrag = { from: slot, x: t.clientX, y: t.clientY, moved: false }; }, { passive: true });
+    d.addEventListener("touchmove", (e) => {
+      if (!tDrag) return;
+      const t = e.touches[0];
+      if (!tDrag.moved && Math.hypot(t.clientX - tDrag.x, t.clientY - tDrag.y) < 8) return; // tap tolerance
+      tDrag.moved = true; e.preventDefault(); d.classList.add("dragging");
+      const el = document.elementFromPoint(t.clientX, t.clientY), tgt = el && el.closest(".slot");
+      [...hotbarEl.children].forEach((c) => c.classList.toggle("dragover", c === tgt && c !== d));
+    }, { passive: false });
+    d.addEventListener("touchend", (e) => {
+      if (!tDrag) return;
+      const from = tDrag.from, moved = tDrag.moved; tDrag = null;
+      d.classList.remove("dragging"); [...hotbarEl.children].forEach((c) => c.classList.remove("dragover"));
+      if (!moved) return;        // a tap -> fall through to the click handler (select the tool)
+      e.preventDefault();        // a real drag -> swallow the follow-up click so it doesn't also select
+      const t = e.changedTouches[0], el = document.elementFromPoint(t.clientX, t.clientY), tgt = el && el.closest(".slot");
+      if (tgt && tgt.dataset.slot != null && +tgt.dataset.slot !== from) hotbarDrop("slot:" + from, +tgt.dataset.slot);
+    }, { passive: false });
     hotbarEl.appendChild(d);
   });
   updateHotbar();

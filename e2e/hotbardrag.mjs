@@ -1,0 +1,27 @@
+import { chromium } from "playwright";
+const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
+const b = await chromium.launch();
+const page = await (await b.newContext({ viewport: { width: 760, height: 680 }, hasTouch: true })).newPage();
+await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForSelector("#title", { timeout: 15000 });
+await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+let a = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
+if (a) await page.click("#dash-play");
+await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });
+await page.waitForTimeout(700);
+await page.evaluate(() => { window.__dbg.clearbar(); window.__dbg.talk("Doran"); window.__dbg.talk("Bjorn"); });
+await page.waitForTimeout(300);
+const before = await page.evaluate(() => window.__dbg.slots());
+await page.evaluate(() => {
+  const s = document.querySelectorAll("#hotbar .slot");
+  const r0 = s[0].getBoundingClientRect(), r1 = s[1].getBoundingClientRect();
+  const c = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+  const [x0, y0] = c(r0), [x1, y1] = c(r1);
+  const fire = (type, x, y) => { const t = new Touch({ identifier: 1, target: s[0], clientX: x, clientY: y }); s[0].dispatchEvent(new TouchEvent(type, { touches: type === "touchend" ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
+  fire("touchstart", x0, y0); fire("touchmove", x1, y1); fire("touchend", x1, y1);
+});
+await page.waitForTimeout(200);
+const after = await page.evaluate(() => window.__dbg.slots());
+console.log("before:", JSON.stringify(before.slice(0, 3)), "after:", JSON.stringify(after.slice(0, 3)));
+console.log(before[0] === after[1] && before[1] === after[0] && before[0] !== before[1] ? "✓ touch-drag swapped slot 1 and 2" : "✗ FAIL");
+await b.close();
