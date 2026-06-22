@@ -66,6 +66,15 @@ test("buyGear handles pickaxes (bronze/iron/steel -> pickTier, server-authoritat
   assert.equal(a.inv.pickTier, 0, "selling the equipped pickaxe unequips it");
 });
 
+test("grantTool persists NPC tools (survive disconnect) + rides the snapshot", () => {
+  const a = fresh();
+  assert.ok(econ.grantTool(a, "axe"));
+  assert.ok(econ.grantTool(a, "pick"));
+  assert.ok(!econ.grantTool(a, "wand"), "unknown tool id refused");
+  assert.equal(a.inv.tools.axe, true);
+  assert.deepEqual(econ.snapshot(a).tools, { axe: true, pick: true }, "granted tools are in the client snapshot");
+});
+
 test("buySeed refuses when broke", () => {
   const a = fresh();
   a.coins = 0;

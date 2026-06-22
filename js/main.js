@@ -716,7 +716,9 @@ function selectTool(i) {
 // grant a tool from an NPC
 function giveTool(id) {
   if (player.tools[id]) return false;
-  player.tools[id] = true; buildHotbar(); updateHotbar(); saveGame();
+  player.tools[id] = true;
+  econAct("econ_tool", { id }); // persist server-side so it survives disconnects (online); offline the local set above is enough
+  buildHotbar(); updateHotbar(); saveGame();
   return true;
 }
 
@@ -2222,7 +2224,13 @@ function applyEconSnapshot(s) {
   inv.bank = s.bank || {};
   inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || []; inv.picksOwned = s.picksOwned || [];
   player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0; player.pickTier = s.pickTier | 0;
-  if (player.pickTier > 0 && !player.tools.pick) { player.tools.pick = true; buildHotbar(); } // owning a shop pickaxe lets you mine
+  // tools are server-persisted: MERGE the server's tools in (never lose one), then push any the
+  // server doesn't know yet (migrates a returning player's localStorage tools onto the account)
+  let toolsChanged = false;
+  if (s.tools) for (const k in s.tools) if (s.tools[k] && !player.tools[k]) { player.tools[k] = true; toolsChanged = true; }
+  if (player.pickTier > 0 && !player.tools.pick) { player.tools.pick = true; toolsChanged = true; } // owning a shop pickaxe lets you mine
+  if (net.connected) for (const id in player.tools) if (player.tools[id] && id !== "hand" && !(s.tools && s.tools[id])) net.sendEcon("econ_tool", { id });
+  if (toolsChanged) buildHotbar();
   updateHud(); updateHotbar();
   if (!invEl.classList.contains("hidden")) renderInventory();
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();

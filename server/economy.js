@@ -37,6 +37,7 @@ export function ensureEcon(acct) {
   inv.weaponTier = inv.weaponTier || 0;
   inv.armorTier = inv.armorTier || 0;
   inv.pickTier = inv.pickTier || 0;
+  inv.tools = inv.tools || {}; // tools granted by NPC teachers (axe/pick/rod/…), persisted so they survive disconnects
   return acct;
 }
 
@@ -106,6 +107,11 @@ export function equipGear(acct, kind, idx) {
   if (!owned.includes(tier)) return false;
   acct.inv[equipField(kind)] = acct.inv[equipField(kind)] === tier ? 0 : tier; return true;
 }
+const TOOL_IDS = new Set(["hoe", "can", "seed", "axe", "pick", "rod"]); // hand is the client default; these come from teachers
+export function grantTool(acct, id) { // persist an NPC-given tool so it survives disconnects
+  if (!TOOL_IDS.has(String(id))) return false;
+  acct.inv.tools[id] = true; return true;
+}
 
 // ---- generic item movement (gathering, loot, marketplace escrow) ----
 export function give(acct, id, qty) {
@@ -165,5 +171,5 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned };
+  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools };
 }
