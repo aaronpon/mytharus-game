@@ -43,6 +43,7 @@ function cors(res) {
 
 // per-IP rate limit so the login can't be used to brute-force AuthMe passwords
 const RL_WINDOW = 60_000, RL_MAX = 8;
+const MAX_ACCOUNTS_PER_NETWORK = 8; // accounts allowed to register from one IP (anti-alt gate; raised from 1)
 const attempts = new Map(); // ip -> { count, ts }
 function rateLimited(ip) {
   const now = Date.now();
@@ -107,8 +108,9 @@ export function createAuthServer() {
           if (dbw.prepare("SELECT 1 FROM authme WHERE username = ?").get(lower)) {
             return send(res, 409, { ok: false, error: "That username is taken" });
           }
-          if (dbw.prepare("SELECT 1 FROM authme WHERE regip = ? LIMIT 1").get(ip)) {
-            return send(res, 403, { ok: false, error: "An account has already been registered from this network" });
+          const regCount = dbw.prepare("SELECT COUNT(*) AS n FROM authme WHERE regip = ?").get(ip).n;
+          if (regCount >= MAX_ACCOUNTS_PER_NETWORK) {
+            return send(res, 403, { ok: false, error: `This network has reached its account limit (${MAX_ACCOUNTS_PER_NETWORK})` });
           }
           dbw.prepare(
             "INSERT INTO authme (username, realname, password, regip, regdate, world, x, y, z, isLogged, hasSession) " +
