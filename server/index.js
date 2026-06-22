@@ -479,9 +479,10 @@ class MytharusRoom extends Room {
     this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_sellall", this.onEcon((p, a) => econ.sellAll(a) >= 0));
     this.onMessage("econ_buyseed", this.onEcon((p, a, m) => econ.buySeed(a, String(m.crop || ""))));
-    this.onMessage("econ_buygear", this.onEcon((p, a, m) => econ.buyGear(a, m.kind === "weapon" ? "weapon" : "armor", m.idx | 0)));
-    this.onMessage("econ_sellgear", this.onEcon((p, a, m) => econ.sellGear(a, m.kind === "weapon" ? "weapon" : "armor", m.idx | 0)));
-    this.onMessage("econ_equipgear", this.onEcon((p, a, m) => econ.equipGear(a, m.kind === "weapon" ? "weapon" : "armor", m.idx | 0)));
+    const gearKind = (k) => (k === "weapon" || k === "pick" ? k : "armor"); // validate the kind (default armor)
+    this.onMessage("econ_buygear", this.onEcon((p, a, m) => econ.buyGear(a, gearKind(m.kind), m.idx | 0)));
+    this.onMessage("econ_sellgear", this.onEcon((p, a, m) => econ.sellGear(a, gearKind(m.kind), m.idx | 0)));
+    this.onMessage("econ_equipgear", this.onEcon((p, a, m) => econ.equipGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_query", (client) => {

@@ -54,6 +54,18 @@ test("buyGear charges coins once and equips; sellGear refunds half", () => {
   assert.equal(a.inv.weaponTier, 0);
 });
 
+test("buyGear handles pickaxes (bronze/iron/steel -> pickTier, server-authoritative)", () => {
+  const a = fresh();
+  a.coins = 1000;
+  assert.ok(econ.buyGear(a, "pick", 1)); // iron pickaxe = 200
+  assert.equal(a.coins, 800, "charged 200 for the iron pickaxe");
+  assert.deepEqual(a.inv.picksOwned, [2]);
+  assert.equal(a.inv.pickTier, 2, "iron pickaxe -> pickTier 2");
+  assert.equal(econ.snapshot(a).pickTier, 2, "pickTier is in the client snapshot");
+  econ.sellGear(a, "pick", 1);
+  assert.equal(a.inv.pickTier, 0, "selling the equipped pickaxe unequips it");
+});
+
 test("buySeed refuses when broke", () => {
   const a = fresh();
   a.coins = 0;

@@ -14,6 +14,7 @@ const GATHER = {
 };
 export const WEAPONS = [{ price: 80 }, { price: 250 }, { price: 600 }];
 export const ARMORS = [{ price: 100 }, { price: 350 }, { price: 700 }];
+export const PICKS = [{ price: 60 }, { price: 200 }, { price: 500 }]; // bronze/iron/steel -> pickTier 1/2/3 (faster mining)
 
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
 
@@ -32,8 +33,10 @@ export function ensureEcon(acct) {
   inv.bank = inv.bank || {};
   inv.weaponsOwned = inv.weaponsOwned || [];
   inv.armorsOwned = inv.armorsOwned || [];
+  inv.picksOwned = inv.picksOwned || [];
   inv.weaponTier = inv.weaponTier || 0;
   inv.armorTier = inv.armorTier || 0;
+  inv.pickTier = inv.pickTier || 0;
   return acct;
 }
 
@@ -51,8 +54,9 @@ function sellPrice(id) {
   if (id.startsWith("f_")) return (FISH[id.slice(2)] || {}).value || 0;
   return FLAT_SELL[id] || 0;
 }
-const equipField = (kind) => (kind === "weapon" ? "weaponTier" : "armorTier");
-const ownedField = (kind) => (kind === "weapon" ? "weaponsOwned" : "armorsOwned");
+const equipField = (kind) => (kind === "weapon" ? "weaponTier" : kind === "pick" ? "pickTier" : "armorTier");
+const ownedField = (kind) => (kind === "weapon" ? "weaponsOwned" : kind === "pick" ? "picksOwned" : "armorsOwned");
+const gearTable = (kind) => (kind === "weapon" ? WEAPONS : kind === "pick" ? PICKS : ARMORS);
 
 export function gather(acct, kind) {
   const g = GATHER[String(kind)];
@@ -81,7 +85,7 @@ export function buySeed(acct, crop) {
   acct.coins -= def.seed; acct.inv.seeds[crop] = (acct.inv.seeds[crop] || 0) + 1; return true;
 }
 export function buyGear(acct, kind, idx) {
-  const table = kind === "weapon" ? WEAPONS : ARMORS, item = table[idx];
+  const table = gearTable(kind), item = table[idx];
   if (!item) return false;
   const owned = acct.inv[ownedField(kind)], tier = idx + 1;
   if (owned.includes(tier)) { acct.inv[equipField(kind)] = tier; return true; } // already own -> just equip
@@ -89,7 +93,7 @@ export function buyGear(acct, kind, idx) {
   acct.coins -= item.price; owned.push(tier); acct.inv[equipField(kind)] = tier; return true;
 }
 export function sellGear(acct, kind, idx) {
-  const table = kind === "weapon" ? WEAPONS : ARMORS, item = table[idx];
+  const table = gearTable(kind), item = table[idx];
   if (!item) return false;
   const owned = acct.inv[ownedField(kind)], tier = idx + 1, i = owned.indexOf(tier);
   if (i < 0) return false;
@@ -161,5 +165,5 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned };
+  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned };
 }

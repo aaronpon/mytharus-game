@@ -62,7 +62,7 @@ const player = {
   equip: { kind: "tool", tool: "hand" }, // what's shown in the hand (start empty-handed; tools are earned)
   health: 100, maxHealth: 100,
   energy: 100, maxEnergy: 100,
-  weaponTier: 0, armorTier: 0,
+  weaponTier: 0, armorTier: 0, pickTier: 0,
   appearance: { ...DEFAULT_LOOK }, // customizable look (skin/hair/hairStyle/shirt/pants)
 };
 renderer.looks = LOOKS; // lets the renderer derive name-seeded looks for remote players
@@ -76,6 +76,11 @@ const ARMORS = [
   { name: "Leather Armor", price: 100, reduce: 0.2, color: "#8a5e34" },
   { name: "Iron Armor",    price: 350, reduce: 0.4, color: "#c8ccd0" },
   { name: "Golden Armor",  price: 700, reduce: 0.6, color: "#e8c33a" },
+];
+const PICKS = [
+  { name: "Bronze Pickaxe", price: 60,  color: "#b87333", note: "+25% mining speed" },
+  { name: "Iron Pickaxe",   price: 200, color: "#c8ccd0", note: "+50% mining speed" },
+  { name: "Steel Pickaxe",  price: 500, color: "#9aa6b4", note: "+75% mining speed" },
 ];
 const weaponDmg = () => (player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].dmg : 0);
 const armorReduce = () => (player.armorTier > 0 ? ARMORS[player.armorTier - 1].reduce : 0);
@@ -398,8 +403,8 @@ function saveGame() {
       v: 1, gen: GEN_VERSION, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
       mount: player.mount, stats: player.stats, badges: player.badges, shackAt: player.shackAt, tools: player.tools,
-      weaponTier: player.weaponTier, armorTier: player.armorTier,
-      weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned,
+      weaponTier: player.weaponTier, armorTier: player.armorTier, pickTier: player.pickTier,
+      weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned, picksOwned: inv.picksOwned,
       skills: player.skills, quests,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
@@ -440,9 +445,10 @@ function loadGame() {
     if (d.badges) player.badges = d.badges;
     player.shackAt = d.shackAt || null;
     if (d.tools) player.tools = d.tools;
-    player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0;
+    player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0; player.pickTier = d.pickTier || 0;
     inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
     inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
+    inv.picksOwned = Array.isArray(d.picksOwned) ? d.picksOwned : [];
     if (d.skills) for (const s of SKILLS) if (d.skills[s.id]) player.skills[s.id].xp = d.skills[s.id].xp || 0;
     if (d.quests) { quests.tutorialStep = d.quests.tutorialStep || 0; quests.daily = Array.isArray(d.quests.daily) ? d.quests.daily : []; quests.dailyDay = d.quests.dailyDay ?? -1; }
     if (d.bank && typeof d.bank === "object") inv.bank = d.bank;
@@ -473,7 +479,7 @@ const inv = {
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
   wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0,
   cookedFish: 0, cookedMeat: 0,
-  weaponsOwned: [], armorsOwned: [], // tiers owned (1..3); equipped tier is on player
+  weaponsOwned: [], armorsOwned: [], picksOwned: [], // tiers owned (1..3); equipped tier is on player
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
@@ -2204,8 +2210,8 @@ function applyEconSnapshot(s) {
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bank = s.bank || {};
-  inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || [];
-  player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0;
+  inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || []; inv.picksOwned = s.picksOwned || [];
+  player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0; player.pickTier = s.pickTier | 0;
   updateHud(); updateHotbar();
   if (!invEl.classList.contains("hidden")) renderInventory();
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();
@@ -2528,13 +2534,14 @@ const traderCash = document.getElementById("trader-cash");
 let traderOpenedAt = 0;
 function openTrader() { renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); }
 function closeTrader() { traderEl.classList.add("hidden"); }
-const ownedList = (kind) => (kind === "weapon" ? inv.weaponsOwned : inv.armorsOwned);
-const equippedTier = (kind) => (kind === "weapon" ? player.weaponTier : player.armorTier);
-const setEquipped = (kind, tier) => { if (kind === "weapon") player.weaponTier = tier; else player.armorTier = tier; };
+const gearTable = (kind) => (kind === "weapon" ? WEAPONS : kind === "pick" ? PICKS : ARMORS);
+const ownedList = (kind) => (kind === "weapon" ? inv.weaponsOwned : kind === "pick" ? inv.picksOwned : inv.armorsOwned);
+const equippedTier = (kind) => (kind === "weapon" ? player.weaponTier : kind === "pick" ? player.pickTier : player.armorTier);
+const setEquipped = (kind, tier) => { if (kind === "weapon") player.weaponTier = tier; else if (kind === "pick") player.pickTier = tier; else player.armorTier = tier; };
 function gearCell(kind, idx) {
-  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1;
-  const ico = kind === "weapon" ? "🗡️" : "🛡️";
-  const stat = kind === "weapon" ? `${item.dmg} dmg` : `-${Math.round(item.reduce * 100)}% dmg`;
+  const item = gearTable(kind)[idx], tier = idx + 1;
+  const ico = kind === "weapon" ? "🗡️" : kind === "pick" ? "⛏️" : "🛡️";
+  const stat = kind === "weapon" ? `${item.dmg} dmg` : kind === "pick" ? item.note : `-${Math.round(item.reduce * 100)}% dmg`;
   const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
   const state = !owned ? `<div class="ii-price">$${item.price}</div>`
     : eq ? `<div class="ii-eq">Equipped ✓ <span style="color:var(--ui-dim)">(tap to unequip)</span></div>`
@@ -2546,13 +2553,15 @@ function renderTrader() {
   traderCash.textContent = "$" + inv.money;
   const weapons = WEAPONS.map((_, i) => gearCell("weapon", i)).join("");
   const armor = ARMORS.map((_, i) => gearCell("armor", i)).join("");
+  const picks = PICKS.map((_, i) => gearCell("pick", i)).join("");
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   traderBody.innerHTML =
+    `<div class="inv-section-title">Pickaxes${dim("faster mining · buy · tap to equip")}</div><div class="inv-grid">${picks}</div>` +
     `<div class="inv-section-title">Weapons${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${weapons}</div>` +
     `<div class="inv-section-title">Armor${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${armor}</div>`;
 }
 function gearAction(kind, idx) {
-  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1, owned = ownedList(kind);
+  const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
   if (!owned.includes(tier)) {
     if (inv.money < item.price) { flash("Not enough cash"); return; }
     econAct("econ_buygear", { kind, idx }, () => { inv.money -= item.price; owned.push(tier); setEquipped(kind, tier); });
@@ -2562,7 +2571,7 @@ function gearAction(kind, idx) {
   updateHud(); renderTrader();
 }
 function sellGear(kind, idx) {
-  const item = (kind === "weapon" ? WEAPONS : ARMORS)[idx], tier = idx + 1, owned = ownedList(kind);
+  const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
   const i = owned.indexOf(tier); if (i < 0) return;
   econAct("econ_sellgear", { kind, idx }, () => {
     owned.splice(i, 1);
