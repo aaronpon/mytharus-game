@@ -339,7 +339,7 @@ class MytharusRoom extends Room {
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
       const dmg = Math.max(0, Math.min(40, Number(m.dmg) || 0));
-      p.health = Math.max(0, p.health - dmg);
+      p.health = Math.max(0, p.health - dmg); p._combatAt = Date.now();
       if (p.health <= 0) this.respawn(p, client, "");
     });
     // PvE: attack a shared mob. Server validates range + decides damage from the
@@ -355,7 +355,7 @@ class MytharusRoom extends Room {
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
       const maxHit = p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] + 2 : 4; // bare fists hit for very little (0..4); a sword is a big upgrade
       const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
-      mob.hp = Math.max(0, mob.hp - dealt);
+      mob.hp = Math.max(0, mob.hp - dealt); p._combatAt = Date.now(); // attacker is now "in combat" (anti-log)
       client.send("hitsplat", { id: key, dmg: dealt }); // attacker shows the rolled damage as a hit splat
       // knockback away from the attacker (respecting collisions)
       const kx = mob.x - lp.x, ky = mob.y - lp.y, kl = Math.hypot(kx, ky) || 1;
@@ -386,7 +386,7 @@ class MytharusRoom extends Room {
       if (!inPvpZone(Math.round(la.x), Math.round(la.y)) || !inPvpZone(Math.round(lt.x), Math.round(lt.y))) return;
       if (Math.hypot(la.x - lt.x, la.y - lt.y) > 2.0) return;
       a._pvpAt = now;
-      t.health = Math.max(0, t.health - PVP_DMG);
+      t.health = Math.max(0, t.health - PVP_DMG); t._combatAt = Date.now(); a._combatAt = Date.now(); // both fighters in combat
       const tClient = this.clients.find((c) => c.sessionId === m.target);
       if (t.health <= 0) this.respawn(t, tClient, a.name);
       else if (tClient) tClient.send("pvphit", { by: a.name });
@@ -717,7 +717,7 @@ class MytharusRoom extends Room {
           ai.at = def.attackCd;
           const red = near.ref.armorTier > 0 ? ARMOR_REDUCE[near.ref.armorTier - 1] : 0;
           const hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
-          near.ref.health = Math.max(0, near.ref.health - Math.round(hit * (1 - red)));
+          near.ref.health = Math.max(0, near.ref.health - Math.round(hit * (1 - red))); near.ref._combatAt = Date.now(); // victim in combat (anti-log)
           const vc = this.clientForPlayer(near.ref);
           // tell everyone: lunge this mob + spray blood at the victim (and flash the victim)
           this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood });
@@ -779,6 +779,7 @@ class MytharusRoom extends Room {
       p.weaponTier = acct.inv.weaponTier | 0;
       p.armorTier = acct.inv.armorTier | 0;
       if (acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
+      if (typeof acct.inv.health === "number" && acct.inv.health > 0) p.health = acct.inv.health; // restore saved health (no logout-to-heal)
       this.accts.set(client.sessionId, acct); // authed players get the authoritative account + persistence
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
@@ -797,6 +798,11 @@ class MytharusRoom extends Room {
   async onLeave(client, consented) {
     const p = this.state.players.get(client.sessionId);
     const acct = this.accts.get(client.sessionId);
+    // anti-combat-log: disconnecting within 10s of taking/dealing damage = a death (your loot drops) — no escaping a fight
+    if (p && acct && p.health > 0 && Date.now() - (p._combatAt || 0) < 10000) {
+      try { this.respawn(p, client, "combat logging"); } catch (e) { /* client is already leaving */ }
+    }
+    if (acct && p) acct.inv.health = p.health; // persist health so a reconnect can't heal you
     // persist immediately so a crash during the grace window can't lose progress
     if (acct) await persistAcct(acct.name, acct);
     if (p) p.connected = false;
