@@ -223,7 +223,7 @@ class MytharusRoom extends Room {
           if (drop > 0 && econ.take(acct, prefix + k, drop)) { loot[prefix + k] = drop; total += drop; }
         }
       };
-      drain(inv.items, ""); drain(inv.produce, "p_"); drain(inv.fish, "f_");
+      drain(inv.items, ""); drain(inv.produce, "p_"); drain(inv.fish, "f_"); drain(inv.seeds, "s_"); // seeds drop too (everything goes)
       const eq = econ.stripEquipment(acct); for (const k in eq) { loot[k] = 1; total++; } // armour/weapons/picks/tools drop too
       if (total <= 0) return;
       const id = String(this.tombSeq++);

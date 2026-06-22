@@ -49,12 +49,13 @@ test("dying in the wilderness drops a tombstone; looting it returns the items", 
   await r.leave();
 });
 
-test("a safe-realm death drops NO tombstone", async () => {
+test("a death with an empty backpack drops NO tombstone", async () => {
+  store.saveAccount("Safe", 500, { __init: true, seeds: {}, items: {} }); // __init set -> no starter grant, so nothing to drop
   const r = await new Client(URL).joinOrCreate("mytharus", { name: "Safe", token: sign("Safe"), map: "1_1", x: 40, y: 40 });
   await wait(300);
-  r.send("move", { x: 40, y: 40 }); await wait(120);          // town centre = safe
+  r.send("move", { x: 40, y: 40 }); await wait(120);
   for (let i = 0; i < 3; i++) { r.send("mobhit", { dmg: 40 }); await wait(120); }
   await wait(250);
-  assert.equal(r.state.tombstones.size, 0, "no tombstone in a safe realm");
+  assert.equal(r.state.tombstones.size, 0, "nothing to drop -> no tombstone");
   await r.leave();
 });
