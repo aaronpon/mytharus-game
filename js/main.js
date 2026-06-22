@@ -125,6 +125,7 @@ let pendingFish = null;   // a clicked water tile to cast at once we reach the s
 let combatTarget = null;  // id of a mob we're chasing + auto-attacking
 let attackCd = 0;         // client attack-swing cooldown (s)
 let lastHealth = 100;     // for the "damage taken" hit splat (detect health drops)
+let toolsMigrated = false; // one-time localStorage->server tool migration; after that tools are server-authoritative
 const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
 let regrowAccum = 0;
@@ -2244,13 +2245,21 @@ function applyEconSnapshot(s) {
   inv.bank = s.bank || {};
   inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || []; inv.picksOwned = s.picksOwned || [];
   player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0; player.pickTier = s.pickTier | 0;
-  // tools are server-persisted: MERGE the server's tools in (never lose one), then push any the
-  // server doesn't know yet (migrates a returning player's localStorage tools onto the account)
-  let toolsChanged = false;
-  if (s.tools) for (const k in s.tools) if (s.tools[k] && !player.tools[k]) { player.tools[k] = true; toolsChanged = true; }
-  if (player.pickTier > 0 && !player.tools.pick) { player.tools.pick = true; toolsChanged = true; } // owning a shop pickaxe lets you mine
-  if (net.connected) for (const id in player.tools) if (player.tools[id] && id !== "hand" && !(s.tools && s.tools[id])) net.sendEcon("econ_tool", { id });
-  if (toolsChanged) buildHotbar();
+  // tools are SERVER-authoritative. FIRST snapshot only: keep the player's localStorage tools and
+  // migrate them onto the account (one-time). After that the server's set wins — so a death-strip
+  // actually empties the hotbar/backpack (the old per-snapshot re-grant kept undoing death drops).
+  const serverTools = s.tools || {};
+  const toolsBefore = Object.keys(player.tools).filter((k) => player.tools[k]).sort().join(",");
+  if (!toolsMigrated) {
+    toolsMigrated = true;
+    const local = { ...player.tools };
+    player.tools = { hand: true, ...serverTools };
+    for (const id in local) if (local[id]) { player.tools[id] = true; if (id !== "hand" && !serverTools[id] && net.connected) net.sendEcon("econ_tool", { id }); }
+  } else {
+    player.tools = { hand: true, ...serverTools };
+  }
+  if (player.pickTier > 0) player.tools.pick = true; // owning a shop pickaxe lets you mine
+  if (Object.keys(player.tools).filter((k) => player.tools[k]).sort().join(",") !== toolsBefore) buildHotbar();
   updateHud(); updateHotbar();
   if (!invEl.classList.contains("hidden")) renderInventory();
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();
