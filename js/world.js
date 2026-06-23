@@ -138,7 +138,7 @@ export class World {
     if (this.inBounds(fx, fy)) this.ground[this.idx(fx, fy)] = T.DIRT; // dirt path in front of the door
     const built = { x: b.x, y: b.y, foot, model: b.model, face, door: { x: dx, y: dy }, admin: true };
     if (this.houses) this.houses.push(built);
-    if (this.doors) this.doors.push({ x: dx, y: dy, model: b.model });
+    if (this.doors) this.doors.push({ x: dx, y: dy, model: b.model, face });
     return built;
   }
   // remove the ADMIN-placed building whose footprint contains (x,y) (never the core town buildings); restore grass.
@@ -312,7 +312,7 @@ export class World {
     }
     // enterable doorways: the front-centre footprint tile (carved walkable in isSolid),
     // stepped onto from the dirt path in front. Each leads to an interior.
-    this.doors = this.houses.map((b) => ({ x: b.door.x, y: b.door.y, model: b.model })); // isSolid carves b.door walkable
+    this.doors = this.houses.map((b) => ({ x: b.door.x, y: b.door.y, model: b.model, face: b.face })); // isSolid carves b.door walkable; face -> which wall the door/exit is on
 
     // ---- carve the world into a CROSS: corners = open water, arms = biome land ----
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
@@ -391,7 +391,7 @@ export class World {
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
       { hx: 51, hy: 28, model: "hut",     nx: 48, ny: 31, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 53, hy: 49, model: "hut",     nx: 51, ny: 52, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
-      { hx: 40, hy: 49, model: "cottage", nx: 43, ny: 50, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, face: "se", look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
+      { hx: 40, hy: 49, model: "cottage", nx: 44, ny: 51, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, face: "se", look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
     ];
     this.npcs = [{ x: this.npc.x, y: this.npc.y, name: this.npc.name, role: "tutor", look: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" }, beard: true }];
     for (const t of teachers) {
@@ -405,7 +405,7 @@ export class World {
       const dy = face === "se" ? t.hy + (foot >> 1) : t.hy + foot - 1;
       const b = { x: t.hx, y: t.hy, foot, model: t.model, face, door: { x: dx, y: dy } };
       this.houses.push(b);
-      this.doors.push({ x: dx, y: dy, model: t.model });
+      this.doors.push({ x: dx, y: dy, model: t.model, face });
       this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
     }
 
@@ -568,26 +568,34 @@ export class World {
 // A themed interior room you step into from a building door (bank/store/armory/house).
 // Implements just enough of the World surface for movement/render/tools.
 const INTERIOR_SOLID = { wall: 1, window: 1, painting: 1, lamp: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1 };
-export function makeInterior(kind = "house") {
+export function makeInterior(kind = "house", face = "sw") {
   const w = 9, h = 7;
   const ground = new Uint8Array(w * h).fill(T.WOOD);
   const props = new Array(w * h).fill(null);
   const idx = (x, y) => y * w + x;
   const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
-  const exit = { x: w >> 1, y: h - 1 };
+  // the doorway out sits on the wall matching the building's facing: SE/east -> east wall, else south wall.
+  const east = face === "se";
+  const exit = east ? { x: w - 1, y: h >> 1 } : { x: w >> 1, y: h - 1 };
+  const spawnInside = east ? { x: w - 2, y: h >> 1 } : { x: w >> 1, y: h - 2 }; // 1 tile inside the doorway
   const put = (x, y, t, extra) => { props[idx(x, y)] = Object.assign({ type: t }, extra); };
 
   for (let x = 0; x < w; x++) { props[idx(x, 0)] = { type: "wall", inner: true }; props[idx(x, h - 1)] = { type: "wall" }; }
   for (let y = 0; y < h; y++) { props[idx(0, y)] = { type: "wall" }; props[idx(w - 1, y)] = { type: "wall" }; }
-  put(exit.x, exit.y, "mat");
-  // clean, undecorated rooms — windows live on the building EXTERIOR now (no interior
-  // windows/paintings/furniture clutter). Only the home keeps a bed, for sleeping.
-  let bed = null;
-  if (kind !== "bank" && kind !== "store" && kind !== "armory") bed = { x: 2, y: 1 };
+  put(exit.x, exit.y, "mat"); // doorway out (overwrites the wall segment)
+  // homes keep a bed; shops get a clickable shopkeeper NPC who opens the matching shop UI on talk.
+  let bed = null, npcs = null;
+  const SHOPKEEP = {
+    store:  { name: "Shopkeeper", role: "shop_store",  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#3a7ab0", pants: "#3a4654" } },
+    bank:   { name: "Banker",     role: "shop_bank",   look: { skin: "#c89060", hair: "#3a2a1a", hairStyle: "short", shirt: "#2e6e4e", pants: "#3a3e44" }, beard: true },
+    armory: { name: "Armourer",   role: "shop_armory", look: { skin: "#b88858", hair: "#7a4020", hairStyle: "short", shirt: "#8a3a30", pants: "#4a3a2a" }, beard: true },
+  }[kind];
+  if (SHOPKEEP) npcs = [{ x: w >> 1, y: 2, ...SHOPKEEP }]; // behind a notional counter, off the doorway + reachable from spawn
+  else bed = { x: 2, y: 1 };
 
   return {
     kind, w, h, ground, props, crops: new Map(),
-    bed, exit, spawnInside: { x: exit.x, y: exit.y - 1 },
+    bed, npcs, exit, spawnInside,
     idx, inBounds,
     isWater() { return false; },
     isSolid(x, y) {

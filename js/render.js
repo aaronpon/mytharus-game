@@ -464,7 +464,7 @@ export class Renderer {
     //  you still trade by standing near each shop's door. Interaction is proximity-based.)
     if (world.fountain) ents.push({ d: world.fountain.x + world.fountain.y + 0.5, gx: world.fountain.x, gy: world.fountain.y, kind: "fountain" });
     if (world.spinner) ents.push({ d: world.spinner.x + world.spinner.y, gx: world.spinner.x, gy: world.spinner.y, kind: "spinner" });
-    if (world.npcs && !env.inside) for (const n of world.npcs) ents.push({ d: n.x + n.y + 0.04, gx: n.x, gy: n.y, kind: "npc", data: n });
+    if (world.npcs) for (const n of world.npcs) ents.push({ d: n.x + n.y + 0.04, gx: n.x, gy: n.y, kind: "npc", data: n }); // world===activeWorld: surface npcs outside, interior shopkeeper inside
     if (world.caveMouth) ents.push({ d: world.caveMouth.x + world.caveMouth.y, gx: world.caveMouth.x, gy: world.caveMouth.y, kind: "cavemouth" }); // town surface
     if (world.volcanoRift) ents.push({ d: world.volcanoRift.x + world.volcanoRift.y, gx: world.volcanoRift.x, gy: world.volcanoRift.y, kind: "volcanorift" }); // wilderness rift
     if (world.caveExit) ents.push({ d: world.caveExit.x + world.caveExit.y + 0.05, gx: world.caveExit.x, gy: world.caveExit.y, kind: "caveexit" }); // inside the mine

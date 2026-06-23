@@ -13,10 +13,11 @@ const cam = new Camera();
 cam.zoom = 1; // zoomed out: 64x32 tiles, ~20 tiles across a 1280px view
 const world = new World(80, 80, 1337);
 const interiors = {};      // themed interior rooms, built + cached per kind
-function getInterior(kind) {
+function getInterior(kind, face) {
   const k = ["bank", "store", "armory"].includes(kind) ? kind : "house";
-  if (!interiors[k]) interiors[k] = makeInterior(k);
-  return interiors[k];
+  const key = k + ":" + (face === "se" ? "se" : "sw"); // exit wall depends on the building's facing
+  if (!interiors[key]) interiors[key] = makeInterior(k, face);
+  return interiors[key];
 }
 let activeInterior = null; // the interior room we're currently inside
 let caveWorld = makeCaveWorld(); // the standalone mine (regenerated fresh each time you enter)
@@ -1047,10 +1048,10 @@ function placePlayer(x, y) {
   if (typeof camPanWorld !== "undefined" && camPanWorld) { camPanWorld.x = 0; camPanWorld.y = 0; } // recentre on teleport
   cam.follow(x, y);
 }
-function enterHouse(kind, label) {
-  activeInterior = getInterior(kind);
+function enterHouse(kind, label, face) {
+  activeInterior = getInterior(kind, face);
   inside = true; activeWorld = activeInterior;
-  const s = activeInterior.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
+  const s = activeInterior.spawnInside; placePlayer(s.x, s.y); player.facing = face === "se" ? 1 : 3; // face inward from the doorway
   playSfx("door"); flash(label || "Entered");
 }
 function exitHouse() {
@@ -1058,11 +1059,17 @@ function exitHouse() {
   const r = returnPos || world.spawn; placePlayer(r.x, r.y); player.facing = 0;
   playSfx("door"); flash("Left the building");
 }
+function doorFront(d) { // the walkable tile in front of a door: face-correct first (se->east, else south), then any adjacent — so you never exit into a wall/NPC
+  const face = d.face === "se" ? { x: d.x + 1, y: d.y } : { x: d.x, y: d.y + 1 };
+  if (!world.isSolid(face.x, face.y)) return face;
+  for (const c of [{ x: d.x + 1, y: d.y }, { x: d.x, y: d.y + 1 }, { x: d.x - 1, y: d.y }, { x: d.x, y: d.y - 1 }]) if (!world.isSolid(c.x, c.y)) return c;
+  return face;
+}
 function checkDoor() {
   const px = Math.round(player.gx), py = Math.round(player.gy);
   if (!inside) {
-    if (world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) { returnPos = world.spawn; enterHouse("house", "Entered your house"); return; }
-    if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building")); return; }
+    if (world.houseDoor && px === world.houseDoor.x && py === world.houseDoor.y) { returnPos = world.spawn; enterHouse("house", "Entered your house", "sw"); return; }
+    if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = doorFront(d); enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building"), d.face); return; }
     if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCave(); return; } // step into the cave mouth
     if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
     // (Deep Wild / Deep Dunes are entered by walking off the Wilderness top / Dunes bottom edge — see edgeCross)
@@ -1975,7 +1982,7 @@ function showDashboard(name, token) {
     el = document.createElement("div"); el.id = "dashboard";
     el.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1a2a1a,#0c140e);font-family:Cinzel,Georgia,serif;color:#eee";
     el.innerHTML = `<div style="background:rgba(38,32,22,0.94);border:2px solid #6b5232;border-radius:14px;padding:22px 26px;max-width:440px;width:92%;box-shadow:0 12px 44px #000b">
-      <div style="text-align:center;font-size:32px;font-weight:800;color:#ffe09a;text-shadow:0 2px 6px #000;letter-spacing:1px">Mytharus</div>
+      <div style="text-align:center;font-size:32px;font-weight:800;color:#ffe09a;text-shadow:0 2px 6px #000;letter-spacing:1px">Jailmine</div>
       <div id="dash-welcome" style="text-align:center;color:#cbe0b0;margin:4px 0 16px;font-size:15px"></div>
       <div style="font-weight:700;color:#ffd24a;margin-bottom:6px;font-size:14px">📜 Latest Updates</div>
       <ul id="dash-news" style="margin:0 0 16px;padding-left:20px;font-size:13px;line-height:1.55;color:#dcd2c0"></ul>
@@ -2081,7 +2088,7 @@ function renderLeaderboard(rows) {
 }
 
 // ---- casino spinner (free spin every 12h; server-authoritative when online) ----
-function currentNpc() { return (!inside && world.npcs) ? world.npcs.find((n) => Math.hypot(n.x - player.gx, n.y - player.gy) <= 1.8) : null; }
+function currentNpc() { const list = inside ? (activeInterior && activeInterior.npcs) : world.npcs; return list ? list.find((n) => Math.hypot(n.x - player.gx, n.y - player.gy) <= 1.8) : null; }
 function nearNpc() { return !!currentNpc(); }
 // ---- RuneScape-style NPC dialog box (portrait + name + click-through pages + options) ----
 let dlg = null, convo = null;
@@ -2155,6 +2162,9 @@ const ROLE_TEACH = {
 const ROLE_GREET = { farming: "I'm Maren — I tend these fields.", woodcutting: "Bjorn's the name — I fell the forest's trees.", mining: "Doran, miner of these hills.", fishing: "Wren — I know every ripple of this water.", cooking: "Pol, the cook. Hungry, traveller?" };
 function talkToNpc() {
   const npc = currentNpc(); if (!npc) return;
+  if (npc.role === "shop_store") { openShop(); return; }    // Shopkeeper inside the Store -> sell goods + buy seeds
+  if (npc.role === "shop_armory") { openTrader(); return; } // Armourer -> weapons / armor / pickaxes
+  if (npc.role === "shop_bank") { openBank(); return; }     // Banker -> the vault
   if (npc.role === "tutor") {
     const step = TUTORIAL[quests.tutorialStep];
     const intro = ["Well met, traveller. I am Elder Rowan, keeper of Mytharus."];
@@ -3132,5 +3142,12 @@ if (location.search.includes("e2e")) {
     maploading: () => !!env.mapLoading, // test: is the map-switch loading veil up
     dbgload: () => ({ sw: !!(net.switching && net.switching()), sh: net.selfHealth(), cm: clientMap, rm: mapReadyMap, ml: !!env.mapLoading }), // test: loading-veil internals
     editcursor: () => env.editCursor, // test: admin editor target indicator
+    walkStep: (dx, dy) => { const moved = stepTile(dx, dy); if (moved && player.moving) { player.gx = player.tx; player.gy = player.ty; player.moving = false; checkDoor(); } return { x: Math.round(player.gx), y: Math.round(player.gy), moved, inside, kind: activeInterior && activeInterior.kind }; }, // test: ONE real step (stepTile collision + checkDoor), no tween
+    doorOf: (model) => { const d = (world.doors || []).find((x) => x.model === model); if (!d) return null; const front = d.face === "se" ? { x: d.x + 1, y: d.y } : { x: d.x, y: d.y + 1 }; return { x: d.x, y: d.y, face: d.face || "sw", front }; }, // test: a building's door + its front (approach/exit) tile
+    surfaceSolid: (x, y) => world.isSolid(x, y), // test: is a surface tile solid (exit must land you on a walkable one)
+    interiorInfo: () => { const ai = activeInterior; if (!ai) return { inside }; return { inside, kind: ai.kind, w: ai.w, h: ai.h, exit: ai.exit, spawnInside: ai.spawnInside, exitOnEast: ai.exit.x === ai.w - 1, exitOnSouth: ai.exit.y === ai.h - 1, npcs: (ai.npcs || []).map((n) => ({ name: n.name, role: n.role, x: n.x, y: n.y })), returnPos }; }, // test: interior layout + shopkeeper + where exit drops you
+    interactNow: () => { interact(); return { shop: window.__dbg.uiOpen("shop"), trader: window.__dbg.uiOpen("trader"), bank: window.__dbg.uiOpen("bank") }; }, // test: run interact() -> which shop UI opened
+    uiOpen: (id) => { const el = document.getElementById(id); return !!(el && !el.classList.contains("hidden")); }, // test: is a panel visible
+    closePanels: () => { ["shop", "trader", "bank"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }); }, // test: reset shop panels between checks
   };
 }

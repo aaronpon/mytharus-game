@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <!-- defense-in-depth: block injected scripts/inline handlers (XSS), restrict where we can talk to -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://jailmine.co.uk https://jailmine.co.uk; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'" />
-  <title>Mytharus</title>
-  <link rel="stylesheet" href="css/style.css?v=41" />
+  <title>Jailmine</title>
+  <link rel="stylesheet" href="css/style.css?v=43" />
 </head>
 <body>
   <div id="game-wrap">
@@ -135,7 +135,7 @@
 
     <!-- Title / loading screen -->
     <div id="title">
-      <h1>MYTHARUS</h1>
+      <h1>JAILMINE</h1>
       <p class="tag">a quiet little valley</p>
       <input id="username" maxlength="16" placeholder="Username" autocomplete="username" />
       <input id="password" type="password" maxlength="64" placeholder="Password" autocomplete="current-password" />
@@ -159,6 +159,6 @@
 
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=41"></script>
+  <script type="module" src="js/main.js?v=43"></script>
 </body>
 </html>
