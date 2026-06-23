@@ -2488,20 +2488,28 @@ net.onDm = (m) => {
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 
 // ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
-let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editorBuilt = false;
+let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editFace = "sw", editorBuilt = false;
 function applyTileEdit(o) { // apply one override to the SURFACE world (the renderer reads world.ground/props each frame)
   if (!world.inBounds(o.x, o.y)) return;
   const i = world.idx(o.x, o.y);
   if (o.g != null) world.ground[i] = o.g | 0;
   if (o.p !== undefined) world.props[i] = (o.p && o.p.type) ? { type: o.p.type, variant: (o.p.variant | 0), hp: 3 } : null;
 }
+function applyBuildingEdit(o) { // surface world only (deep-map worlds have no addBuilding); idempotent re-apply on resync
+  if (!world || !world.addBuilding) return;
+  if (o.remove) world.removeBuilding(o.x, o.y);
+  else if (!world.houses.some((h) => h.x === o.x && h.y === o.y)) world.addBuilding(o);
+}
 function paintTile(x, y) {
   const b = editBrush;
+  if (b.kind === "building") { net.sendSetBuilding({ x, y, model: b.model, face: editFace }); return; } // server validates + broadcasts; applied via buildingedit
+  if (b.kind === "rmbuilding") { net.sendSetBuilding({ remove: true, x, y }); return; }
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.overrides) || []).forEach(applyTileEdit); if (mapAdmin) buildEditorUI(); };
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.buildings) || []).forEach(applyBuildingEdit); if (mapAdmin) buildEditorUI(); };
 net.onTileEdit = (o) => applyTileEdit(o);
+net.onBuildingEdit = (o) => applyBuildingEdit(o);
 function buildEditorUI() {
   if (editorBuilt) return; editorBuilt = true;
   const bar = document.createElement("div"); bar.id = "map-editor"; bar.className = "hidden";
@@ -2511,6 +2519,12 @@ function buildEditorUI() {
   for (const [lbl, g, bg] of GROUNDS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "ground", g }), bg));
   for (const [lbl, type] of PROPS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "prop", type })));
   bar.appendChild(mk("✕ Erase prop", () => (editBrush = { kind: "erase" })));
+  const BUILDINGS = [["🏦 Bank", "bank"], ["🏪 Store", "store"], ["⚔️ Armoury", "armory"], ["🏠 Cottage", "cottage"], ["🛖 Cabin", "cabin"], ["🏘️ Townhouse", "townhouse"]];
+  for (const [lbl, model] of BUILDINGS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "building", model })));
+  bar.appendChild(mk("✕ Remove building", () => (editBrush = { kind: "rmbuilding" })));
+  const faceBtn = document.createElement("button"); faceBtn.className = "me-swatch"; faceBtn.textContent = "Door: S"; // building door orientation toggle (not a brush)
+  faceBtn.onclick = () => { editFace = editFace === "se" ? "sw" : "se"; faceBtn.textContent = "Door: " + (editFace === "se" ? "E" : "S"); };
+  bar.appendChild(faceBtn);
   bar.firstChild.classList.add("on"); document.body.appendChild(bar);
   const btn = document.createElement("button"); btn.id = "editor-btn"; btn.title = "Map Editor (admin)"; btn.textContent = "🛠️";
   btn.onclick = () => { editMode = !editMode; bar.classList.toggle("hidden", !editMode); btn.classList.toggle("on", editMode); flash(editMode ? "🛠️ Edit mode ON — tap a tile to paint" : "Edit mode off"); };
@@ -3020,5 +3034,6 @@ if (location.search.includes("e2e")) {
     walk: (k, ms) => new Promise((res) => { keys.add(k); setTimeout(() => { keys.delete(k); res(window.__dbg.deepstate ? window.__dbg.deepstate() : window.__dbg.pos()); }, ms || 600); }), // test: hold a movement key
     editoradmin: () => { net.onWorldEdit({ isAdmin: true, overrides: [] }); return !!document.getElementById("editor-btn"); }, // test: simulate the admin flag -> the editor toolbar builds (server still gates real edits)
     paintat: (x, y, kind, val) => { editBrush = kind === "ground" ? { kind: "ground", g: val } : { kind: "prop", type: val }; paintTile(x, y); return { ground: world.ground[world.idx(x, y)], prop: world.props[world.idx(x, y)] && world.props[world.idx(x, y)].type }; }, // test: optimistic paint
+    placebuilding: (x, y, model) => { const n0 = world.houses.length; applyBuildingEdit({ x, y, foot: 3, model, face: "sw" }); return { before: n0, after: world.houses.length, solid: world.isSolid(x, y) }; }, // test: client-side building apply
   };
 }

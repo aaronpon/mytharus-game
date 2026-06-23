@@ -140,6 +140,7 @@ canvas#game {
 #hud-right button:hover { border-color: var(--accent); }
 #minimap { position: fixed; top: 54px; right: 10px; width: 144px; height: 144px; border: 2px solid var(--ui-edge); border-radius: 6px; background: #0d0f0a; z-index: 7; pointer-events: none; box-shadow: 0 2px 8px #0007; }
 @media (max-width: 640px) { #minimap { width: 104px; height: 104px; top: 48px; } }
+@media (hover: none) and (pointer: coarse) { #minimap { display: none; } } /* hide the minimap on touch / mobile devices */
 #online {
   background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px;
   padding: 5px 9px; font-size: 11px; letter-spacing: .5px; text-shadow: 0 1px 2px #000;

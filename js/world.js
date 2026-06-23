@@ -110,6 +110,37 @@ export class World {
   idx(x, y) { return y * this.w + x; }
   inBounds(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
 
+  // ---- admin map-editor: place / remove a building (mirrors the constructor's town setup) ----
+  // apron + stone foundation + door tile + dirt path, then register in houses/doors so collision
+  // (isSolid reads houses) and rendering pick it up. `admin:true` marks it removable.
+  addBuilding(b) {
+    const foot = b.foot || 3;
+    for (let y = b.y - 1; y <= b.y + foot; y++) for (let x = b.x - 1; x <= b.x + foot; x++) { // clear an apron
+      if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
+    }
+    for (let y = b.y; y < b.y + foot; y++) for (let x = b.x; x < b.x + foot; x++) if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE; // foundation
+    const face = b.face === "se" ? "se" : "sw";
+    const dx = face === "se" ? b.x + foot - 1 : b.x + (foot >> 1);
+    const dy = face === "se" ? b.y + (foot >> 1) : b.y + foot - 1;
+    const fx = face === "se" ? b.x + foot : b.x + (foot >> 1), fy = face === "se" ? b.y + (foot >> 1) : b.y + foot;
+    if (this.inBounds(fx, fy)) this.ground[this.idx(fx, fy)] = T.DIRT; // dirt path in front of the door
+    const built = { x: b.x, y: b.y, foot, model: b.model, face, door: { x: dx, y: dy }, admin: true };
+    if (this.houses) this.houses.push(built);
+    if (this.doors) this.doors.push({ x: dx, y: dy, model: b.model });
+    return built;
+  }
+  // remove the ADMIN-placed building whose footprint contains (x,y) (never the core town buildings); restore grass.
+  removeBuilding(x, y) {
+    if (!this.houses) return false;
+    const i = this.houses.findIndex((b) => b.admin && x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot);
+    if (i < 0) return false;
+    const b = this.houses[i];
+    this.houses.splice(i, 1);
+    if (this.doors) { const di = this.doors.findIndex((d) => d.x === b.door.x && d.y === b.door.y); if (di >= 0) this.doors.splice(di, 1); }
+    for (let yy = b.y; yy < b.y + b.foot; yy++) for (let xx = b.x; xx < b.x + b.foot; xx++) if (this.inBounds(xx, yy)) this.ground[this.idx(xx, yy)] = T.GRASS;
+    return true;
+  }
+
   generate() {
     const { w, h, seed } = this;
     const rng = makeRng(seed ^ 0x9e3779b9);

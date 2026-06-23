@@ -22,7 +22,7 @@ const step = async (fn, label) => {
   return s;
 };
 
-const s1 = await step(() => window.__dbg.enterdeep(1), "Deep Wild I: ");
+const s1 = await step(() => window.__dbg.enterdeep("wild", 1), "Deep Wild I: ");
 await page.screenshot({ path: "/tmp/deepwild1.png" });
 const s2 = await step(() => window.__dbg.deepstep("in"), "Deep Wild II:");
 const s3 = await step(() => window.__dbg.deepstep("in"), "Deep Wild III:");

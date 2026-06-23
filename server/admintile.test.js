@@ -36,13 +36,34 @@ test("admin paints a tile -> broadcast + persisted + sent to new clients; non-ad
 
   // persisted to the world table
   const w = await store.loadWorld(1337);
-  assert.ok(w && Array.isArray(w.mutations) && w.mutations.some((o) => o.x === 40 && o.y === 40), "override persisted to store");
+  assert.ok(w && w.mutations && Array.isArray(w.mutations.tiles) && w.mutations.tiles.some((o) => o.x === 40 && o.y === 40), "override persisted to store");
 
   // non-admin cannot edit
   const v2 = []; viewer.onMessage("tileedit", (o) => v2.push(o));
   viewer.send("admin_settile", { x: 41, y: 41, g: 1 });
   await wait(400);
   assert.equal(v2.length, 0, "non-admin tile edit refused (no broadcast)");
+
+  await admin.leave(); await viewer.leave();
+});
+
+test("admin places a building -> broadcast + persisted + sent to new clients; non-admin refused", async () => {
+  const admin = await join("adminuser");
+  const edits = []; admin.onMessage("buildingedit", (o) => edits.push(o));
+  await wait(400);
+  admin.send("admin_setbuilding", { x: 18, y: 18, model: "store", face: "se" });
+  await wait(400);
+  assert.ok(edits.some((o) => o.x === 18 && o.y === 18 && o.model === "store"), "admin building broadcast back");
+
+  const viewer = await join("viewer2");
+  let we = null; viewer.onMessage("worldedit", (d) => we = d);
+  await wait(500);
+  assert.ok(we && Array.isArray(we.buildings) && we.buildings.some((b) => b.x === 18 && b.y === 18), "new client got the building");
+
+  const v2 = []; viewer.onMessage("buildingedit", (o) => v2.push(o));
+  viewer.send("admin_setbuilding", { x: 24, y: 24, model: "bank" });
+  await wait(400);
+  assert.equal(v2.length, 0, "non-admin building edit refused");
 
   await admin.leave(); await viewer.leave();
 });

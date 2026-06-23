@@ -18,8 +18,10 @@ const btnAfter = await page.evaluate(() => window.__dbg.editoradmin());         
 await page.click("#editor-btn"); await page.waitForTimeout(300);
 const paletteVisible = await page.evaluate(() => { const e = document.getElementById("map-editor"); return !!e && !e.classList.contains("hidden"); });
 const paint = await page.evaluate(() => window.__dbg.paintat(45, 45, "ground", 1));       // optimistic paint SAND(1)
+const hasBld = await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].some((x) => x.textContent.includes("Bank"))); // Stage 2 palette
+const place = await page.evaluate(() => window.__dbg.placebuilding(30, 30, "store"));      // Stage 2: client-side building apply
 await page.screenshot({ path: "/tmp/editor.png" });
-console.log(`button before=${btnBefore} after=${btnAfter} | palette=${paletteVisible} | paint=${JSON.stringify(paint)}`);
-const ok = !btnBefore && btnAfter === true && paletteVisible && paint.ground === 1;
-console.log(ok ? "✓ admin editor: button is admin-gated, palette toggles, paint applies" : "✗ editor UI broken");
+console.log(`button before=${btnBefore} after=${btnAfter} | palette=${paletteVisible} | paint=${JSON.stringify(paint)} | bldSwatch=${hasBld} | place=${JSON.stringify(place)}`);
+const ok = !btnBefore && btnAfter === true && paletteVisible && paint.ground === 1 && hasBld && place.after === place.before + 1 && place.solid;
+console.log(ok ? "✓ admin editor: button gated, palette toggles, paint + building placement work" : "✗ editor broken");
 await b.close(); process.exit(ok ? 0 : 1);
