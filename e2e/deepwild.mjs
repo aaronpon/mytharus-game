@@ -1,6 +1,6 @@
-// Deep Wilderness chain (north): walk in -> Deep Wild I -> II -> III -> back, each with escalating mobs.
+// Deep Wilderness chain (north): whole-edge crossings, escalating lava, no re-trigger bounce.
 // Settles between transitions (a real player can't switch maps faster than they walk) so the room's mob
-// state syncs before we assert — rapid __dbg switching would otherwise out-run the join.
+// state syncs before we assert.
 import { chromium } from "playwright";
 const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
 const b = await chromium.launch();
@@ -22,13 +22,23 @@ const step = async (fn, label) => {
   return s;
 };
 
-const s1 = await step(() => window.__dbg.enterdeep("wild", 1), "Deep Wild I: ");
+const s1 = await step(() => window.__dbg.enterdeep("wild", 1), "Wild I:    ");
 await page.screenshot({ path: "/tmp/deepwild1.png" });
-const s2 = await step(() => window.__dbg.deepstep("in"), "Deep Wild II:");
-const s3 = await step(() => window.__dbg.deepstep("in"), "Deep Wild III:");
-const s4 = await step(() => window.__dbg.deepstep("out"), "back to II:  ");
+const e2 = await step(() => window.__dbg.deepedge("deeper"), "->edge II: "); // descend by WALKING to the deep edge at a NON-portal x
+const s3 = await step(() => window.__dbg.deepstep("in"), "Wild III:  ");
+await page.screenshot({ path: "/tmp/deepwild3.png" });
+const u2 = await step(() => window.__dbg.deepstep("out"), "back -> II:"); // climb back up
+const nb = await page.evaluate(() => window.__dbg.deepcheck());            // running checkDoor at the arrive point must NOT change level
+console.log("no-bounce :", JSON.stringify(nb));
 
-const ok = s1.lvl === 1 && s1.mobs > 0 && s2.lvl === 2 && s2.mobs > 0 && s3.lvl === 3 && s3.mobs > 0 && s4.lvl === 2;
-console.log(ok ? "✓ deep wild chain: L1->L2->L3->back, each with mobs — ALL WORK" : "✗ chain broken");
+const chain     = s1.lvl === 1 && e2.lvl === 2 && s3.lvl === 3 && u2.lvl === 2;
+const mobs      = s1.mobs > 0 && s3.mobs > 0;
+const wholeEdge = e2.lvl === 2;                 // crossing at a non-portal x descended
+const lavaRises = s1.lava < s3.lava;            // deeper = more lava
+const reachOk   = s1.reach && e2.reach && s3.reach !== false; // a lava-free path to the deep edge exists
+const noBounce  = nb.lvl === 2;                 // didn't instantly re-descend after climbing up
+const ok = chain && mobs && wholeEdge && lavaRises && reachOk && noBounce;
+console.log(`lava L1=${s1.lava} L3=${s3.lava} rises=${lavaRises} | reach=${reachOk} | wholeEdge=${wholeEdge} | noBounce=${noBounce} | chain=${chain} | mobs=${mobs}`);
+console.log(ok ? "✓ deep wild: whole-edge crossings, no bounce, lava rises with depth, path exists, chain+mobs OK" : "✗ deep wild broken");
 await b.close();
 process.exit(ok ? 0 : 1);

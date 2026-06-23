@@ -38,7 +38,7 @@ export function biomeAt(x, y) {
   const c = bandOf(x), r = bandOf(y);
   if (!isCrossCell(c, r)) return "void";        // corner -> open water
   if (c === 1 && r === 1) return "town";        // centre
-  if (c === 1 && r === 0) return y < LAVA_DEPTH ? "lava" : "wilderness"; // N arm
+  if (c === 1 && r === 0) return "wilderness"; // N arm — lava removed (the Deep Wild gets fiery instead, see makeDeepMap)
   if (c === 1 && r === 2) return "desert";      // S arm
   if (c === 0 && r === 1) return "snow";        // W arm
   return "grass";                               // E arm (2,1)
@@ -432,23 +432,16 @@ export class World {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL;
     }
 
-    // ---- the Wilderness TOP edge crosses into the Deep Wild. NO paved path: a WINDING charcoal route
-    // threads between the lava pools (the player navigates the gaps across the lava). Arrows mark the edge. ----
-    this.deepWildEdge = { x: 30, lo: 29, hi: 32 }; // top-edge tiles that cross into wild1 (the route's mouth)
-    {
-      const route = [[30, 15], [30, 11], [34, 11], [34, 7], [27, 7], [27, 3], [30, 3], [30, 0]]; // zig-zag waypoints
-      const carve = (x, y) => { for (const [ox, oy] of [[0, 0], [1, 0]]) { const xx = x + ox, yy = y + oy; if (this.inBounds(xx, yy)) { const i = this.idx(xx, yy); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL; } } };
-      for (let s = 0; s < route.length - 1; s++) {
-        let [x, y] = route[s]; const [tx, ty] = route[s + 1];
-        const dx = Math.sign(tx - x), dy = Math.sign(ty - y);
-        while (x !== tx || y !== ty) { carve(x, y); if (x !== tx) x += dx; else y += dy; }
-      }
-      carve(30, 0);
+    // ---- the Wilderness TOP edge crosses into the Deep Wild along its WHOLE width (no lava maze now):
+    // clear the top two rows of the N arm so every edge tile is walkable + crossable. ----
+    this.deepWildEdge = { x: 40 }; // fallback return x (the actual return uses where you crossed)
+    for (let y = 0; y <= 1; y++) for (let x = MAP_BANDS[1]; x < MAP_BANDS[2]; x++) if (this.inBounds(x, y)) {
+      const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.DGRASS;
     }
 
-    // ---- the Dunes SOUTH edge crosses into the Deep Dunes (same edge-transition + arrows) ----
-    this.deepDuneEdge = { x: 40, lo: 38, hi: 42 };
-    for (let y = 76; y <= 79; y++) for (let x = 38; x <= 42; x++) if (this.inBounds(x, y)) {
+    // ---- the Dunes SOUTH edge crosses into the Deep Dunes along its WHOLE width; clear the bottom two rows. ----
+    this.deepDuneEdge = { x: 40 }; // fallback return x
+    for (let y = this.h - 2; y <= this.h - 1; y++) for (let x = MAP_BANDS[1]; x < MAP_BANDS[2]; x++) if (this.inBounds(x, y)) {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER || this.ground[i] === T.DOCK) this.ground[i] = T.SAND;
     }
 
@@ -698,27 +691,37 @@ export function makeDeepMap(kind, level) {
       if (r < 0.05) props[i] = { type: "cactus", variant: (ch(x, y, 3) * 3) | 0 };
       else if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
     } else {
-      if (r < 0.12 + level * 0.05) props[i] = { type: "tree", variant: (ch(x, y, 3) * 4) | 0 }; // dense forest, denser deeper
-      else if (r > 0.93) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
-      else if (r > 0.86) props[i] = { type: "bush", variant: (ch(x, y, 9) * 3) | 0 };
+      // Deep Wild: grassy at L1, charred + lava-pooled the deeper you go (level 1 -> 3)
+      if (ch(x, y, 11) < level * 0.06) { ground[i] = T.LAVA; }                              // lava pools, more frequent deeper
+      else {
+        if (ch(x, y, 13) < (level - 1) * 0.25) ground[i] = T.CHARCOAL;                      // scorched floor deeper (none at L1)
+        if (r < 0.12 + level * 0.05) props[i] = { type: "tree", variant: (ch(x, y, 3) * 4) | 0 }; // dense forest, denser deeper
+        else if (r > 0.93) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
+        else if (r > 0.86) props[i] = { type: "bush", variant: (ch(x, y, 9) * 3) | 0 };
+      }
     }
   }
-  const cx = w >> 1;
-  const back = { x: cx, y: desert ? 1 : h - 2 };          // step here -> previous (shallower) map
+  const cx = w >> 1, base = desert ? T.SAND : T.DGRASS;
+  const back = { x: cx, y: desert ? 1 : h - 2 };          // step to this edge row -> previous (shallower) map
   const spawnInside = { x: cx, y: desert ? 3 : h - 3 };   // you arrive just inside the shallow edge
-  const deeper = level < 3 ? { x: cx, y: desert ? h - 2 : 1 } : null; // step here -> next level (none at L3)
-  const clear = (px, py) => { for (let yy = py - 1; yy <= py + 1; yy++) for (let xx = px - 2; xx <= px + 2; xx++) if (inBounds(xx, yy)) props[idx(xx, yy)] = null; };
+  const deeper = level < 3 ? { x: cx, y: desert ? h - 2 : 1 } : null; // deep edge row -> next level (none at L3)
+  const arriveDeep = deeper ? { x: cx, y: desert ? deeper.y - 1 : deeper.y + 1 } : null; // arrive 1 tile INSIDE the deep edge (no instant re-descend when climbing back up)
+  const declear = (i) => { props[i] = null; if (ground[i] === T.LAVA) ground[i] = base; }; // clear a prop + any lava
+  const clear = (px, py) => { for (let yy = py - 1; yy <= py + 1; yy++) for (let xx = px - 2; xx <= px + 2; xx++) if (inBounds(xx, yy)) declear(idx(xx, yy)); };
   clear(back.x, back.y); clear(spawnInside.x, spawnInside.y); if (deeper) clear(deeper.x, deeper.y);
+  // open the WHOLE deeper + back edge rows (cross anywhere) + a central lava-free corridor linking them (always a path)
+  for (let xx = 1; xx < w - 1; xx++) { declear(idx(xx, back.y)); if (deeper) declear(idx(xx, deeper.y)); }
+  for (let yy = 1; yy < h - 1; yy++) declear(idx(cx, yy));
   if (desert) { // a pyramid landmark off to one side, on a cleared sandy plaza
     const px = (w * 0.3) | 0, py = (h * 0.5) | 0;
     clear(px, py); props[idx(px, py)] = { type: "pyramid" };
   }
   return {
     kind: "deep", isCave: true, isDeep: true, deepKind: kind, deepLevel: level, w, h, ground, props, crops: new Map(),
-    exit: back, back, spawnInside, deeper, caveExit: back,
+    exit: back, back, spawnInside, deeper, arriveDeep, caveExit: back,
     idx, inBounds,
     isWater() { return false; },
-    isSolid(x, y) { if (!inBounds(x, y)) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall" || p.type === "pyramid" || p.type === "cactus")); },
+    isSolid(x, y) { if (!inBounds(x, y)) return true; if (ground[idx(x, y)] === T.LAVA) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall" || p.type === "pyramid" || p.type === "cactus")); },
     hitProp(x, y) {
       if (!inBounds(x, y)) return null;
       const i = idx(x, y), p = props[i];

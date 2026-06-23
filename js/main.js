@@ -1067,8 +1067,12 @@ function checkDoor() {
     if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
     // (Deep Wild / Deep Dunes are entered by walking off the Wilderness top / Dunes bottom edge — see edgeCross)
   } else if (activeInterior) {
-    if (activeInterior.isDeep && activeInterior.deeper && px === activeInterior.deeper.x && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // descend a level
-    if (px === activeInterior.exit.x && py === activeInterior.exit.y) { if (activeInterior.isDeep) deepBack(); else if (activeInterior.isCave) exitCave(); else exitHouse(); }
+    if (activeInterior.isDeep) {
+      if (activeInterior.deeper && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // walk to the deep edge ROW (any x) -> descend
+      if (py === activeInterior.exit.y) { deepBack(); return; } // walk to the shallow edge ROW (any x) -> back up
+      return;
+    }
+    if (px === activeInterior.exit.x && py === activeInterior.exit.y) { if (activeInterior.isCave) exitCave(); else exitHouse(); }
   }
 }
 // the mine is a SEPARATE world that loads on entry (its own server room, so ore is verified).
@@ -1097,10 +1101,22 @@ function enterVolcano() {
   playSfx("door"); env.secFlash = 0.6; flash("You step through the rift into the Volcano");
 }
 // the Deep Wilderness: a CHAIN of separate worlds north of the Wilderness (reuses the cave interior plumbing)
+function deepReachable(ai) { // can the player walk from the spawn to the deeper edge row? (lava-pathing sanity)
+  if (!ai || !ai.deeper) return true;
+  const seen = new Set(), q = [[ai.spawnInside.x, ai.spawnInside.y]];
+  while (q.length) {
+    const [x, y] = q.pop(), k = x + "," + y;
+    if (seen.has(k) || x < 0 || y < 0 || x >= ai.w || y >= ai.h || ai.isSolid(x, y)) continue;
+    seen.add(k);
+    if (y === ai.deeper.y) return true;
+    q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+  }
+  return false;
+}
 function enterDeep(kind, level, arriveDeeper) {
   const dw = makeDeepMap(kind, level);
   activeInterior = dw; inside = true; activeWorld = dw;
-  const s = (arriveDeeper && dw.deeper) ? dw.deeper : dw.spawnInside; // coming back down a level -> arrive at its descent point
+  const s = (arriveDeeper && dw.arriveDeep) ? dw.arriveDeep : dw.spawnInside; // climbing back UP -> arrive 1 tile inside the deep edge (no instant re-descend)
   placePlayer(s.x, s.y); player.facing = kind === "desert" ? 0 : 3;
   if (net.connected) net.switchMap(kind + level, s.x, s.y);
   playSfx("door"); env.secFlash = 0.6; flash((MAP_NAMES[kind + level] || "Deeper") + " — watch yourself");
@@ -1302,9 +1318,9 @@ function edgeCross(ntx, nty) {
   const [c, r] = clientMap.split("_").map(Number);
   const b = mapBounds(clientMap); // teleport ONLY if the neighbour cell is part of the cross
   // deep-map crossings: off the Wilderness TOP edge (via the lava path) -> Deep Wild; off the Dunes BOTTOM -> Deep Dunes
-  const gx = Math.round(player.gx), we = world.deepWildEdge, de = world.deepDuneEdge;
-  if (clientMap === "1_0" && nty < b.y0 && we && gx >= we.lo && gx <= we.hi) { caveReturn = { map: "1_0", x: we.x, y: b.y0 + 1 }; enterDeep("wild", 1); return "tp"; }
-  if (clientMap === "1_2" && nty >= b.y1 && de && gx >= de.lo && gx <= de.hi) { caveReturn = { map: "1_2", x: de.x, y: b.y1 - 2 }; enterDeep("desert", 1); return "tp"; }
+  const gx = Math.round(player.gx);
+  if (clientMap === "1_0" && nty < b.y0) { caveReturn = { map: "1_0", x: gx, y: b.y0 + 1 }; enterDeep("wild", 1); return "tp"; }   // step off the WHOLE wilderness top edge -> Deep Wild
+  if (clientMap === "1_2" && nty >= b.y1) { caveReturn = { map: "1_2", x: gx, y: b.y1 - 2 }; enterDeep("desert", 1); return "tp"; } // step off the WHOLE dunes bottom edge -> Deep Dunes
   if (ntx >= b.x1) { if (!isCrossCell(c + 1, r)) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
   if (ntx < b.x0)  { if (!isCrossCell(c - 1, r)) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
   if (nty >= b.y1) { if (!isCrossCell(c, r + 1)) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
@@ -3100,7 +3116,9 @@ if (location.search.includes("e2e")) {
     bank: () => { inv.wood = (inv.wood || 0) + 50; inv.stone = (inv.stone || 0) + 30; inv.bank = inv.bank || {}; inv.bank.flint = (inv.bank.flint || 0) + 12; renderBank(); bankEl.classList.remove("hidden"); }, // test: open the vault with sample items
     buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy
     gear: () => ({ pickItems: (player.tools.pick ? 1 : 0) + (inv.picksOwned || []).length, picksOwned: [...(inv.picksOwned || [])], hasPickTool: !!player.tools.pick, pickTier: player.pickTier, money: inv.money }),
-    deepstate: () => ({ kind: activeInterior && activeInterior.deepKind, lvl: activeInterior && activeInterior.deepLevel, inside, mobs: (env.mobs || []).length, inCave: !!env.inCave }), // test: report deep-map chain state + torch gloom
+    deepstate: () => { const ai = activeInterior; let lava = 0; if (ai && ai.isDeep && ai.ground) for (let k = 0; k < ai.ground.length; k++) if (ai.ground[k] === T.LAVA) lava++; return { kind: ai && ai.deepKind, lvl: ai && ai.deepLevel, inside, mobs: (env.mobs || []).length, inCave: !!env.inCave, py: Math.round(player.gy), deeperY: ai && ai.deeper ? ai.deeper.y : null, backY: ai && ai.exit ? ai.exit.y : null, lava, reach: (ai && ai.isDeep) ? deepReachable(ai) : null }; }, // test: deep-map state + lava count + reachability
+    deepedge: (which) => { const ai = activeInterior; if (!ai || !ai.isDeep) return null; const row = which === "deeper" ? (ai.deeper && ai.deeper.y) : ai.exit.y; if (row == null) return window.__dbg.deepstate(); const tx = Math.min(ai.w - 2, ((ai.deeper && ai.deeper.x) || ai.exit.x) + 3); placePlayer(tx, row); checkDoor(); return window.__dbg.deepstate(); }, // test: walk to the deeper/back edge at a NON-portal x -> transition
+    deepcheck: () => { checkDoor(); return window.__dbg.deepstate(); }, // test: run checkDoor at the current pos (no-bounce check)
     enterdeep: (kind, lvl) => { enterDeep(kind || "wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into a deep chain (wild|desert)
     deepstep: (dir) => { if (dir === "out") deepBack(); else if (activeInterior && activeInterior.isDeep) enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return window.__dbg.deepstate(); }, // "in" = descend, "out" = back up
     tp: (x, y) => { if (!inside) teleportTo(x, y); return window.__dbg.pos(); }, // test: teleport on the current surface
