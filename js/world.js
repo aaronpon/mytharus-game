@@ -530,7 +530,7 @@ export function makeInterior(kind = "house") {
 // Colyseus room server-side, so ore is server-verified). DETERMINISTIC (server + client build
 // the identical layout) — dark floor, rock walls, ore scattered organically with distinct types.
 export function makeCaveWorld() {
-  const w = 26, h = 22;
+  const w = 40, h = 34; // extended mine — bigger to explore, more ore (was 26x22)
   const ground = new Uint8Array(w * h).fill(T.CAVE);
   const props = new Array(w * h).fill(null);
   const idx = (x, y) => y * w + x;
@@ -593,6 +593,55 @@ export function makeVolcanoWorld() {
     isWater() { return false; },
     isSolid(x, y) { if (!inBounds(x, y)) return true; if (ground[idx(x, y)] === T.LAVA) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "wall")); },
     hitProp() { return null; }, // basalt is unbreakable
+    till() { return false; }, plant() { return false; }, water() { return false; },
+    harvest() { return null; }, newDay() {},
+  };
+}
+
+// Deep maps: SEPARATE worlds chained off the Wilderness (north) and the Dunes (south). Each level is
+// darker/denser/tougher. Reuse the cave interior plumbing (isCave). kind "wild" = gnarled dark forest;
+// "desert" = dunes (+ pyramids, added by the server-side decorate). You arrive at the shallow edge and
+// descend at the far edge (wild deepens NORTH/top, desert deepens SOUTH/bottom).
+export function makeDeepMap(kind, level) {
+  const w = 36, h = 30, desert = kind === "desert";
+  const ground = new Uint8Array(w * h).fill(desert ? T.SAND : T.DGRASS);
+  const props = new Array(w * h).fill(null);
+  const idx = (x, y) => y * w + x;
+  const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+  const ch = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + (s + level * 97) * 1013904223) >>> 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = idx(x, y);
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { props[i] = { type: "rock", hp: 8, variant: (x + y) % 4, ore: null }; continue; } // wall ring
+    const r = ch(x, y, 7);
+    if (desert) {
+      if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
+    } else {
+      if (r < 0.12 + level * 0.05) props[i] = { type: "tree", variant: (ch(x, y, 3) * 4) | 0 }; // dense forest, denser deeper
+      else if (r > 0.93) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
+      else if (r > 0.86) props[i] = { type: "bush", variant: (ch(x, y, 9) * 3) | 0 };
+    }
+  }
+  const cx = w >> 1;
+  const back = { x: cx, y: desert ? 1 : h - 2 };          // step here -> previous (shallower) map
+  const spawnInside = { x: cx, y: desert ? 3 : h - 3 };   // you arrive just inside the shallow edge
+  const deeper = level < 3 ? { x: cx, y: desert ? h - 2 : 1 } : null; // step here -> next level (none at L3)
+  const clear = (px, py) => { for (let yy = py - 1; yy <= py + 1; yy++) for (let xx = px - 2; xx <= px + 2; xx++) if (inBounds(xx, yy)) props[idx(xx, yy)] = null; };
+  clear(back.x, back.y); clear(spawnInside.x, spawnInside.y); if (deeper) clear(deeper.x, deeper.y);
+  return {
+    kind: "deep", isCave: true, isDeep: true, deepKind: kind, deepLevel: level, w, h, ground, props, crops: new Map(),
+    exit: back, back, spawnInside, deeper, caveExit: back,
+    idx, inBounds,
+    isWater() { return false; },
+    isSolid(x, y) { if (!inBounds(x, y)) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall" || p.type === "pyramid")); },
+    hitProp(x, y) {
+      if (!inBounds(x, y)) return null;
+      const i = idx(x, y), p = props[i];
+      if (!p) return null;
+      if (p.type === "tree") { props[i] = { type: "stump", variant: p.variant }; return "wood"; }
+      if (p.type === "rock") { p.hp -= 1; if (p.hp <= 0) { props[i] = null; return "stone"; } return "hit"; }
+      if (p.type === "bush") { props[i] = null; return "berry"; }
+      return null;
+    },
     till() { return false; }, plant() { return false; }, water() { return false; },
     harvest() { return null; }, newDay() {},
   };
