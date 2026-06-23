@@ -1016,14 +1016,33 @@ export class Renderer {
     const def = CROPS[c.crop];
     const frac = c.stage / (def.stages - 1);
     const ripe = c.stage >= def.stages - 1;
-    // small, with a per-tile random offset + size jitter so a field looks scattered
-    const r1 = hash2(gx, gy, 31), r2 = hash2(gx, gy, 57), r3 = hash2(gx, gy, 91);
-    const ox = (r1 - 0.5) * 9 * z, oy = (r2 - 0.5) * 5 * z;
-    const h = 1.2 + frac * 6.5 * (0.8 + r3 * 0.45);
-    const fp = 0.1 + frac * 0.08 + r1 * 0.03;
-    this.box(cx + ox, cy + oy, z, h, "#4ea53a", fp, true);
-    this.box(cx + ox, cy + oy - h * z, z, 1.8, "#6fce58", fp * 0.85);
-    if (ripe) this.box(cx + ox, cy + oy - (h + 1) * z, z, 3, def.color, fp * 0.9, true);
+    const r1 = hash2(gx, gy, 31), r2 = hash2(gx, gy, 57);
+    const X = cx + (r1 - 0.5) * 7 * z, Y = cy + (r2 - 0.5) * 4 * z;
+    const kind = def.kind || "bush", col = def.color, leaf = "#4ea53a", leaf2 = "#6fce58";
+    if (frac < 0.12) { this.box(X, Y, z, 1.4, leaf2, 0.1, true); return; } // tiny sprout — same for everything
+    const g = 0.4 + frac * 0.6; // growth scale
+    if (kind === "root") {                 // leafy frond cluster; ripe -> a colored root crown pushes up
+      const h = 2 + frac * 5 * g;
+      for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2]]) this.box(X + dx * z, Y + dy * z, z, h * (0.7 + 0.3 * hash2(gx + dx, gy + dy, 7)), leaf, 0.09, true);
+      if (ripe) { this.box(X, Y, z, 2.6, col, 0.17, true); this.box(X, Y - 2.6 * z, z, 1.4, leaf2, 0.12); }
+    } else if (kind === "leafy") {         // tight rounded head; ripe -> a pale/colored cabbage centre
+      const h = 2 + frac * 3.5 * g;
+      for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, 2], [0, -2]]) this.box(X + dx * z, Y + dy * z, z, h, leaf, 0.13, true);
+      if (ripe) this.box(X, Y, z, h + 1.6, col, 0.22, true);
+    } else if (kind === "stalk") {         // tall stalk; ripe -> colored head + side cobs/ears/flower
+      const h = 3 + frac * 11 * g;
+      this.box(X, Y, z, h, leaf, 0.085, true);
+      this.box(X, Y - h * z, z, 2, leaf2, 0.08);
+      if (ripe) { this.box(X, Y - h * z, z, 3.6, col, 0.17, true); this.box(X - 2 * z, Y - (h - 2) * z, z, 2.2, col, 0.07, true); this.box(X + 2 * z, Y - (h - 3) * z, z, 2.2, col, 0.07, true); }
+    } else if (kind === "gourd") {         // low sprawling vines; ripe -> a big colored gourd on the ground
+      const h = 1.5 + frac * 2 * g;
+      for (const [dx, dy] of [[-2, 1], [2, 1], [0, -2], [-2, -1]]) this.box(X + dx * z, Y + dy * z, z, h, leaf, 0.1, true);
+      if (ripe) { this.box(X + 2 * z, Y + z, z, 4.6, col, 0.32, true); this.box(X + 2 * z, Y + z - 4.6 * z, z, 1, "#5a7a30", 0.12); }
+    } else {                               // bush — leafy mound with colored fruits dotted through it
+      const h = 2 + frac * 5 * g;
+      for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2], [-2, -1], [2, -1]]) this.box(X + dx * z, Y + dy * z, z, h * (0.7 + 0.3 * hash2(gx + dx, gy + dy, 13)), leaf, 0.1, true);
+      if (ripe) for (const [dx, dy, fh] of [[-2, 0, 3], [2, 1, 4], [0, -1, 5], [1, 2, 2.5]]) this.box(X + dx * z, Y + dy * z, z, fh, col, 0.07, true);
+    }
   }
 
   _bed(cx, cy, z) {

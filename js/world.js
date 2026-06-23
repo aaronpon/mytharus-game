@@ -75,25 +75,26 @@ export const FISH = {
 };
 
 // Crop definitions: stages of growth, days per stage, sell value, seed cost
+// kind = visual archetype (root/leafy/stalk/bush/gourd) so each crop reads distinctly; see render.js _crop
 export const CROPS = {
-  turnip:     { name: "Turnip",     stages: 4, daysPerStage: 1, sell: 60,  seed: 20, color: "#c9b6e4" },
-  potato:     { name: "Potato",     stages: 5, daysPerStage: 1, sell: 90,  seed: 30, color: "#d8c98a" },
-  carrot:     { name: "Carrot",     stages: 4, daysPerStage: 1, sell: 75,  seed: 25, color: "#d68a4c" },
-  tomato:     { name: "Tomato",     stages: 5, daysPerStage: 1, sell: 110, seed: 35, color: "#d23b32" },
-  strawberry: { name: "Strawberry", stages: 4, daysPerStage: 1, sell: 95,  seed: 30, color: "#e0506a" },
-  corn:       { name: "Corn",       stages: 6, daysPerStage: 1, sell: 140, seed: 45, color: "#e8c33a" },
-  wheat:      { name: "Wheat",      stages: 4, daysPerStage: 1, sell: 55,  seed: 18, color: "#d8c46a" },
-  pumpkin:    { name: "Pumpkin",    stages: 6, daysPerStage: 2, sell: 320, seed: 60, color: "#cf7b34" },
-  parsnip:    { name: "Parsnip",    stages: 4, daysPerStage: 1, sell: 50,  seed: 16, color: "#e6ddb8" },
-  cauliflower:{ name: "Cauliflower",stages: 5, daysPerStage: 1, sell: 130, seed: 40, color: "#eef0e4" },
-  kale:       { name: "Kale",       stages: 4, daysPerStage: 1, sell: 85,  seed: 28, color: "#4f8a45" },
-  beet:       { name: "Beet",       stages: 4, daysPerStage: 1, sell: 80,  seed: 24, color: "#a23b66" },
-  melon:      { name: "Melon",      stages: 6, daysPerStage: 2, sell: 260, seed: 50, color: "#5fae54" },
-  blueberry:  { name: "Blueberry",  stages: 5, daysPerStage: 1, sell: 150, seed: 45, color: "#4a6bd0" },
-  eggplant:   { name: "Eggplant",   stages: 5, daysPerStage: 1, sell: 120, seed: 38, color: "#7a3f9e" },
-  grape:      { name: "Grape",      stages: 5, daysPerStage: 1, sell: 175, seed: 48, color: "#8e5fc4" },
-  sunflower:  { name: "Sunflower",  stages: 5, daysPerStage: 1, sell: 100, seed: 32, color: "#f0c233" },
-  hotpepper:  { name: "Hot Pepper", stages: 5, daysPerStage: 1, sell: 145, seed: 42, color: "#d63a2a" },
+  turnip:     { name: "Turnip",     kind: "root",  stages: 4, daysPerStage: 1, sell: 60,  seed: 20, color: "#c9b6e4" },
+  potato:     { name: "Potato",     kind: "root",  stages: 5, daysPerStage: 1, sell: 90,  seed: 30, color: "#d8c98a" },
+  carrot:     { name: "Carrot",     kind: "root",  stages: 4, daysPerStage: 1, sell: 75,  seed: 25, color: "#d68a4c" },
+  tomato:     { name: "Tomato",     kind: "bush",  stages: 5, daysPerStage: 1, sell: 110, seed: 35, color: "#d23b32" },
+  strawberry: { name: "Strawberry", kind: "bush",  stages: 4, daysPerStage: 1, sell: 95,  seed: 30, color: "#e0506a" },
+  corn:       { name: "Corn",       kind: "stalk", stages: 6, daysPerStage: 1, sell: 140, seed: 45, color: "#e8c33a" },
+  wheat:      { name: "Wheat",      kind: "stalk", stages: 4, daysPerStage: 1, sell: 55,  seed: 18, color: "#d8c46a" },
+  pumpkin:    { name: "Pumpkin",    kind: "gourd", stages: 6, daysPerStage: 2, sell: 320, seed: 60, color: "#cf7b34" },
+  parsnip:    { name: "Parsnip",    kind: "root",  stages: 4, daysPerStage: 1, sell: 50,  seed: 16, color: "#e6ddb8" },
+  cauliflower:{ name: "Cauliflower",kind: "leafy", stages: 5, daysPerStage: 1, sell: 130, seed: 40, color: "#eef0e4" },
+  kale:       { name: "Kale",       kind: "leafy", stages: 4, daysPerStage: 1, sell: 85,  seed: 28, color: "#4f8a45" },
+  beet:       { name: "Beet",       kind: "root",  stages: 4, daysPerStage: 1, sell: 80,  seed: 24, color: "#a23b66" },
+  melon:      { name: "Melon",      kind: "gourd", stages: 6, daysPerStage: 2, sell: 260, seed: 50, color: "#5fae54" },
+  blueberry:  { name: "Blueberry",  kind: "bush",  stages: 5, daysPerStage: 1, sell: 150, seed: 45, color: "#4a6bd0" },
+  eggplant:   { name: "Eggplant",   kind: "bush",  stages: 5, daysPerStage: 1, sell: 120, seed: 38, color: "#7a3f9e" },
+  grape:      { name: "Grape",      kind: "bush",  stages: 5, daysPerStage: 1, sell: 175, seed: 48, color: "#8e5fc4" },
+  sunflower:  { name: "Sunflower",  kind: "stalk", stages: 5, daysPerStage: 1, sell: 100, seed: 32, color: "#f0c233" },
+  hotpepper:  { name: "Hot Pepper", kind: "bush",  stages: 5, daysPerStage: 1, sell: 145, seed: 42, color: "#d63a2a" },
 };
 
 export class World {
