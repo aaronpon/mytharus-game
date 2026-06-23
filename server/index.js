@@ -772,11 +772,7 @@ class MytharusRoom extends Room {
           for (let i = 0; i < 2; i++) this.spawnServerMob("cow", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
           for (let i = 0; i < 4; i++) this.spawnServerMob("chicken", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
         }
-        // the wilderness (N arm) has a lava pit along its top: demons + giants
-        if (biome === "wilderness") {
-          const lava = BIOME_SPAWN.lava || {};
-          for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type, this.by0, LAVA_DEPTH);
-        }
+        // (the wilderness N arm is now the calm surface entry — its old lava-pit demons/giants live in the Deep Wild chain instead)
       }
       this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
     }

@@ -692,10 +692,10 @@ export function makeDeepMap(kind, level) {
       else if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
     } else {
       // Deep Wild: grassy at L1, charred + lava-pooled the deeper you go (level 1 -> 3)
-      if (ch(x, y, 11) < level * 0.06) { ground[i] = T.LAVA; }                              // lava pools, more frequent deeper
+      if (ch(x, y, 11) < (level - 1) * 0.08) { ground[i] = T.LAVA; }                        // NO lava at L1 (dark forest); a bit at L2, lots at L3
       else {
         if (ch(x, y, 13) < (level - 1) * 0.25) ground[i] = T.CHARCOAL;                      // scorched floor deeper (none at L1)
-        if (r < 0.12 + level * 0.05) props[i] = { type: "tree", variant: (ch(x, y, 3) * 4) | 0 }; // dense forest, denser deeper
+        if (r < 0.14 + level * 0.05) props[i] = { type: "deadtree" };                       // DARK dead forest (denser deeper) — the spooky deep wild
         else if (r > 0.93) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
         else if (r > 0.86) props[i] = { type: "bush", variant: (ch(x, y, 9) * 3) | 0 };
       }
@@ -721,7 +721,7 @@ export function makeDeepMap(kind, level) {
     exit: back, back, spawnInside, deeper, arriveDeep, caveExit: back,
     idx, inBounds,
     isWater() { return false; },
-    isSolid(x, y) { if (!inBounds(x, y)) return true; if (ground[idx(x, y)] === T.LAVA) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall" || p.type === "pyramid" || p.type === "cactus")); },
+    isSolid(x, y) { if (!inBounds(x, y)) return true; if (ground[idx(x, y)] === T.LAVA) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "deadtree" || p.type === "wall" || p.type === "pyramid" || p.type === "cactus")); },
     hitProp(x, y) {
       if (!inBounds(x, y)) return null;
       const i = idx(x, y), p = props[i];
