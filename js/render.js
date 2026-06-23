@@ -646,8 +646,8 @@ export class Renderer {
     const pw = gridToWorld(player.gx, player.gy), ps = cam.worldToScreen(pw.x, pw.y);
     const tw = gridToWorld(t.x, t.y), ts = cam.worldToScreen(tw.x, tw.y);
     const ang = Math.atan2(ts.y - ps.y, ts.x - ps.x);
-    const bob = Math.sin((env.tNow || 0) / 150) * 4 * z;
-    const cx = ps.x, cy = ps.y - 54 * z + bob; // float above the player's head
+    const R = (44 + Math.sin((env.tNow || 0) / 150) * 5) * z; // a ring around the player; the arrow rides its edge toward the target
+    const cx = ps.x + Math.cos(ang) * R, cy = ps.y - 18 * z + Math.sin(ang) * R; // ring centred on the player's torso (~18z above the feet)
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang);
     const s = 13 * z;
     ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.55, s * 0.8); ctx.lineTo(-s * 0.15, 0); ctx.lineTo(-s * 0.55, -s * 0.8); ctx.closePath();
