@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=2";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=3";
 import { Camera, gridToWorld } from "./iso.js?v=2";
 import { Renderer } from "./render.js?v=2";
 import { Net } from "./net.js?v=2";
@@ -32,11 +32,12 @@ const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
-const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano" };
+const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Deep Wild I", "wild2": "Deep Wild II", "wild3": "Deep Wild III" };
 let lastMapName = "";
 function updateMapName() {
   const el = document.getElementById("map-name"); if (!el) return;
-  const n = (inside && activeInterior && activeInterior.isVolcano) ? "The Volcano"
+  const n = (inside && activeInterior && activeInterior.isDeep) ? (MAP_NAMES[activeInterior.deepKind + activeInterior.deepLevel] || "The Deep Wild")
+    : (inside && activeInterior && activeInterior.isVolcano) ? "The Volcano"
     : (inside && activeInterior && activeInterior.isCave) ? "The Mines"
     : inside ? lastMapName : (MAP_NAMES[clientMap] || "Mainland");
   if (n && n !== lastMapName) { lastMapName = n; el.textContent = n; el.style.opacity = "1"; }
@@ -252,9 +253,11 @@ function updateMobs(dt) {
     }
   }
 }
+// mobs/combat are live on the surface AND inside cave-type interiors (volcano, deep wild) — but NOT houses
+function combatHere() { return !inside || (activeInterior && activeInterior.isCave); }
 // returns true if the tool hit a wolf (so it doesn't also till/etc.)
 function attackMobs(t) {
-  if (inside) return false;
+  if (!combatHere()) return false;
   // online the mob list IS the synced server mobs; offline it's the local sim
   const list = net.connected ? env.mobs : mobs;
   let best = null, bd = 1.4;
@@ -801,11 +804,11 @@ function handleTap(sx, sy) {
     if (op) { net.sendFriend("add", op.name); flash(`Added ${op.name} as a friend ✓`); playSfx && playSfx("coin"); return; }
   }
   const tool = TOOLS[selectedTool].id;
-  const hasMob = !inside && (net.connected ? env.mobs : mobs || []).some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4); // online mobs live in env.mobs
+  const hasMob = combatHere() && (net.connected ? env.mobs : mobs || []).some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4); // online mobs live in env.mobs
   const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
     env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
   // click a mob -> chase it and auto-attack until it's dead (RuneScape-style)
-  if (hasMob && !inside) {
+  if (hasMob) {
     const mb = (net.connected ? env.mobs : mobs).find((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
     if (mb && mb.id != null) {
       combatTarget = mb.id; pendingGather = null; pendingFish = null;
@@ -1052,8 +1055,10 @@ function checkDoor() {
     if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building")); return; }
     if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCave(); return; } // step into the cave mouth
     if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
-  } else if (activeInterior && px === activeInterior.exit.x && py === activeInterior.exit.y) {
-    if (activeInterior.isCave) exitCave(); else exitHouse();
+    if (world.deepWildMouth && px === world.deepWildMouth.x && py === world.deepWildMouth.y) { caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.deepWildMouthOut.x, y: world.deepWildMouthOut.y }; enterDeep("wild", 1); return; } // the path deeper north
+  } else if (activeInterior) {
+    if (activeInterior.isDeep && activeInterior.deeper && px === activeInterior.deeper.x && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // descend a level
+    if (px === activeInterior.exit.x && py === activeInterior.exit.y) { if (activeInterior.isDeep) deepBack(); else if (activeInterior.isCave) exitCave(); else exitHouse(); }
   }
 }
 // the mine is a SEPARATE world that loads on entry (its own server room, so ore is verified).
@@ -1080,6 +1085,26 @@ function enterVolcano() {
   const s = volcanoWorld.spawnInside; placePlayer(s.x, s.y); player.facing = 3;
   if (net.connected) net.switchMap("volcano", s.x, s.y);
   playSfx("door"); env.secFlash = 0.6; flash("You step through the rift into the Volcano");
+}
+// the Deep Wilderness: a CHAIN of separate worlds north of the Wilderness (reuses the cave interior plumbing)
+function enterDeep(kind, level, arriveDeeper) {
+  const dw = makeDeepMap(kind, level);
+  activeInterior = dw; inside = true; activeWorld = dw;
+  const s = (arriveDeeper && dw.deeper) ? dw.deeper : dw.spawnInside; // coming back down a level -> arrive at its descent point
+  placePlayer(s.x, s.y); player.facing = kind === "desert" ? 0 : 3;
+  if (net.connected) net.switchMap(kind + level, s.x, s.y);
+  playSfx("door"); env.secFlash = 0.6; flash((MAP_NAMES[kind + level] || "Deeper") + " — watch yourself");
+}
+function deepBack() {
+  const kind = activeInterior.deepKind, lvl = activeInterior.deepLevel;
+  if (lvl > 1) { enterDeep(kind, lvl - 1, true); }    // up one level, arriving at its descent point
+  else {                                               // back out to the surface
+    inside = false; activeInterior = null; activeWorld = world;
+    const r = caveReturn || { map: "1_0", x: world.deepWildMouthOut.x, y: world.deepWildMouthOut.y };
+    clientMap = r.map; placePlayer(r.x, r.y); player.facing = 0;
+    if (net.connected) net.switchMap(r.map, r.x, r.y);
+    playSfx("door"); env.secFlash = 0.6; flash("You climb back to the surface");
+  }
 }
 function nearCaveExit() { return inside && activeInterior && activeInterior.isCave && Math.hypot(activeInterior.exit.x - player.gx, activeInterior.exit.y - player.gy) <= 1.6; }
 
@@ -1483,7 +1508,7 @@ function update(dt) {
       m.lungeT = s.lungeT; m.lungeMax = s.lungeMax; m.lungeDX = s.lungeDX; m.lungeDY = s.lungeDY;
     }
     for (const id of mobSmooth.keys()) if (!seenM.has(id)) mobSmooth.delete(id);
-    env.mobs = inside ? [] : sm;
+    env.mobs = combatHere() ? sm : []; // show server mobs in the cave-type interiors (volcano/deep wild), hide the surface mobs while in a house
   } else {
     updateMobs(dt);
     env.mobs = inside ? [] : mobs;
@@ -1581,7 +1606,7 @@ function buildHotbar() {
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
-      if (!tool) { if (player.weaponTier > 0) equipInventory("weapon", player.weaponTier); selectTool(TOOLS.findIndex((t) => t.id === "hand")); flash("✊ Fists — weapon unequipped"); return; } // empty slot -> bare fists (truly unequips the weapon: empty hands + low fist damage)
+      if (!tool) { if (player.weaponTier > 0) equipInventory("weapon", player.weaponTier); selectTool(TOOLS.findIndex((t) => t.id === "hand")); return; } // empty slot -> bare fists (silent; user asked for no "unequipped" flash)
       const idx = TOOLS.indexOf(tool);
       if (idx === selectedTool && tool.id === "seed") cycleSeed(); else selectTool(idx);
     });
@@ -2918,5 +2943,8 @@ if (location.search.includes("e2e")) {
     bank: () => { inv.wood = (inv.wood || 0) + 50; inv.stone = (inv.stone || 0) + 30; inv.bank = inv.bank || {}; inv.bank.flint = (inv.bank.flint || 0) + 12; renderBank(); bankEl.classList.remove("hidden"); }, // test: open the vault with sample items
     buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy
     gear: () => ({ pickItems: (player.tools.pick ? 1 : 0) + (inv.picksOwned || []).length, picksOwned: [...(inv.picksOwned || [])], hasPickTool: !!player.tools.pick, pickTier: player.pickTier, money: inv.money }),
+    deepstate: () => ({ kind: activeInterior && activeInterior.deepKind, lvl: activeInterior && activeInterior.deepLevel, inside, mobs: (env.mobs || []).length }), // test: report deep-map chain state
+    enterdeep: (lvl) => { enterDeep("wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into the deep wilderness chain
+    deepstep: (dir) => { if (dir === "out") deepBack(); else if (activeInterior && activeInterior.isDeep) enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return window.__dbg.deepstate(); }, // "in" = descend, "out" = back up
   };
 }

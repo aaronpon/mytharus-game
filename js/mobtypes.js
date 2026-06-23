@@ -32,6 +32,10 @@ export const BIOME_SPAWN = { // counts ~halved (user: "too many mobs")
   desert:     { snake: 3, boar: 2, slime: 2, skeleton: 1 },         // S arm
   wilderness: { skeleton: 3, zombie: 3, wolf: 2, slime: 1, snake: 1 }, // N arm (PvP)
   lava:       { demon: 2, giant: 1, golem: 1, skeleton: 1 },        // N arm far-north pit
+  // deeper Wilderness (north chain) — escalates each level
+  wild1:      { skeleton: 3, zombie: 2, wolf: 2, snake: 1 },
+  wild2:      { zombie: 4, skeleton: 3, bear: 1, slime: 2 },
+  wild3:      { demon: 1, giant: 1, golem: 1, zombie: 3, skeleton: 2 }, // deep-wild horde
 };
 
 // legacy flat list (used by the offline single-player client)

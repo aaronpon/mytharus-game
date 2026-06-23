@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld } from "../js/world.js";
+import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -202,6 +202,9 @@ class MytharusRoom extends Room {
     } else if (map === "volcano") {              // the standalone volcano: its own world, not a cross cell
       this.mapId = "volcano"; this.world = VOLCANO_WORLD;
       this.bx0 = 0; this.by0 = 0; this.bx1 = VOLCANO_WORLD.w; this.by1 = VOLCANO_WORLD.h;
+    } else if (/^(wild|desert)[123]$/.test(map)) { // deeper chained maps off the Wilderness (north) / Dunes (south) — own worlds, bounded set so no DoS
+      this.mapId = map; this.world = makeDeepMap(map.replace(/[123]$/, ""), +map.slice(-1));
+      this.bx0 = 0; this.by0 = 0; this.bx1 = this.world.w; this.by1 = this.world.h;
     } else {
       const [mc, mr] = String(map).split("_").map(Number);
       // Validate the RAW string, not just the coerced (c,r): filterBy(["map"]) keys rooms on the raw
@@ -666,6 +669,9 @@ class MytharusRoom extends Room {
         const lava = BIOME_SPAWN.lava || {};
         for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type);
         this.spawnServerMob("dragon");
+      } else if (this.world.isDeep) {                            // deeper chained maps: escalating tier table
+        const table = BIOME_SPAWN[this.world.deepKind + this.world.deepLevel] || {};
+        for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
       } else {
         const biome = pieceBiome(this.mapId);
         const table = BIOME_SPAWN[biome] || {};

@@ -371,6 +371,13 @@ export class World {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL;
     }
 
+    // ---- a dark path NORTH into the Deep Wilderness (separate chained worlds via makeDeepMap) ----
+    this.deepWildMouth = { x: 30, y: LAVA_DEPTH + 1 };     // step in to descend deeper north
+    this.deepWildMouthOut = { x: 30, y: LAVA_DEPTH + 2 };  // where you return
+    for (let y = LAVA_DEPTH + 1; y <= LAVA_DEPTH + 3; y++) for (let x = 28; x <= 32; x++) if (this.inBounds(x, y)) {
+      const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.DGRASS;
+    }
+
     // ---- Maren's fenced farm (cows + chickens roam inside; she works here), just south of her cottage ----
     this.farm = { x0: 33, y0: 48, x1: 39, y1: 54, gate: { x: 36, y: 48 } };
     {
