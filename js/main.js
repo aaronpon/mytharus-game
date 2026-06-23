@@ -669,6 +669,7 @@ addEventListener("keydown", (e) => {
   if (!started || connLost) return;
   if (wardrobeOpen()) { if (e.key === "Escape" || e.key.toLowerCase() === "o") closeWardrobe(); return; } // wardrobe captures input
   if (e.target && e.target.tagName === "INPUT") return; // typing in chat/username
+  if (e.key === "Enter") { chatInputEl.focus(); e.preventDefault(); return; } // Enter opens the chat box (Enter again sends)
   const k = e.key.toLowerCase();
   keys.add(k);
   if (k >= "1" && k <= "8") {
@@ -2550,12 +2551,13 @@ function applyBuildingEdit(o) { // surface world only (deep-map worlds have no a
   if (o.remove) world.removeBuilding(o.x, o.y); // removes ANY building (core town buildings included)
   else if (!world.houses.some((h) => h.x === o.x && h.y === o.y)) world.addBuilding(o);
 }
-function applyNpcEdit(o) { if (world && world.removeNpc && o.remove) world.removeNpc(o.x, o.y); } // surface NPC delete
+function applyNpcEdit(o) { if (!world) return; if (o.remove && world.removeNpc) world.removeNpc(o.x, o.y); else if (o.add && world.addNpc) world.addNpc(o.x, o.y, o.key); } // surface NPC add/delete
 function paintTile(x, y) {
   const b = editBrush;
   if (b.kind === "building") { net.sendSetBuilding({ x, y, model: b.model, face: editFace }); return; } // server validates + broadcasts; applied via buildingedit
   if (b.kind === "rmbuilding") { net.sendSetBuilding({ remove: true, x, y }); return; }
   if (b.kind === "rmnpc") { net.sendSetNpc({ remove: true, x, y }); return; }
+  if (b.kind === "addnpc") { net.sendSetNpc({ add: true, x, y, npc: b.npc }); return; }
   if (b.kind === "movebuilding") { // 2-tap move: pick up ANY building, then drop it elsewhere (preserves model + facing)
     if (!moveCarry) {
       const h = world.houses.find((hh) => x >= hh.x && x < hh.x + hh.foot && y >= hh.y && y < hh.y + hh.foot);
@@ -2567,7 +2569,7 @@ function paintTile(x, y) {
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); if (mapAdmin) buildEditorUI(); };
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); if (mapAdmin) buildEditorUI(); };
 net.onTileEdit = (o) => applyTileEdit(o);
 net.onBuildingEdit = (o) => applyBuildingEdit(o);
 net.onNpcEdit = (o) => applyNpcEdit(o);
@@ -2585,6 +2587,11 @@ function buildEditorUI() {
   bar.appendChild(mk("✕ Remove building", () => (editBrush = { kind: "rmbuilding" })));
   bar.appendChild(mk("⇄ Move building", () => { editBrush = { kind: "movebuilding" }; moveCarry = null; }));
   bar.appendChild(mk("✕ Remove NPC", () => (editBrush = { kind: "rmnpc" })));
+  const NPCS = [["Elder", "elder"], ["Maren", "maren"], ["Bjorn", "bjorn"], ["Doran", "doran"], ["Wren", "wren"], ["Pol", "pol"], ["Villager", "villager"]];
+  let npcIdx = -1;
+  const npcBtn = document.createElement("button"); npcBtn.className = "me-swatch"; npcBtn.textContent = "+ NPC (tap to pick)";
+  npcBtn.onclick = () => { npcIdx = (npcIdx + 1) % NPCS.length; editBrush = { kind: "addnpc", npc: NPCS[npcIdx][1] }; npcBtn.textContent = "+ NPC: " + NPCS[npcIdx][0]; [...bar.querySelectorAll(".me-swatch")].forEach((x) => x.classList.remove("on")); npcBtn.classList.add("on"); };
+  bar.appendChild(npcBtn);
   const faceBtn = document.createElement("button"); faceBtn.className = "me-swatch"; faceBtn.textContent = "Door: S"; // building door orientation toggle (not a brush)
   faceBtn.onclick = () => { editFace = editFace === "se" ? "sw" : "se"; faceBtn.textContent = "Door: " + (editFace === "se" ? "E" : "S"); };
   bar.appendChild(faceBtn);
@@ -3099,6 +3106,7 @@ if (location.search.includes("e2e")) {
     paintat: (x, y, kind, val) => { editBrush = kind === "ground" ? { kind: "ground", g: val } : { kind: "prop", type: val }; paintTile(x, y); return { ground: world.ground[world.idx(x, y)], prop: world.props[world.idx(x, y)] && world.props[world.idx(x, y)].type }; }, // test: optimistic paint
     placebuilding: (x, y, model) => { const n0 = world.houses.length; applyBuildingEdit({ x, y, foot: 3, model, face: "sw" }); return { before: n0, after: world.houses.length, solid: world.isSolid(x, y) }; }, // test: client-side building apply
     pathto: (x, y) => { const p = findPath(Math.round(player.gx), Math.round(player.gy), x, y); return p ? { len: p.length, end: p[p.length - 1] } : null; }, // test: tap-to-walk pathfinder route
+    addnpc: (x, y, key) => { const n0 = world.npcs.length; applyNpcEdit({ add: true, x, y, key }); return { before: n0, after: world.npcs.length, name: world.npcs[world.npcs.length - 1] && world.npcs[world.npcs.length - 1].name }; }, // test: client-side NPC add
     maploading: () => !!env.mapLoading, // test: is the map-switch loading veil up
     dbgload: () => ({ sw: !!(net.switching && net.switching()), sh: net.selfHealth(), cm: clientMap, rm: mapReadyMap, ml: !!env.mapLoading }), // test: loading-veil internals
     editcursor: () => env.editCursor, // test: admin editor target indicator

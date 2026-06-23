@@ -35,6 +35,7 @@ const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump", "fence"]
 let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} (or null to clear the prop)
 let BUILD_OVERRIDES = []; // [{x,y,foot,model,face}] admin-placed buildings (Stage 2)
 let REMOVED = []; // [{t:"bld"|"npc", x, y}] admin-deleted CORE buildings / NPCs (re-applied at boot)
+let NPC_ADDED = []; // [{x,y,key}] admin-placed NPCs from NPC_ROSTER
 const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3 }; // valid models -> footprint
 function applyOverride(o) {
   if (!WORLD.inBounds(o.x, o.y)) return false;
@@ -43,16 +44,17 @@ function applyOverride(o) {
   if (o.p !== undefined) WORLD.props[i] = (o.p && o.p.type) ? { type: o.p.type, variant: (o.p.variant | 0), hp: 3 } : null;
   return true;
 }
-function persistOverrides() { store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED }, 1).catch(() => {}); }
+function persistOverrides() { store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }, 1).catch(() => {}); }
 store.loadWorld(WORLD_SEED).then((w) => { // store parses mutations; supports legacy array (tiles-only) + {tiles,buildings}
   if (!w || !w.mutations) return;
   const mut = w.mutations;
   if (Array.isArray(mut)) TILE_OVERRIDES = mut;
-  else { TILE_OVERRIDES = Array.isArray(mut.tiles) ? mut.tiles : []; BUILD_OVERRIDES = Array.isArray(mut.buildings) ? mut.buildings : []; REMOVED = Array.isArray(mut.removed) ? mut.removed : []; }
+  else { TILE_OVERRIDES = Array.isArray(mut.tiles) ? mut.tiles : []; BUILD_OVERRIDES = Array.isArray(mut.buildings) ? mut.buildings : []; REMOVED = Array.isArray(mut.removed) ? mut.removed : []; NPC_ADDED = Array.isArray(mut.npcs) ? mut.npcs : []; }
   for (const o of TILE_OVERRIDES) applyOverride(o);
   for (const b of BUILD_OVERRIDES) WORLD.addBuilding(b);
   for (const r of REMOVED) { if (r.t === "npc") WORLD.removeNpc(r.x, r.y); else WORLD.removeBuilding(r.x, r.y); } // re-apply core deletions
-  if (TILE_OVERRIDES.length || BUILD_OVERRIDES.length || REMOVED.length) console.log(`world: applied ${TILE_OVERRIDES.length} tile + ${BUILD_OVERRIDES.length} building + ${REMOVED.length} removal edits`);
+  for (const n of NPC_ADDED) WORLD.addNpc(n.x, n.y, n.key); // re-place admin NPCs
+  if (TILE_OVERRIDES.length || BUILD_OVERRIDES.length || REMOVED.length || NPC_ADDED.length) console.log(`world: applied ${TILE_OVERRIDES.length} tile + ${BUILD_OVERRIDES.length} building + ${REMOVED.length} removal + ${NPC_ADDED.length} npc edits`);
 }).catch(() => {});
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
@@ -605,16 +607,24 @@ class MytharusRoom extends Room {
       persistOverrides();
       this.broadcast("buildingedit", b);
     });
-    this.onMessage("admin_setnpc", (client, m) => { // admin: delete an NPC (server-gated)
+    this.onMessage("admin_setnpc", (client, m) => { // admin: place or delete an NPC (server-gated)
       const key = this.acctKeys.get(client.sessionId);
       if (!key || !ADMINS.has(key) || this.world !== WORLD) return;
       const x = m.x | 0, y = m.y | 0;
-      if (!m.remove || !WORLD.inBounds(x, y)) return;
-      const n = WORLD.removeNpc(x, y);
-      if (!n) return;
-      REMOVED.push({ t: "npc", x: n.x, y: n.y });
+      if (!WORLD.inBounds(x, y)) return;
+      if (m.remove) {
+        const n = WORLD.removeNpc(x, y);
+        if (!n) return;
+        REMOVED.push({ t: "npc", x: n.x, y: n.y });
+        persistOverrides();
+        this.broadcast("npcedit", { remove: true, x: n.x, y: n.y });
+        return;
+      }
+      const npcKey = String(m.npc || "");
+      if (!WORLD.addNpc(x, y, npcKey)) return;                                   // unknown roster key -> reject
+      NPC_ADDED.push({ x, y, key: npcKey });
       persistOverrides();
-      this.broadcast("npcedit", { remove: true, x: n.x, y: n.y });
+      this.broadcast("npcedit", { add: true, x, y, key: npcKey });
     });
     this.onMessage("econ_query", (client) => {
       if (this._flood(client)) return;
@@ -894,13 +904,13 @@ class MytharusRoom extends Room {
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED }); // admin flag + current tile + building edits
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }); // admin flag + current tile + building edits
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
       p.coins = 0; // guests have no economy (can't buy/sell/persist)
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED }); // guests see edits, can't make them
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }); // guests see edits, can't make them
     }
     this.state.players.set(client.sessionId, p);
     p._mobGraceUntil = Date.now() + MOB_ENTRY_GRACE; // mobs ignore you for a moment so they don't pounce the instant you arrive on a map

@@ -21,11 +21,13 @@ const paint = await page.evaluate(() => window.__dbg.paintat(45, 45, "ground", 1
 const hasBld = await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].some((x) => x.textContent.includes("Bank"))); // Stage 2 palette
 const place = await page.evaluate(() => window.__dbg.placebuilding(30, 30, "store"));      // Stage 2: client-side building apply
 const hasRmNpc = await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].some((x) => x.textContent.includes("Remove NPC"))); // 1493
+const hasAddNpc = await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].some((x) => x.textContent.includes("+ NPC"))); // 1505
+const npcAdd = await page.evaluate(() => window.__dbg.addnpc(45, 45, "bjorn"));
 await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].find((x) => x.textContent.includes("Bank")).click()); // building brush -> footprint indicator
 await page.mouse.move(660, 300); await page.waitForTimeout(180); // indicator should follow the cursor in edit mode
 const cur = await page.evaluate(() => window.__dbg.editcursor());
 await page.screenshot({ path: "/tmp/editor.png" });
-console.log(`button before=${btnBefore} after=${btnAfter} | palette=${paletteVisible} | paint=${JSON.stringify(paint)} | bldSwatch=${hasBld} | place=${JSON.stringify(place)} | rmNpcSwatch=${hasRmNpc} | editCursor=${JSON.stringify(cur)}`);
-const ok = !btnBefore && btnAfter === true && paletteVisible && paint.ground === 1 && hasBld && place.after === place.before + 1 && place.solid && hasRmNpc && cur && typeof cur.x === "number";
-console.log(ok ? "✓ admin editor: button gated, palette+paint+building+place, Remove-NPC brush, target indicator" : "✗ editor broken");
+console.log(`button before=${btnBefore} after=${btnAfter} | palette=${paletteVisible} | paint=${JSON.stringify(paint)} | bldSwatch=${hasBld} | place=${JSON.stringify(place)} | rmNpc=${hasRmNpc} addNpc=${hasAddNpc} npcAdd=${JSON.stringify(npcAdd)} | editCursor=${JSON.stringify(cur)}`);
+const ok = !btnBefore && btnAfter === true && paletteVisible && paint.ground === 1 && hasBld && place.after === place.before + 1 && place.solid && hasRmNpc && hasAddNpc && npcAdd.after === npcAdd.before + 1 && npcAdd.name === "Bjorn the Woodcutter" && cur && typeof cur.x === "number";
+console.log(ok ? "✓ admin editor: palette+paint+building, Remove/Add-NPC, target indicator" : "✗ editor broken");
 await b.close(); process.exit(ok ? 0 : 1);

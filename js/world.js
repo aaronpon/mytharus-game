@@ -97,6 +97,17 @@ export const CROPS = {
   hotpepper:  { name: "Hot Pepper", kind: "bush",  stages: 5, daysPerStage: 1, sell: 145, seed: 42, color: "#d63a2a" },
 };
 
+// roster the admin editor can re-place (teachers keep their role + tool-gift so onboarding still works) + a plain villager
+export const NPC_ROSTER = {
+  elder:    { name: "Elder Rowan",         role: "tutor",       look: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" }, beard: true },
+  maren:    { name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } },
+  bjorn:    { name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],  look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
+  doran:    { name: "Doran the Miner",      role: "mining",      tools: ["pick"], look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
+  wren:     { name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],  look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
+  pol:      { name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
+  villager: { name: "Villager",             role: "villager",    look: { skin: "#c8a070", hair: "#6a4a2a", hairStyle: "short", shirt: "#7a6aa0", pants: "#4a4658" } },
+};
+
 export class World {
   constructor(width, height, seed) {
     this.w = width;
@@ -149,6 +160,12 @@ export class World {
     for (let i = 0; i < this.npcs.length; i++) { const n = this.npcs[i], d = Math.abs(n.x - x) + Math.abs(n.y - y); if (d < bd) { bd = d; bi = i; } }
     if (bi < 0) return null;
     const n = this.npcs[bi]; this.npcs.splice(bi, 1); return n;
+  }
+  // place a roster NPC at (x,y); returns it or null. Teachers carry their role/tools so they still teach + gift.
+  addNpc(x, y, key) {
+    const r = NPC_ROSTER[key]; if (!r || !this.npcs) return null;
+    const n = { x, y, name: r.name, role: r.role, tools: r.tools, give: r.give, look: r.look, beard: r.beard };
+    this.npcs.push(n); return n;
   }
 
   generate() {

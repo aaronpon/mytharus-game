@@ -84,14 +84,20 @@ test("admin removes a CORE building + an NPC -> broadcast + persisted + sent to 
   assert.ok(bEdits.some((o) => o.remove), "core building removal broadcast");
   assert.ok(nEdits.some((o) => o.remove), "npc removal broadcast");
 
+  admin.send("admin_setnpc", { add: true, x: 50, y: 50, npc: "bjorn" }); // add an NPC back
+  await wait(400);
+  assert.ok(nEdits.some((o) => o.add && o.key === "bjorn"), "npc add broadcast");
+
   const w = await store.loadWorld(1337);
   assert.ok(Array.isArray(w.mutations.removed) && w.mutations.removed.some((r) => r.t === "bld"), "core building removal persisted");
   assert.ok(w.mutations.removed.some((r) => r.t === "npc"), "npc removal persisted");
+  assert.ok(Array.isArray(w.mutations.npcs) && w.mutations.npcs.some((n) => n.key === "bjorn"), "npc add persisted");
 
   const viewer = await join("viewer3");
   let we = null; viewer.onMessage("worldedit", (d) => we = d);
   await wait(500);
   assert.ok(we && Array.isArray(we.removed) && we.removed.length >= 2, "new client receives the removals");
+  assert.ok(Array.isArray(we.npcs) && we.npcs.some((n) => n.key === "bjorn"), "new client receives the added NPC");
 
   await admin.leave(); await viewer.leave();
 });
