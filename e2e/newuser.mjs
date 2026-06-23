@@ -27,5 +27,9 @@ console.log("NEW-USER STATE:", JSON.stringify(state));
 await page.click("#quests-btn").catch(() => {}); await page.waitForTimeout(500);
 const quests = await page.evaluate(() => ((document.getElementById("quests-body") || {}).textContent || "").replace(/\s+/g, " ").trim().slice(0, 400));
 console.log("QUESTS PANEL:", quests || "(empty)");
-await page.screenshot({ path: "/tmp/nu-quests.png" });
+await page.click("#quests-close").catch(() => {}); await page.waitForTimeout(500);
+await page.screenshot({ path: "/tmp/nu-arrow.png" }); // should show the yellow guidance arrow above the player
+const meet = await page.evaluate(() => window.__dbg.talk("Bjorn"));
+const tools = await page.evaluate(() => window.__dbg.tools());
+console.log("after meeting Bjorn:", JSON.stringify(meet), "| tools now:", JSON.stringify(tools));
 await b.close();

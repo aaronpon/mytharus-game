@@ -501,14 +501,20 @@ const inv = {
 const SELL = { wood: 8, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
 
 // ---- quests (B): a tutorial chain + daily quests, driven by questHook() events ----
+// Onboarding chain: each skill is gated behind MEETING its teacher (who hands you the tool), so a new
+// player is always sent somewhere concrete. `target` drives the on-screen guidance arrow.
 const TUTORIAL = [
-  { event: "chop", desc: "Chop down a tree (equip 🪓 Axe, tap a tree)", gold: 30 },
-  { event: "mine", desc: "Mine a rock (equip ⛏️ Pick)", gold: 30 },
-  { event: "plant", desc: "Plant a seed (equip 🌱 Seeds)", gold: 20 },
-  { event: "water", desc: "Water a crop (equip 🪣 Water)", gold: 20 },
+  { event: "meet", who: "Bjorn the Woodcutter", desc: "Visit Bjorn the Woodcutter for an 🪓 axe", gold: 10, target: { npc: "Bjorn the Woodcutter" } },
+  { event: "chop", desc: "Chop down a tree (tap a tree)", gold: 30, target: { prop: "tree" } },
+  { event: "meet", who: "Doran the Miner", desc: "Visit Doran the Miner for a ⛏️ pick", gold: 10, target: { npc: "Doran the Miner" } },
+  { event: "mine", desc: "Mine a rock", gold: 30, target: { prop: "rock" } },
+  { event: "meet", who: "Maren the Farmer", desc: "Visit Maren the Farmer for a hoe, seeds + watering can", gold: 10, target: { npc: "Maren the Farmer" } },
+  { event: "plant", desc: "Till soil + plant a seed", gold: 20 },
+  { event: "water", desc: "Water your crop", gold: 20 },
   { event: "harvest", desc: "Harvest a ripe crop", gold: 45 },
-  { event: "fish", desc: "Catch a fish at the dock (equip 🎣 Rod)", gold: 40 },
-  { event: "cook", desc: "Cook food at a campfire (press C near flint+wood)", gold: 45 },
+  { event: "meet", who: "Wren the Fisher", desc: "Visit Wren the Fisher for a 🎣 rod", gold: 10, target: { npc: "Wren the Fisher" } },
+  { event: "fish", desc: "Catch a fish at the dock", gold: 40, target: { tile: "dock" } },
+  { event: "cook", desc: "Cook food at a campfire (press C near flint + wood)", gold: 45 },
   { event: "kill", desc: "Defeat a monster", gold: 70 },
 ];
 const DAILY_POOL = [
@@ -553,10 +559,11 @@ function rollDailies(day) {
   });
   quests.dailyDay = day;
 }
-questHook = (event) => {
+questHook = (event, detail) => {
   if (event in player.stats) { player.stats[event]++; checkBadges(); } // lifetime totals -> badges
   const step = TUTORIAL[quests.tutorialStep];
-  if (step && step.event === event) {
+  if (step && step.event === event && (!step.who || step.who === detail)) { // "meet" steps require the right NPC
+
     inv.money += step.gold; quests.tutorialStep++;
     toast(`✅ ${step.desc.split(" (")[0]} (+$${step.gold})`);
     floatText(player.gx, player.gy, `+$${step.gold}`, "#ffe14a"); updateHud();
@@ -1222,13 +1229,34 @@ function drawMinimap() {
   mmx.beginPath(); mmx.arc(player.gx * sx, player.gy * sy, 3.2, 0, 7); mmx.fill(); mmx.stroke();
 }
 
+// onboarding: resolve the current tutorial step's target cell (teacher NPC, or nearest resource) for the arrow
+let _qaT = null, _qaAt = 0;
+function questTargetPos() {
+  if (inside || !started) return null;
+  const step = TUTORIAL[quests.tutorialStep];
+  if (!step || !step.target) return null;
+  const now = performance.now();
+  if (_qaT && now - _qaAt < 400) return _qaT; // cache ~0.4s (the prop scan is the only cost)
+  _qaAt = now; const tg = step.target;
+  if (tg.npc) { const n = (world.npcs || []).find((x) => x.name === tg.npc); _qaT = n ? { x: n.x, y: n.y } : null; return _qaT; }
+  let best = null, bd = 1e9; const cx = Math.round(player.gx), cy = Math.round(player.gy), R = 30;
+  for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
+    if (!activeWorld.inBounds(x, y)) continue;
+    let m = false;
+    if (tg.prop) { const p = activeWorld.props[activeWorld.idx(x, y)]; m = !!(p && p.type === tg.prop); }
+    else if (tg.tile === "dock") m = activeWorld.ground[activeWorld.idx(x, y)] === T.DOCK;
+    if (m) { const d = (x - cx) * (x - cx) + (y - cy) * (y - cy); if (d < bd) { bd = d; best = { x, y }; } }
+  }
+  _qaT = best; return best;
+}
+
 // ---------------- update ----------------
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (started && !connLost) { update(dt); } // freeze the world while reconnecting (online-only)
-  env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username;
+  env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username; env.questArrow = questTargetPos();
   renderer.draw(activeWorld, cam, player, env);
   drawMinimap();
   requestAnimationFrame(loop);
@@ -2077,6 +2105,7 @@ function talkToNpc() {
   if (npc.tools) { for (const t of npc.tools) { if (giveTool(t)) gave.push((TOOLS.find((x) => x.id === t) || {}).lbl || t); ensureInHotbar(t); } buildHotbar(); updateHotbar(); } // place each tool on the bar (even already-owned ones not currently slotted)
   if (gave.length) { intro.push(`Here — take the ${gave.join(" + ")}. ${teach[0]}`); playSfx("coin"); flash(`Received: ${gave.join(", ")}`); }
   else intro.push(`Back again? ${teach[0]}`);
+  if (questHook) questHook("meet", npc.name); // advance the onboarding "Visit <teacher>" step
   openDialog(npc.name, intro, [
     { label: `Teach me ${npc.role}.`, reply: teach },
     { label: "Farewell.", reply: null },
@@ -2948,7 +2977,7 @@ if (location.search.includes("e2e")) {
     hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
     give: (id) => giveTool(id), // tools only (no economic value — gathering is node-gated server-side)
     others: () => (env.remotePlayers || []).map((o) => ({ id: o.id, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100 })), // extrapolated remote positions
-    talk: (name) => { const n = (world.npcs || []).find((x) => x.name && x.name.toLowerCase().includes(name.toLowerCase())); if (n && n.tools) n.tools.forEach((t) => { giveTool(t); ensureInHotbar(t); }); return n ? { npc: n.name, tools: n.tools } : null; }, // the REAL teacher-gift path (giveTool + hotbar place)
+    talk: (name) => { const n = (world.npcs || []).find((x) => x.name && x.name.toLowerCase().includes(name.toLowerCase())); if (n && n.tools) n.tools.forEach((t) => { giveTool(t); ensureInHotbar(t); }); if (n && questHook) questHook("meet", n.name); return n ? { npc: n.name, tools: n.tools, step: quests.tutorialStep, tracker: trackerEl.textContent } : null; }, // teacher-gift + meet-advance
     clearbar: () => { for (let i = 0; i < hotbarSlots.length; i++) hotbarSlots[i] = null; saveHotbarSlots(); buildHotbar(); }, // test: empty the hotbar
     bank: () => { inv.wood = (inv.wood || 0) + 50; inv.stone = (inv.stone || 0) + 30; inv.bank = inv.bank || {}; inv.bank.flint = (inv.bank.flint || 0) + 12; renderBank(); bankEl.classList.remove("hidden"); }, // test: open the vault with sample items
     buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy

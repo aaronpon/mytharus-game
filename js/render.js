@@ -631,11 +631,29 @@ export class Renderer {
 
     // ---- section edge arrows (only when the camera locks per-section) ----
     if (env.exits) this._sectionArrows(env, cam);
+    if (env.questArrow) this._questArrow(cam, player, env); // onboarding guidance arrow toward the current objective
     // "loading" fade when entering a new section
     if (env.secFlash > 0) {
       ctx.fillStyle = `rgba(6,8,6,${Math.min(0.82, env.secFlash * 1.7)})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
+  }
+
+  // onboarding: a bobbing yellow arrow above the player's head, rotated to point toward the current
+  // quest objective (a teacher NPC or the nearest resource). env.questArrow = the target grid cell.
+  _questArrow(cam, player, env) {
+    const t = env.questArrow, ctx = this.ctx, z = cam.zoom;
+    const pw = gridToWorld(player.gx, player.gy), ps = cam.worldToScreen(pw.x, pw.y);
+    const tw = gridToWorld(t.x, t.y), ts = cam.worldToScreen(tw.x, tw.y);
+    const ang = Math.atan2(ts.y - ps.y, ts.x - ps.x);
+    const bob = Math.sin((env.tNow || 0) / 150) * 4 * z;
+    const cx = ps.x, cy = ps.y - 54 * z + bob; // float above the player's head
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang);
+    const s = 13 * z;
+    ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.55, s * 0.8); ctx.lineTo(-s * 0.15, 0); ctx.lineTo(-s * 0.55, -s * 0.8); ctx.closePath();
+    ctx.fillStyle = "rgba(255,221,64,0.96)"; ctx.fill();
+    ctx.strokeStyle = "rgba(40,30,8,0.9)"; ctx.lineWidth = Math.max(1.5, 2 * z); ctx.lineJoin = "round"; ctx.stroke();
+    ctx.restore();
   }
 
   // floor decals (pulsing chevrons painted on the ground) at the piece edges that lead
