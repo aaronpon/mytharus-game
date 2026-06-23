@@ -851,6 +851,15 @@ export class Renderer {
       this.box(cx + 3 * z, cy - 11 * z, z, 6, "#555049", 0.3, true); // small chimney
       return;
     }
+    if (p.type === "pyramid") { // stepped sandstone pyramid — a deep-Dunes landmark
+      this._shadow(cx, cy, z, 26);
+      const tiers = [[1.7, 7], [1.34, 7], [1.0, 7], [0.66, 7], [0.32, 7]];
+      const sand = ["#d6b06e", "#cda561", "#c39a55", "#b98e4a", "#b08442"];
+      let base = 0;
+      for (let i = 0; i < tiers.length; i++) { this.box(cx, cy - base * z, z, tiers[i][1], sand[i], tiers[i][0], true); base += tiers[i][1] - 1; }
+      const ctx = this.ctx; ctx.fillStyle = "#241a10"; ctx.fillRect(cx - 2 * z, cy - 6 * z, 4 * z, 6 * z); // dark doorway at the base
+      return;
+    }
     if (p.type === "crate") {
       this._shadow(cx, cy, z, 6);
       this.box(cx, cy, z, 8, "#9c7142", 0.66, true);

@@ -21,6 +21,11 @@ export const MOB_TYPES = {
   giant:   { speed: 1.3, aggro: 5.5, hp: 220, dmg: 34, attackCd: 1.9, meat: 5, label: "Giant",    blood: "#b08a6a" },
   dragon:  { speed: 2.6, aggro: 8.0, hp: 320, dmg: 45, attackCd: 1.3, meat: 6, label: "Dragon",   blood: "#a83a2a" },
   demon:   { speed: 2.8, aggro: 8.0, hp: 180, dmg: 38, attackCd: 1.1, meat: 4, label: "Demon",    blood: "#8a2a1e" },
+  // ---- desert mobs (deep Dunes) ----
+  scarab:   { speed: 2.5, aggro: 5.5, hp: 22,  dmg: 6,  attackCd: 1.0, meat: 0, label: "Scarab",         blood: "#3a586a" },
+  scorpion: { speed: 2.2, aggro: 6.0, hp: 42,  dmg: 13, attackCd: 1.1, meat: 1, label: "Giant Scorpion", blood: "#b88840" },
+  bandit:   { speed: 2.3, aggro: 6.5, hp: 58,  dmg: 14, attackCd: 1.0, meat: 2, label: "Desert Bandit",  blood: "#9a7340" },
+  mummy:    { speed: 1.3, aggro: 5.5, hp: 80,  dmg: 16, attackCd: 1.5, meat: 2, label: "Mummy",          blood: "#d8cdb0" },
 };
 
 // per-biome spawn tables (server spawns each room's biome). Town is mostly safe farm
@@ -36,6 +41,10 @@ export const BIOME_SPAWN = { // counts ~halved (user: "too many mobs")
   wild1:      { skeleton: 3, zombie: 2, wolf: 2, snake: 1 },
   wild2:      { zombie: 4, skeleton: 3, bear: 1, slime: 2 },
   wild3:      { demon: 1, giant: 1, golem: 1, zombie: 3, skeleton: 2 }, // deep-wild horde
+  // deeper Dunes (south chain) — escalates each level
+  desert1:    { scarab: 4, scorpion: 2, snake: 1 },
+  desert2:    { scorpion: 3, bandit: 2, scarab: 2, snake: 1 },
+  desert3:    { mummy: 2, bandit: 3, scorpion: 2 }, // tomb horde
 };
 
 // legacy flat list (used by the offline single-player client)

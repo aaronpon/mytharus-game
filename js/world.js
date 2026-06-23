@@ -378,6 +378,13 @@ export class World {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.DGRASS;
     }
 
+    // ---- a sand-swallowed passage SOUTH into the deeper Dunes (separate chained worlds via makeDeepMap) ----
+    this.deepDuneMouth = { x: 40, y: 77 };       // step in to descend deeper south
+    this.deepDuneMouthOut = { x: 40, y: 76 };    // where you return
+    for (let y = 75; y <= 78; y++) for (let x = 38; x <= 42; x++) if (this.inBounds(x, y)) {
+      const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER || this.ground[i] === T.DOCK) this.ground[i] = T.SAND;
+    }
+
     // ---- Maren's fenced farm (cows + chickens roam inside; she works here), just south of her cottage ----
     this.farm = { x0: 33, y0: 48, x1: 39, y1: 54, gate: { x: 36, y: 48 } };
     {
@@ -621,7 +628,8 @@ export function makeDeepMap(kind, level) {
     if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { props[i] = { type: "rock", hp: 8, variant: (x + y) % 4, ore: null }; continue; } // wall ring
     const r = ch(x, y, 7);
     if (desert) {
-      if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
+      if (r < 0.05) props[i] = { type: "cactus", variant: (ch(x, y, 3) * 3) | 0 };
+      else if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
     } else {
       if (r < 0.12 + level * 0.05) props[i] = { type: "tree", variant: (ch(x, y, 3) * 4) | 0 }; // dense forest, denser deeper
       else if (r > 0.93) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
@@ -634,12 +642,16 @@ export function makeDeepMap(kind, level) {
   const deeper = level < 3 ? { x: cx, y: desert ? h - 2 : 1 } : null; // step here -> next level (none at L3)
   const clear = (px, py) => { for (let yy = py - 1; yy <= py + 1; yy++) for (let xx = px - 2; xx <= px + 2; xx++) if (inBounds(xx, yy)) props[idx(xx, yy)] = null; };
   clear(back.x, back.y); clear(spawnInside.x, spawnInside.y); if (deeper) clear(deeper.x, deeper.y);
+  if (desert) { // a pyramid landmark off to one side, on a cleared sandy plaza
+    const px = (w * 0.3) | 0, py = (h * 0.5) | 0;
+    clear(px, py); props[idx(px, py)] = { type: "pyramid" };
+  }
   return {
     kind: "deep", isCave: true, isDeep: true, deepKind: kind, deepLevel: level, w, h, ground, props, crops: new Map(),
     exit: back, back, spawnInside, deeper, caveExit: back,
     idx, inBounds,
     isWater() { return false; },
-    isSolid(x, y) { if (!inBounds(x, y)) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall" || p.type === "pyramid")); },
+    isSolid(x, y) { if (!inBounds(x, y)) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "wall" || p.type === "pyramid" || p.type === "cactus")); },
     hitProp(x, y) {
       if (!inBounds(x, y)) return null;
       const i = idx(x, y), p = props[i];

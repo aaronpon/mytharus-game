@@ -294,6 +294,80 @@ export const MOB_MODELS = {
       [2, 0, 3, 3, 0, 4, "d"], [2, 0, 4, 2, 0, 5, "d"],   // barbed tail
     ],
   },
+  // ---- desert mobs (deep Dunes, RuneScape-flavoured) ----
+  scarab: { // low iridescent beetle with a gold horn
+    scale: 0.7,
+    palette: { c: "#283a48", h: "#33586a", l: "#5fa6bc", s: "#161f27", g: "#c89a38", k: "#10161c", e: "#0a0a0a" },
+    boxes: [
+      [0, 1, 0, 0, 1, 0, "k"], [0, 3, 0, 0, 3, 0, "k"], [0, 5, 0, 0, 5, 0, "k"], // left legs
+      [4, 1, 0, 4, 1, 0, "k"], [4, 3, 0, 4, 3, 0, "k"], [4, 5, 0, 4, 5, 0, "k"], // right legs
+      [1, 1, 1, 3, 6, 2, "c"],            // carapace base
+      [1, 2, 2, 3, 5, 3, "c"],            // domed shell
+      [1, 2, 3, 3, 5, 3, "h"],            // iridescent top
+      [2, 2, 3, 2, 5, 3, "s"],            // elytra split (dark centre line)
+      [1, 3, 3, 1, 4, 3, "l"], [3, 3, 3, 3, 4, 3, "l"], // teal sheen highlights
+      [1, 6, 1, 3, 7, 2, "c"],            // head
+      [2, 7, 2, 2, 8, 3, "g"],            // gold horn (forward + up)
+      [1, 6, 2, 1, 6, 2, "e"], [3, 6, 2, 3, 6, 2, "e"], // eyes
+    ],
+  },
+  scorpion: { // narrow segmented body, big raised claws out front, a tail arching high to a red stinger
+    scale: 0.9,
+    palette: { t: "#b88840", d: "#7a5828", l: "#d8aa5c", k: "#3a2a14", c: "#caa050", s: "#9a1f16", e: "#0a0a0a" },
+    boxes: [
+      [0, 3, 0, 0, 3, 0, "k"], [0, 4, 0, 0, 4, 0, "k"], [0, 5, 0, 0, 5, 0, "k"], // left legs
+      [4, 3, 0, 4, 3, 0, "k"], [4, 4, 0, 4, 4, 0, "k"], [4, 5, 0, 4, 5, 0, "k"], // right legs
+      [1, 2, 1, 3, 6, 2, "t"],            // abdomen
+      [1, 2, 2, 3, 6, 2, "l"],            // lit top
+      [1, 3, 2, 3, 3, 2, "d"], [1, 5, 2, 3, 5, 2, "d"], // segment seams
+      [1, 6, 1, 3, 8, 2, "t"],            // head/thorax (front)
+      [0, 7, 1, 0, 8, 1, "t"], [4, 7, 1, 4, 8, 1, "t"], // pincer arms out to the sides
+      [0, 8, 1, 1, 9, 2, "c"], [3, 8, 1, 4, 9, 2, "c"], // big raised claws (pincers)
+      [0, 9, 2, 0, 9, 2, "d"], [4, 9, 2, 4, 9, 2, "d"], // claw pincer-gap shadow
+      [2, 1, 2, 2, 1, 4, "t"],            // tail rising at the back
+      [2, 1, 4, 2, 2, 5, "t"],            // tail apex (high over the back)
+      [2, 2, 5, 2, 3, 5, "t"],            // tail curling forward
+      [2, 3, 4, 2, 3, 5, "s"],            // red stinger (down-forward)
+      [1, 7, 2, 1, 7, 2, "e"], [3, 7, 2, 3, 7, 2, "e"], // eyes
+    ],
+  },
+  mummy: { // bandaged humanoid, shambling arms forward, glowing eyes (built like the zombie)
+    scale: 1.0,
+    palette: { b: "#d8cdb0", d: "#a89a78", l: "#ece4cc", g: "#8a7c5c", e: "#6ad0e0", k: "#3a3020" },
+    boxes: [
+      [1, 2, 0, 1, 3, 3, "b"], [3, 2, 0, 3, 3, 3, "b"], // legs
+      [1, 2, 0, 1, 3, 0, "d"], [3, 2, 0, 3, 3, 0, "d"], // feet
+      [1, 2, 3, 3, 4, 8, "b"],            // torso
+      [2, 2, 5, 2, 4, 5, "g"], [1, 3, 6, 3, 3, 6, "g"], // bandage-gap shadows
+      [1, 4, 7, 3, 4, 8, "l"],            // lit chest
+      [0, 2, 5, 0, 5, 7, "b"], [4, 2, 5, 4, 5, 7, "b"], // arms reaching forward
+      [0, 5, 6, 0, 5, 6, "l"], [4, 5, 6, 4, 5, 6, "l"], // hands
+      [2, 1, 3, 2, 1, 6, "d"],            // a loose bandage strip dangling
+      [1, 2, 8, 3, 4, 11, "b"],           // head
+      [1, 2, 10, 3, 4, 10, "d"],          // wrap band
+      [1, 4, 9, 3, 4, 10, "l"],           // lit brow
+      [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"], // glowing eyes
+    ],
+  },
+  bandit: { // robed desert raider with a keffiyeh head-wrap + a raised curved blade
+    scale: 1.0,
+    palette: { r: "#9a7340", d: "#6e5028", l: "#b89058", h: "#3a4a5a", hd: "#28333f", s: "#c8a878", m: "#b9bec2", e: "#0a0a0a" },
+    boxes: [
+      [1, 2, 0, 3, 4, 3, "r"],            // flared robe base
+      [1, 2, 0, 3, 4, 0, "d"],            // hem shadow
+      [1, 2, 3, 3, 4, 8, "r"],            // tunic torso
+      [1, 2, 5, 3, 4, 5, "d"],            // belt
+      [1, 4, 6, 3, 4, 7, "l"],            // lit chest
+      [0, 2, 5, 0, 4, 8, "r"], [4, 2, 5, 4, 4, 8, "r"], // arms
+      [0, 4, 5, 0, 4, 5, "s"],            // left hand
+      [4, 2, 8, 4, 4, 12, "m"], [4, 4, 12, 5, 4, 13, "m"], // raised curved blade (right)
+      [1, 2, 8, 3, 4, 10, "s"],           // head (skin)
+      [1, 2, 10, 3, 4, 11, "h"],          // keffiyeh crown
+      [1, 2, 8, 1, 4, 10, "h"], [3, 2, 8, 3, 4, 10, "h"], // wrap side-drapes
+      [1, 4, 10, 3, 4, 11, "hd"],         // wrap front band
+      [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"], // eyes (face slit)
+    ],
+  },
 };
 
 // Leg height per model: voxels with z < legH are treated as LEGS and animated into a
@@ -301,6 +375,7 @@ export const MOB_MODELS = {
 export const LEG_H = {
   wolf: 4, boar: 2, bear: 3, chicken: 2, cow: 3, sheep: 2, rabbit: 1, slime: 0, snake: 0,
   skeleton: 3, zombie: 3, golem: 4, giant: 6, dragon: 2, demon: 4,
+  scarab: 1, scorpion: 1, mummy: 3, bandit: 3,
 };
 
 // NPC voxel models (rendered via voxelSprite, face=2). Front faces LOW model-y (the camera).

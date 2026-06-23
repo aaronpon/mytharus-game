@@ -32,7 +32,7 @@ const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
-const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Deep Wild I", "wild2": "Deep Wild II", "wild3": "Deep Wild III" };
+const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Deep Wild I", "wild2": "Deep Wild II", "wild3": "Deep Wild III", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
 let lastMapName = "";
 function updateMapName() {
   const el = document.getElementById("map-name"); if (!el) return;
@@ -1056,6 +1056,7 @@ function checkDoor() {
     if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCave(); return; } // step into the cave mouth
     if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
     if (world.deepWildMouth && px === world.deepWildMouth.x && py === world.deepWildMouth.y) { caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.deepWildMouthOut.x, y: world.deepWildMouthOut.y }; enterDeep("wild", 1); return; } // the path deeper north
+    if (world.deepDuneMouth && px === world.deepDuneMouth.x && py === world.deepDuneMouth.y) { caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.deepDuneMouthOut.x, y: world.deepDuneMouthOut.y }; enterDeep("desert", 1); return; } // the passage deeper south
   } else if (activeInterior) {
     if (activeInterior.isDeep && activeInterior.deeper && px === activeInterior.deeper.x && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // descend a level
     if (px === activeInterior.exit.x && py === activeInterior.exit.y) { if (activeInterior.isDeep) deepBack(); else if (activeInterior.isCave) exitCave(); else exitHouse(); }
@@ -1100,7 +1101,7 @@ function deepBack() {
   if (lvl > 1) { enterDeep(kind, lvl - 1, true); }    // up one level, arriving at its descent point
   else {                                               // back out to the surface
     inside = false; activeInterior = null; activeWorld = world;
-    const r = caveReturn || { map: "1_0", x: world.deepWildMouthOut.x, y: world.deepWildMouthOut.y };
+    const r = caveReturn || (kind === "desert" ? { map: "1_2", x: world.deepDuneMouthOut.x, y: world.deepDuneMouthOut.y } : { map: "1_0", x: world.deepWildMouthOut.x, y: world.deepWildMouthOut.y });
     clientMap = r.map; placePlayer(r.x, r.y); player.facing = 0;
     if (net.connected) net.switchMap(r.map, r.x, r.y);
     playSfx("door"); env.secFlash = 0.6; flash("You climb back to the surface");
@@ -2944,7 +2945,7 @@ if (location.search.includes("e2e")) {
     buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy
     gear: () => ({ pickItems: (player.tools.pick ? 1 : 0) + (inv.picksOwned || []).length, picksOwned: [...(inv.picksOwned || [])], hasPickTool: !!player.tools.pick, pickTier: player.pickTier, money: inv.money }),
     deepstate: () => ({ kind: activeInterior && activeInterior.deepKind, lvl: activeInterior && activeInterior.deepLevel, inside, mobs: (env.mobs || []).length }), // test: report deep-map chain state
-    enterdeep: (lvl) => { enterDeep("wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into the deep wilderness chain
+    enterdeep: (kind, lvl) => { enterDeep(kind || "wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into a deep chain (wild|desert)
     deepstep: (dir) => { if (dir === "out") deepBack(); else if (activeInterior && activeInterior.isDeep) enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return window.__dbg.deepstate(); }, // "in" = descend, "out" = back up
   };
 }

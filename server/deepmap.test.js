@@ -16,7 +16,7 @@ before(async () => { gs = createServer(); await gs.listen(PORT); });
 after(async () => { await gs.gracefullyShutdown(false); });
 
 test("deep wild maps create their own rooms + spawn mobs", async () => {
-  for (const m of ["wild1", "wild2", "wild3"]) {
+  for (const m of ["wild1", "wild2", "wild3", "desert1", "desert2", "desert3"]) {
     const r = await new Client(URL).joinOrCreate("mytharus", { name: "Deep", token: sign("Deep"), map: m });
     await wait(500);
     assert.ok(r.state.mobs.size > 0, `${m} spawned mobs (got ${r.state.mobs.size})`);
