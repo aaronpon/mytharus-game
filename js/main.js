@@ -791,6 +791,7 @@ function handleTap(sx, sy) {
   if (fishing) return; // already casting — ignore taps until the fish lands
   const t = tileAt(sx, sy);
   if (!activeWorld.inBounds(t.x, t.y)) return;
+  if (editMode && mapAdmin && !inside) { paintTile(t.x, t.y); return; } // admin map editor: a tap paints the brush
   mouse.x = sx; mouse.y = sy;
   combatTarget = null; // any tap breaks the current auto-attack (re-set below only if you tapped a mob)
   // clicking ON an NPC's sprite -> walk over and talk. Tight screen hit-test (the drawn body box)
@@ -2485,6 +2486,36 @@ net.onDm = (m) => {
   else { addChat(`✉ ${m.from}`, m.text); playSfx("open"); flash(`✉ DM from ${m.from}`); } // received
 };
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
+
+// ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
+let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editorBuilt = false;
+function applyTileEdit(o) { // apply one override to the SURFACE world (the renderer reads world.ground/props each frame)
+  if (!world.inBounds(o.x, o.y)) return;
+  const i = world.idx(o.x, o.y);
+  if (o.g != null) world.ground[i] = o.g | 0;
+  if (o.p !== undefined) world.props[i] = (o.p && o.p.type) ? { type: o.p.type, variant: (o.p.variant | 0), hp: 3 } : null;
+}
+function paintTile(x, y) {
+  const b = editBrush;
+  const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
+  net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
+}
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.overrides) || []).forEach(applyTileEdit); if (mapAdmin) buildEditorUI(); };
+net.onTileEdit = (o) => applyTileEdit(o);
+function buildEditorUI() {
+  if (editorBuilt) return; editorBuilt = true;
+  const bar = document.createElement("div"); bar.id = "map-editor"; bar.className = "hidden";
+  const GROUNDS = [["Grass", T.GRASS, "#5a9a4a"], ["Sand", T.SAND, "#d8c98a"], ["Water", T.WATER, "#2b7fc0"], ["Dirt", T.DIRT, "#8a6a44"], ["Stone", T.STONE, "#9aa0a2"], ["Dark grass", T.DGRASS, "#3a5a36"], ["Snow", T.SNOW, "#e8eef2"]];
+  const PROPS = [["🌳 Tree", "tree"], ["🪨 Rock", "rock"], ["🌿 Bush", "bush"], ["🌵 Cactus", "cactus"]];
+  const mk = (label, on, bg) => { const el = document.createElement("button"); el.textContent = label; el.className = "me-swatch"; if (bg) { el.style.borderLeft = `10px solid ${bg}`; } el.onclick = () => { on(); [...bar.querySelectorAll(".me-swatch")].forEach((x) => x.classList.remove("on")); el.classList.add("on"); }; return el; };
+  for (const [lbl, g, bg] of GROUNDS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "ground", g }), bg));
+  for (const [lbl, type] of PROPS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "prop", type })));
+  bar.appendChild(mk("✕ Erase prop", () => (editBrush = { kind: "erase" })));
+  bar.firstChild.classList.add("on"); document.body.appendChild(bar);
+  const btn = document.createElement("button"); btn.id = "editor-btn"; btn.title = "Map Editor (admin)"; btn.textContent = "🛠️";
+  btn.onclick = () => { editMode = !editMode; bar.classList.toggle("hidden", !editMode); btn.classList.toggle("on", editMode); flash(editMode ? "🛠️ Edit mode ON — tap a tile to paint" : "Edit mode off"); };
+  const hud = document.getElementById("hud-right"); if (hud) hud.appendChild(btn);
+}
 net.onMarketNote = (m) => { // inventory already updated via the econ snapshot; just toast
   if (!m) return;
   const mt = m.item ? itemMeta(m.item) : null;
@@ -2987,5 +3018,7 @@ if (location.search.includes("e2e")) {
     deepstep: (dir) => { if (dir === "out") deepBack(); else if (activeInterior && activeInterior.isDeep) enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return window.__dbg.deepstate(); }, // "in" = descend, "out" = back up
     tp: (x, y) => { if (!inside) teleportTo(x, y); return window.__dbg.pos(); }, // test: teleport on the current surface
     walk: (k, ms) => new Promise((res) => { keys.add(k); setTimeout(() => { keys.delete(k); res(window.__dbg.deepstate ? window.__dbg.deepstate() : window.__dbg.pos()); }, ms || 600); }), // test: hold a movement key
+    editoradmin: () => { net.onWorldEdit({ isAdmin: true, overrides: [] }); return !!document.getElementById("editor-btn"); }, // test: simulate the admin flag -> the editor toolbar builds (server still gates real edits)
+    paintat: (x, y, kind, val) => { editBrush = kind === "ground" ? { kind: "ground", g: val } : { kind: "prop", type: val }; paintTile(x, y); return { ground: world.ground[world.idx(x, y)], prop: world.props[world.idx(x, y)] && world.props[world.idx(x, y)].type }; }, // test: optimistic paint
   };
 }

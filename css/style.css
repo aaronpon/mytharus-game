@@ -132,6 +132,11 @@ canvas#game {
 
 #hud-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
 #hud-right button { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; padding: 0; background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 7px; cursor: pointer; transition: border-color .12s; } /* uniform HUD icon buttons */
+#editor-btn.on { border-color: var(--accent); background: #2a3320; }
+/* admin map-editor palette (built dynamically, admin-only) */
+#map-editor { position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 5px; max-width: 92vw; justify-content: center; background: rgba(13,15,10,0.93); border: 1px solid var(--ui-edge); border-radius: 9px; padding: 7px; z-index: 40; box-shadow: 0 4px 14px #000a; }
+.me-swatch { background: var(--ui-bg); border: 1px solid var(--ui-edge); color: var(--ui-text); font-size: 12px; padding: 5px 9px; border-radius: 6px; cursor: pointer; }
+.me-swatch.on { border-color: var(--accent); background: #2a3320; }
 #hud-right button:hover { border-color: var(--accent); }
 #minimap { position: fixed; top: 54px; right: 10px; width: 144px; height: 144px; border: 2px solid var(--ui-edge); border-radius: 6px; background: #0d0f0a; z-index: 7; pointer-events: none; box-shadow: 0 2px 8px #0007; }
 @media (max-width: 640px) { #minimap { width: 104px; height: 104px; top: 48px; } }

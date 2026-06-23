@@ -16,6 +16,8 @@ export class Net {
     this.self = null;        // our sessionId
     this.onChat = null;      // (name, text) => void
     this.onSystem = null;    // (text) => void
+    this.onWorldEdit = null; // ({isAdmin, overrides}) => void  (sent on join to a surface map)
+    this.onTileEdit = null;  // (override) => void  (live admin paint broadcast)
   }
 
   // others: array of {id,x,y,facing,moving,name,equip,inside,health}, excluding self
@@ -54,6 +56,7 @@ export class Net {
   sendOnline() { if (this.connected && this.room) this.room.send("online", {}); }
   sendFriend(op, name) { if (this.connected && this.room) this.room.send("friend", { op, name }); }
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }
+  sendSetTile(o) { if (this.connected && this.room) this.room.send("admin_settile", o); } // admin map edit (server-gated)
   // the local player's server-authoritative marketplace coin balance (null if offline)
   selfCoins() {
     if (!this.connected || !this.room || !this.room.state) return null;
@@ -117,6 +120,8 @@ export class Net {
     room.onMessage("pvphit", (m) => { if (this.onPvpHit) this.onPvpHit(m.by); });
     room.onMessage("econ", (s) => { if (this.onEcon) this.onEcon(s); }); // authoritative inventory snapshot
     room.onMessage("market", (m) => { if (this.onMarket) this.onMarket(m.listings || []); });
+    room.onMessage("worldedit", (d) => { if (this.onWorldEdit) this.onWorldEdit(d); }); // admin flag + tile overrides
+    room.onMessage("tileedit", (o) => { if (this.onTileEdit) this.onTileEdit(o); });     // live admin paint
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
     room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
     room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });

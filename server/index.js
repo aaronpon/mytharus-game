@@ -26,6 +26,22 @@ const RECON_GRACE = Math.max(1, Number(process.env.MYTHARUS_RECON_GRACE) || 40);
 const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision); shared by all maps
 const CAVE_WORLD = makeCaveWorld();          // the standalone underground mine (its own room/world)
 const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of the Wilderness (its own room/world)
+
+// ---- admin map editing: sparse TILE OVERRIDES applied on top of the generated surface WORLD, persisted
+// in store's `world` table (mutations JSON). Inert unless MYTHARUS_ADMINS lists an account (server-side gate). ----
+const ADMINS = new Set((process.env.MYTHARUS_ADMINS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
+const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump"]); // props an admin may place
+let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} (or null to clear the prop)
+function applyOverride(o) {
+  if (!WORLD.inBounds(o.x, o.y)) return false;
+  const i = WORLD.idx(o.x, o.y);
+  if (o.g != null) WORLD.ground[i] = o.g | 0;
+  if (o.p !== undefined) WORLD.props[i] = (o.p && o.p.type) ? { type: o.p.type, variant: (o.p.variant | 0), hp: 3 } : null;
+  return true;
+}
+store.loadWorld(WORLD_SEED).then((w) => { // store parses mutations -> we keep TILE_OVERRIDES as an array
+  if (w && Array.isArray(w.mutations)) { TILE_OVERRIDES = w.mutations; for (const o of TILE_OVERRIDES) applyOverride(o); if (TILE_OVERRIDES.length) console.log(`world: applied ${TILE_OVERRIDES.length} admin tile edits`); }
+}).catch(() => {});
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
@@ -535,6 +551,22 @@ class MytharusRoom extends Room {
     this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_reorder", this.onEcon((p, a, m) => econ.reorder(a, m.order))); // cosmetic backpack slot positions (counts untouched)
+    // admin map editor: paint a surface tile (ground and/or prop). SERVER-AUTHORITATIVE admin gate.
+    this.onMessage("admin_settile", (client, m) => {
+      const key = this.acctKeys.get(client.sessionId);
+      if (!key || !ADMINS.has(key) || this.world !== WORLD) return; // only allowlisted admins, only the surface world
+      const x = m.x | 0, y = m.y | 0;
+      if (!WORLD.inBounds(x, y)) return;
+      const o = { x, y };
+      if (typeof m.g === "number" && m.g >= 0 && m.g <= 15) o.g = m.g | 0;          // ground tile id
+      if (m.p !== undefined) o.p = (m.p && PAINT_PROPS.has(m.p.type)) ? { type: m.p.type, variant: (m.p.variant | 0) } : null; // prop, or null to clear
+      if (o.g === undefined && o.p === undefined) return;
+      if (!applyOverride(o)) return;
+      const ex = TILE_OVERRIDES.find((t) => t.x === x && t.y === y);             // one merged entry per cell
+      if (ex) { if (o.g !== undefined) ex.g = o.g; if (o.p !== undefined) ex.p = o.p; } else TILE_OVERRIDES.push(o);
+      store.saveWorld(WORLD_SEED, TILE_OVERRIDES, 1).catch(() => {}); // store stringifies; pass the array
+      this.broadcast("tileedit", o);                                            // live to everyone in this surface room
+    });
     this.onMessage("econ_query", (client) => {
       if (this._flood(client)) return;
       const acct = this.accts.get(client.sessionId);
@@ -812,11 +844,13 @@ class MytharusRoom extends Room {
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES }); // admin flag + current tile edits
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
       p.coins = 0; // guests have no economy (can't buy/sell/persist)
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES }); // guests see edits, can't make them
     }
     this.state.players.set(client.sessionId, p);
     this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); // seed anti-teleport tracker
