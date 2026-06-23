@@ -101,3 +101,14 @@ test("admin removes a CORE building + an NPC -> broadcast + persisted + sent to 
 
   await admin.leave(); await viewer.leave();
 });
+
+test("a painted tile under a building survives only when applied after the building (1518 reorder)", async () => {
+  const { World } = await import("../js/world.js");
+  const i = new World(80, 80, 1337).idx(70, 70);
+  // OLD order (paint, then build) clobbers the tile -> this was the bug
+  const a = new World(80, 80, 1337); a.ground[i] = 1; a.addBuilding({ x: 69, y: 69, foot: 3, model: "store", face: "se" });
+  assert.notEqual(a.ground[i], 1, "paint-then-build clobbers the painted tile (documents the bug)");
+  // NEW order (build, then paint) keeps the tile -> the fix
+  const b = new World(80, 80, 1337); b.addBuilding({ x: 69, y: 69, foot: 3, model: "store", face: "se" }); b.ground[i] = 1;
+  assert.equal(b.ground[i], 1, "build-then-paint keeps the painted tile (the fix)");
+});

@@ -50,10 +50,10 @@ store.loadWorld(WORLD_SEED).then((w) => { // store parses mutations; supports le
   const mut = w.mutations;
   if (Array.isArray(mut)) TILE_OVERRIDES = mut;
   else { TILE_OVERRIDES = Array.isArray(mut.tiles) ? mut.tiles : []; BUILD_OVERRIDES = Array.isArray(mut.buildings) ? mut.buildings : []; REMOVED = Array.isArray(mut.removed) ? mut.removed : []; NPC_ADDED = Array.isArray(mut.npcs) ? mut.npcs : []; }
-  for (const o of TILE_OVERRIDES) applyOverride(o);
   for (const b of BUILD_OVERRIDES) WORLD.addBuilding(b);
   for (const r of REMOVED) { if (r.t === "npc") WORLD.removeNpc(r.x, r.y); else WORLD.removeBuilding(r.x, r.y); } // re-apply core deletions
   for (const n of NPC_ADDED) WORLD.addNpc(n.x, n.y, n.key); // re-place admin NPCs
+  for (const o of TILE_OVERRIDES) applyOverride(o); // tile paints applied LAST so they win over building aprons / the door-path dirt (1518)
   if (TILE_OVERRIDES.length || BUILD_OVERRIDES.length || REMOVED.length || NPC_ADDED.length) console.log(`world: applied ${TILE_OVERRIDES.length} tile + ${BUILD_OVERRIDES.length} building + ${REMOVED.length} removal + ${NPC_ADDED.length} npc edits`);
 }).catch(() => {});
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
