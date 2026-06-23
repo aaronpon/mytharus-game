@@ -95,15 +95,15 @@ export class Net {
   async switchMap(map, x, y) {
     if (!this.client || this._switching || !this._joinOpts || this._joinOpts.map === map) return;
     this._switching = true;
-    this._joinOpts = { ...this._joinOpts, map, x, y };
+    const oldRoom = this.room; // keep the old connection OPEN while the new room handshakes, so the WS/TLS
+    this._joinOpts = { ...this._joinOpts, map, x, y }; // setup overlaps instead of paying a leave round-trip first
     try {
-      if (this.room) { this._left = true; try { await this.room.leave(true); } catch (e) { /* ignore */ } }
-      const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
+      const room = await this.client.joinOrCreate("mytharus", this._joinOpts); // JOIN NEW FIRST
       this._left = false;
       this._bind(room);
+      if (oldRoom) { try { oldRoom.leave(true); } catch (e) { /* server already freed the old seat when the new one joined */ } } // then drop the old room (consented, fire-and-forget)
       if (this.onReconnect) this.onReconnect(true); // silent: a deliberate map switch, not a dropped-connection recovery
     } catch (e) {
-      this._left = false;
       if (this.onSystem) this.onSystem("Map load failed — retrying…");
       this._recover(0);
     } finally {
@@ -138,6 +138,9 @@ export class Net {
     room.onMessage("dm", (m) => { if (this.onDm) this.onDm(m); });
     room.onMessage("gathered", (m) => { if (this.onGathered) this.onGathered(m); }); // server-verified gather yield
     room.onLeave((code) => {
+      // ignore the OLD room's leave during/after a map switch (join-before-leave keeps two rooms briefly; the
+      // server evicts the old same-account seat with 4001 — that must NOT surface as "logged in elsewhere").
+      if (this._switching || this.room !== room) return;
       this.reconnectionToken = room.reconnectionToken; // latest token for resume
       this.connected = false;
       if (code === 4001) { // evicted by a NEWER login of this account -> stop; do NOT reconnect (that would ping-pong the two sessions)
