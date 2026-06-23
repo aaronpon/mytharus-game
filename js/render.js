@@ -1686,7 +1686,7 @@ export class Renderer {
   _remote(cx, cy, z, o, env) {
     const pl = {
       gx: o.x, gy: o.y, facing: o.facing, moving: o.moving, animT: (env.now || 0) + (o.x + o.y),
-      swingT: 0, swingTool: null,
+      swingT: o.swingT || 0, swingMax: o.swingMax || 0.3, swingTool: o.swingTool || null,
       equip: o.equip === "item" ? { kind: "item", color: "#cdbd8a" } : { kind: "tool", tool: o.equip || "hand" },
       weaponTier: o.weaponTier || 0, armorTier: o.armorTier || 0,
       // until the server syncs appearance, derive a distinct look from the name

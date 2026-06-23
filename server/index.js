@@ -410,7 +410,7 @@ class MytharusRoom extends Room {
       const maxHit = p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] + 2 : 4; // bare fists hit for very little (0..4); a sword is a big upgrade
       const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
       mob.hp = Math.max(0, mob.hp - dealt); p._combatAt = Date.now(); // attacker is now "in combat" (anti-log)
-      client.send("hitsplat", { id: key, dmg: dealt }); // attacker shows the rolled damage as a hit splat
+      this.broadcast("hitsplat", { id: key, dmg: dealt, by: client.sessionId }); // everyone sees the damage on the mob + triggers the attacker's swing
       // knockback away from the attacker (respecting collisions)
       const kx = mob.x - lp.x, ky = mob.y - lp.y, kl = Math.hypot(kx, ky) || 1;
       const nx = mob.x + (kx / kl) * 0.5, ny = mob.y + (ky / kl) * 0.5;
@@ -837,10 +837,11 @@ class MytharusRoom extends Room {
           ai.at = def.attackCd;
           const red = near.ref.armorTier > 0 ? ARMOR_REDUCE[near.ref.armorTier - 1] : 0;
           const hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
-          near.ref.health = Math.max(0, near.ref.health - Math.round(hit * (1 - red))); near.ref._combatAt = Date.now(); // victim in combat (anti-log)
+          const dealt = Math.round(hit * (1 - red));
+          near.ref.health = Math.max(0, near.ref.health - dealt); near.ref._combatAt = Date.now(); // victim in combat (anti-log)
           const vc = this.clientForPlayer(near.ref);
-          // tell everyone: lunge this mob + spray blood at the victim (and flash the victim)
-          this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood });
+          // tell everyone: lunge this mob + spray blood at the victim + show the damage number (so you see others take hits)
+          this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood, dmg: dealt });
           if (near.ref.health <= 0) this.respawn(near.ref, vc, def.label);
         }
       } else wander();

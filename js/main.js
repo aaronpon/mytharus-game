@@ -1555,6 +1555,7 @@ function update(dt) {
     const tx = s.ax + s.vx * el, ty = s.ay + s.vy * el; // extrapolated live target
     if (Math.hypot(tx - s.x, ty - s.y) > 3) { s.x = tx; s.y = ty; } else { s.x += (tx - s.x) * k; s.y += (ty - s.y) * k; }
     o.x = s.x; o.y = s.y; // render + PvP read the smoothed, extrapolated position
+    const st = s.swingEnd ? s.swingEnd - env.now : 0; o.swingT = st > 0 ? st : 0; o.swingMax = 0.3; o.swingTool = st > 0 ? (s.swingTool || "hand") : null; // remote attack swing (synced via hitsplat.by)
   }
   for (const id of remoteSmooth.keys()) if (!seen.has(id)) remoteSmooth.delete(id);
   env.remotePlayers = others;
@@ -2500,13 +2501,15 @@ net.onMobAttack = (m) => { // a mob struck a player: lunge it + spray blood (+ f
     const dx = m.x - s.x, dy = m.y - s.y, dl = Math.hypot(dx, dy) || 1;
     s.lungeT = 0.28; s.lungeMax = 0.28; s.lungeDX = dx / dl; s.lungeDY = dy / dl;
   }
+  if (m.dmg != null) floatHit(m.x, m.y, m.dmg | 0); // the damage the victim took, shown for all viewers
   playMobSfx(m.type);                          // the mob's attack cry
   if (m.victim && m.victim === net.self) { env.hurt = 0.5; playSfx("hurt"); }
 };
-net.onHitSplat = (m) => { // server rolled our damage on a mob -> show the hit splat at that mob
+net.onHitSplat = (m) => { // server rolled damage on a mob -> show the splat for EVERYONE + the attacker's swing
   if (!m || m.id == null) return;
   const mob = (env.mobs || []).find((x) => String(x.id) === String(m.id));
-  if (mob) floatHit(mob.x, mob.y, m.dmg | 0);
+  if (mob) { floatHit(mob.x, mob.y, m.dmg | 0); const ms = mobSmooth.get(mob.id); if (ms) ms.hurtT = 0.25; }
+  if (m.by && m.by !== net.self) { const s = remoteSmooth.get(m.by); if (s) { s.swingEnd = env.now + 0.3; s.swingTool = "hand"; } } // a remote player's hands swing on their hit
 };
 net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arrives via econ snapshot)
   if (!m || !m.type) return;
@@ -3107,6 +3110,7 @@ if (location.search.includes("e2e")) {
     placebuilding: (x, y, model) => { const n0 = world.houses.length; applyBuildingEdit({ x, y, foot: 3, model, face: "sw" }); return { before: n0, after: world.houses.length, solid: world.isSolid(x, y) }; }, // test: client-side building apply
     pathto: (x, y) => { const p = findPath(Math.round(player.gx), Math.round(player.gy), x, y); return p ? { len: p.length, end: p[p.length - 1] } : null; }, // test: tap-to-walk pathfinder route
     addnpc: (x, y, key) => { const n0 = world.npcs.length; applyNpcEdit({ add: true, x, y, key }); return { before: n0, after: world.npcs.length, name: world.npcs[world.npcs.length - 1] && world.npcs[world.npcs.length - 1].name }; }, // test: client-side NPC add
+    testremoteswing: () => { remoteSmooth.set("FAKE", { x: 0, y: 0, ax: 0, ay: 0, vx: 0, vy: 0, t: env.now }); net.onHitSplat({ id: -999, dmg: 3, by: "FAKE" }); const s = remoteSmooth.get("FAKE"); const ok = !!(s && s.swingEnd > env.now); remoteSmooth.delete("FAKE"); return ok; }, // test: a remote player's hit triggers their swing
     maploading: () => !!env.mapLoading, // test: is the map-switch loading veil up
     dbgload: () => ({ sw: !!(net.switching && net.switching()), sh: net.selfHealth(), cm: clientMap, rm: mapReadyMap, ml: !!env.mapLoading }), // test: loading-veil internals
     editcursor: () => env.editCursor, // test: admin editor target indicator
