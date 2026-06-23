@@ -23,6 +23,7 @@ const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 
 const WORLD_SEED = 1337;
 const RECON_GRACE = Math.max(1, Number(process.env.MYTHARUS_RECON_GRACE) || 40); // reconnection grace (s); tests set it low
+const MOB_ENTRY_GRACE = Number(process.env.MYTHARUS_MOB_GRACE) || 2500; // ms a player is shielded from mob aggro right after joining / switching maps (tests set it low)
 const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision); shared by all maps
 const CAVE_WORLD = makeCaveWorld();          // the standalone underground mine (its own room/world)
 const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of the Wilderness (its own room/world)
@@ -740,7 +741,7 @@ class MytharusRoom extends Room {
       mob.type = type; mob.x = x; mob.y = y; mob.ax = x; mob.ay = y; mob.vx = 0; mob.vy = 0; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
       const id = String(this.mobSeq++);
       this.state.mobs.set(id, mob);
-      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0 });
+      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0.8 + Math.random() * 0.7 }); // brief initial bite cooldown so a just-spawned mob can't insta-hit
       return;
     }
   }
@@ -754,8 +755,9 @@ class MytharusRoom extends Room {
   // with collision, and bite players in range (server applies the damage).
   updateMobs(dt) {
     if (dt <= 0 || dt > 0.5) return; // ignore pauses/huge steps
+    const now = Date.now();
     const players = [];
-    this.state.players.forEach((p) => { if (!p.inside && p.connected) { const lp = livePos(p); players.push({ x: lp.x, y: lp.y, ref: p }); } }); // extrapolated live pos + ref to the schema player
+    this.state.players.forEach((p) => { if (!p.inside && p.connected && !(p._mobGraceUntil > now)) { const lp = livePos(p); players.push({ x: lp.x, y: lp.y, ref: p }); } }); // extrapolated live pos + ref; skip players still in the just-arrived grace window
     if (!players.length) { this.state.mobs.forEach((m) => { if (m.moving || m.vx || m.vy) { m.moving = false; m.vx = 0; m.vy = 0; m.ax = m.x; m.ay = m.y; } }); return; } // nobody outdoors -> freeze every mob where it stands (zero its intent so a rejoining client sees it parked, not drifting from a stale velocity)
     this.state.mobs.forEach((m, key) => {
       const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
@@ -853,6 +855,7 @@ class MytharusRoom extends Room {
       if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES }); // guests see edits, can't make them
     }
     this.state.players.set(client.sessionId, p);
+    p._mobGraceUntil = Date.now() + MOB_ENTRY_GRACE; // mobs ignore you for a moment so they don't pounce the instant you arrive on a map
     this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); // seed anti-teleport tracker
     client.send("market", { listings: viewListings(MARKET) }); // current (global) marketplace
   }
