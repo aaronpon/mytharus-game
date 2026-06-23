@@ -31,7 +31,7 @@ const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of 
 // ---- admin map editing: sparse TILE OVERRIDES applied on top of the generated surface WORLD, persisted
 // in store's `world` table (mutations JSON). Inert unless MYTHARUS_ADMINS lists an account (server-side gate). ----
 const ADMINS = new Set((process.env.MYTHARUS_ADMINS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
-const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump"]); // props an admin may place
+const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump", "fence"]); // props an admin may place
 let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} (or null to clear the prop)
 let BUILD_OVERRIDES = []; // [{x,y,foot,model,face}] admin-placed buildings (Stage 2)
 let REMOVED = []; // [{t:"bld"|"npc", x, y}] admin-deleted CORE buildings / NPCs (re-applied at boot)

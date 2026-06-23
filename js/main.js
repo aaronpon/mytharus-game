@@ -1616,7 +1616,7 @@ function update(dt) {
   env.navMark = player.nav ? { x: player.nav.x, y: player.nav.y } : null; // click-to-walk destination marker
   // mark each NPC with a "!" when it still has something for you (a tool, or the tutorial)
   if (world.npcs) for (const n of world.npcs) n._gift = n.role === "tutor" ? (quests.tutorialStep < TUTORIAL.length) : !!(n.tools && n.tools.some((t) => !player.tools[t]));
-  env.inCave = inside && !!activeInterior && !!activeInterior.isCave && !activeInterior.isVolcano; // torch-lit gloom underground (not the lava-lit volcano)
+  env.inCave = inside && !!activeInterior && !!activeInterior.isCave && !activeInterior.isVolcano && !activeInterior.isDeep; // torch-lit gloom only in the mines (not the volcano or the outdoor deep maps)
 
   updateHud();
   updateMapName();
@@ -2575,7 +2575,7 @@ function buildEditorUI() {
   if (editorBuilt) return; editorBuilt = true;
   const bar = document.createElement("div"); bar.id = "map-editor"; bar.className = "hidden";
   const GROUNDS = [["Grass", T.GRASS, "#5a9a4a"], ["Sand", T.SAND, "#d8c98a"], ["Water", T.WATER, "#2b7fc0"], ["Dirt", T.DIRT, "#8a6a44"], ["Stone", T.STONE, "#9aa0a2"], ["Dark grass", T.DGRASS, "#3a5a36"], ["Snow", T.SNOW, "#e8eef2"]];
-  const PROPS = [["🌳 Tree", "tree"], ["🪨 Rock", "rock"], ["🌿 Bush", "bush"], ["🌵 Cactus", "cactus"]];
+  const PROPS = [["🌳 Tree", "tree"], ["🪨 Rock", "rock"], ["🌿 Bush", "bush"], ["🌵 Cactus", "cactus"], ["🚧 Fence", "fence"]];
   const mk = (label, on, bg) => { const el = document.createElement("button"); el.textContent = label; el.className = "me-swatch"; if (bg) { el.style.borderLeft = `10px solid ${bg}`; } el.onclick = () => { on(); [...bar.querySelectorAll(".me-swatch")].forEach((x) => x.classList.remove("on")); el.classList.add("on"); }; return el; };
   for (const [lbl, g, bg] of GROUNDS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "ground", g }), bg));
   for (const [lbl, type] of PROPS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "prop", type })));
@@ -3090,7 +3090,7 @@ if (location.search.includes("e2e")) {
     bank: () => { inv.wood = (inv.wood || 0) + 50; inv.stone = (inv.stone || 0) + 30; inv.bank = inv.bank || {}; inv.bank.flint = (inv.bank.flint || 0) + 12; renderBank(); bankEl.classList.remove("hidden"); }, // test: open the vault with sample items
     buygear: (kind, idx) => { if (net.room) net.room.send("econ_buygear", { kind, idx }); }, // real server buy
     gear: () => ({ pickItems: (player.tools.pick ? 1 : 0) + (inv.picksOwned || []).length, picksOwned: [...(inv.picksOwned || [])], hasPickTool: !!player.tools.pick, pickTier: player.pickTier, money: inv.money }),
-    deepstate: () => ({ kind: activeInterior && activeInterior.deepKind, lvl: activeInterior && activeInterior.deepLevel, inside, mobs: (env.mobs || []).length }), // test: report deep-map chain state
+    deepstate: () => ({ kind: activeInterior && activeInterior.deepKind, lvl: activeInterior && activeInterior.deepLevel, inside, mobs: (env.mobs || []).length, inCave: !!env.inCave }), // test: report deep-map chain state + torch gloom
     enterdeep: (kind, lvl) => { enterDeep(kind || "wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into a deep chain (wild|desert)
     deepstep: (dir) => { if (dir === "out") deepBack(); else if (activeInterior && activeInterior.isDeep) enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return window.__dbg.deepstate(); }, // "in" = descend, "out" = back up
     tp: (x, y) => { if (!inside) teleportTo(x, y); return window.__dbg.pos(); }, // test: teleport on the current surface
