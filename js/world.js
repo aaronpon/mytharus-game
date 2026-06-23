@@ -229,8 +229,8 @@ export class World {
 
     // ---- shop buildings ringing the spawn plaza + a little village to the west ----
     this.houses = [
-      { x: fpx - 10, y: fpy - 8, foot: 4, model: "bank" },    // NW
-      { x: fpx + 5, y: fpy - 7, foot: 3, model: "armory" },   // NE
+      { x: fpx - 10, y: fpy - 8, foot: 4, model: "bank", face: "se" },    // NW — entrance faces EAST
+      { x: fpx + 5, y: fpy - 7, foot: 3, model: "armory", face: "se" },   // NE — entrance faces EAST
       { x: fpx - 9, y: fpy + 4, foot: 3, model: "store" },    // SW
     ]; // (decorative no-NPC cottage + cabin removed — purposeless clutter by the bank)
     for (const b of this.houses) {
@@ -245,13 +245,16 @@ export class World {
       for (let y = b.y; y < b.y + b.foot; y++)
         for (let x = b.x; x < b.x + b.foot; x++)
           if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE;
-      // a little dirt path tile at the front (the door faces +y / down-left on screen)
-      const fx = b.x + (b.foot >> 1), fy = b.y + b.foot;
+      // door tile (footprint edge cell — carved walkable in isSolid) + a dirt path in front of it.
+      // se = door on the east (+x) wall; default sw = door on the south (+y) wall.
+      b.door = { x: b.face === "se" ? b.x + b.foot - 1 : b.x + (b.foot >> 1), y: b.face === "se" ? b.y + (b.foot >> 1) : b.y + b.foot - 1 };
+      const fx = b.face === "se" ? b.x + b.foot : b.x + (b.foot >> 1);
+      const fy = b.face === "se" ? b.y + (b.foot >> 1) : b.y + b.foot;
       if (this.inBounds(fx, fy)) this.ground[this.idx(fx, fy)] = T.DIRT;
     }
     // enterable doorways: the front-centre footprint tile (carved walkable in isSolid),
     // stepped onto from the dirt path in front. Each leads to an interior.
-    this.doors = this.houses.map((b) => ({ x: b.x + (b.foot >> 1), y: b.y + b.foot - 1, model: b.model }));
+    this.doors = this.houses.map((b) => ({ x: b.door.x, y: b.door.y, model: b.model })); // isSolid carves b.door walkable
 
     // ---- carve the world into a CROSS: corners = open water, arms = biome land ----
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {

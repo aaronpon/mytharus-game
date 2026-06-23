@@ -1863,7 +1863,7 @@ export class Renderer {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, scy, sw, 0, 7); ctx.fill(); ctx.restore();
     // sized so a 3-tile footprint covers ~3 tiles on screen (tile = TILE_W*z wide)
     const E = Math.max(4, Math.round(z * 7 * (model.scale || 1)));
-    const spr = voxelSprite("bld_" + b.model, model, 2, E);
+    const spr = voxelSprite("bld_" + b.model, model, b.face === "se" ? 3 : 2, E); // se -> rotate so the door graphic is on the east face
     if (spr) ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
   }
 
