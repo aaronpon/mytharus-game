@@ -637,6 +637,13 @@ export class Renderer {
       ctx.fillStyle = `rgba(6,8,6,${Math.min(0.82, env.secFlash * 1.7)})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
+    if (env.mapLoading) { // map-switch veil: full cover + a label until the new map's mobs/players have synced
+      ctx.fillStyle = "rgba(6,8,6,0.94)"; ctx.fillRect(0, 0, cam.vw, cam.vh);
+      ctx.fillStyle = "#e8dcc0"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `600 ${Math.round(20 * (cam.vh / 540))}px Cinzel, serif`;
+      ctx.fillText("Loading" + ".".repeat(1 + (Math.floor((env.tNow || 0) / 350) % 3)), cam.vw / 2, cam.vh / 2);
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    }
   }
 
   // onboarding: a bobbing yellow arrow above the player's head, rotated to point toward the current

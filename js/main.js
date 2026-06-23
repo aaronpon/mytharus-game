@@ -30,6 +30,7 @@ const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "C
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
 const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
+let mapReadyMap = null, mapLoadDeadline = 0; // map-switch loading veil: the map whose state has synced + a safety cap
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
 const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Deep Wild I", "wild2": "Deep Wild II", "wild3": "Deep Wild III", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
@@ -1258,6 +1259,17 @@ function loop(now) {
   last = now;
   if (started && !connLost) { update(dt); } // freeze the world while reconnecting (online-only)
   env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username; env.questArrow = questTargetPos();
+  // map-switch loading veil: hold a "Loading…" overlay until the NEW map's state (your own entity + mobs/players)
+  // has synced, so you never watch an empty map populate. Online only; capped so a stalled sync can't trap you.
+  const netSwitching = net.switching && net.switching();
+  const curMap = net.mapId && net.mapId(); // net room id — changes for deep maps too (clientMap doesn't)
+  if ((net.connected || netSwitching) && started && curMap) {
+    // mark a map "ready" only once the switch fully completed AND its state synced (selfHealth reads the OLD room
+    // mid-switch, so gating on !netSwitching keeps the veil up until the new map actually loads)
+    if (!netSwitching && net.connected && net.selfHealth() !== null) { mapReadyMap = curMap; mapLoadDeadline = 0; }
+    else if (curMap !== mapReadyMap && !mapLoadDeadline) mapLoadDeadline = now + 3000;
+    env.mapLoading = curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline);
+  } else env.mapLoading = false;
   renderer.draw(activeWorld, cam, player, env);
   drawMinimap();
   requestAnimationFrame(loop);
@@ -1316,6 +1328,35 @@ function stepTile(dx, dy) {
   return true;
 }
 
+// BFS pathfinder for tap-to-walk: route around solids (lava / buildings / rocks), bounded to the current
+// map cell so a path can't shortcut across an edge. Returns step waypoints (excluding the start), or null
+// if unreachable. 8-directional to match stepTile (which only checks the destination tile).
+function findPath(sx, sy, tx, ty) {
+  if (sx === tx && sy === ty) return [];
+  if (activeWorld.isSolid(tx, ty)) return null;
+  let bx0 = 0, by0 = 0, bx1 = activeWorld.w, by1 = activeWorld.h;
+  if (activeWorld === world && clientMap) { const b = mapBounds(clientMap); bx0 = b.x0; by0 = b.y0; bx1 = b.x1; by1 = b.y1; }
+  const W = activeWorld.w, key = (x, y) => y * W + x;
+  const prev = new Map(); prev.set(key(sx, sy), -1);
+  const q = [[sx, sy]]; let head = 0, found = false;
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  while (head < q.length && head < 6000) {
+    const [cx, cy] = q[head++];
+    if (cx === tx && cy === ty) { found = true; break; }
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < bx0 || ny < by0 || nx >= bx1 || ny >= by1) continue;
+      const k = key(nx, ny);
+      if (prev.has(k) || activeWorld.isSolid(nx, ny)) continue;
+      prev.set(k, key(cx, cy)); q.push([nx, ny]);
+    }
+  }
+  if (!found) return null;
+  const path = []; let k = key(tx, ty); const startK = key(sx, sy);
+  while (k !== -1 && k !== startK) { path.push({ x: k % W, y: (k / W) | 0 }); k = prev.get(k); }
+  return path.reverse();
+}
+
 function update(dt) {
   // grid-locked movement. Keyboard steps one tile per axis; a tap sets a nav
   // goal that the player greedily walks toward, one grid cell at a time.
@@ -1333,9 +1374,16 @@ function update(dt) {
       }
     } else if (player.nav) {
       const px = Math.round(player.gx), py = Math.round(player.gy);
-      const gdx = player.nav.x - px, gdy = player.nav.y - py;
+      // (re)compute a route when the destination (or map) changes, then follow it step by step — this auto-routes
+      // around lava/buildings/rocks. Keyed by clientMap so a teleport invalidates a stale path. Falls back to a
+      // straight steer when there's no path (short combat/gather navs to adjacent tiles).
+      const navKey = clientMap + ":" + player.nav.x + "," + player.nav.y;
+      if (player._navKey !== navKey) { player._navKey = navKey; player.navPath = findPath(px, py, player.nav.x, player.nav.y); }
+      while (player.navPath && player.navPath.length && player.navPath[0].x === px && player.navPath[0].y === py) player.navPath.shift();
+      const tgt = (player.navPath && player.navPath.length) ? player.navPath[0] : player.nav;
+      const gdx = tgt.x - px, gdy = tgt.y - py;
       if (gdx === 0 && gdy === 0) {
-        player.nav = null;        // arrived
+        player.nav = null; player.navPath = null; player._navKey = null; // arrived
       } else {
         const sdx = Math.sign(gdx), sdy = Math.sign(gdy);
         // diagonal first (if both axes remain), then the longer axis, then the other
@@ -1347,7 +1395,7 @@ function update(dt) {
         for (const [mx, my] of order) {
           if ((mx || my) && stepTile(mx, my)) { moved = true; break; }
         }
-        if (!moved) player.nav = null; // blocked / stuck
+        if (!moved) { player.nav = null; player.navPath = null; player._navKey = null; } // blocked / stuck
       }
     }
     if (player.pendingTalk && !player.nav) { // reached (or gave up reaching) a clicked NPC
@@ -2488,7 +2536,7 @@ net.onDm = (m) => {
 net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 
 // ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
-let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editFace = "sw", editorBuilt = false;
+let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editFace = "sw", moveCarry = null, editorBuilt = false;
 function applyTileEdit(o) { // apply one override to the SURFACE world (the renderer reads world.ground/props each frame)
   if (!world.inBounds(o.x, o.y)) return;
   const i = world.idx(o.x, o.y);
@@ -2504,6 +2552,14 @@ function paintTile(x, y) {
   const b = editBrush;
   if (b.kind === "building") { net.sendSetBuilding({ x, y, model: b.model, face: editFace }); return; } // server validates + broadcasts; applied via buildingedit
   if (b.kind === "rmbuilding") { net.sendSetBuilding({ remove: true, x, y }); return; }
+  if (b.kind === "movebuilding") { // 2-tap move: pick up an admin building, then drop it elsewhere (preserves model + facing)
+    if (!moveCarry) {
+      const h = world.houses.find((hh) => hh.admin && x >= hh.x && x < hh.x + hh.foot && y >= hh.y && y < hh.y + hh.foot);
+      if (h) { moveCarry = { model: h.model, face: h.face }; net.sendSetBuilding({ remove: true, x, y }); flash("Picked up the " + h.model + " — tap a spot to drop it"); }
+      else flash("Tap one of your placed buildings to move it");
+    } else { net.sendSetBuilding({ x, y, model: moveCarry.model, face: moveCarry.face }); flash("Moved the " + moveCarry.model); moveCarry = null; }
+    return;
+  }
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
@@ -2522,6 +2578,7 @@ function buildEditorUI() {
   const BUILDINGS = [["🏦 Bank", "bank"], ["🏪 Store", "store"], ["⚔️ Armoury", "armory"], ["🏠 Cottage", "cottage"], ["🛖 Cabin", "cabin"], ["🏘️ Townhouse", "townhouse"]];
   for (const [lbl, model] of BUILDINGS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "building", model })));
   bar.appendChild(mk("✕ Remove building", () => (editBrush = { kind: "rmbuilding" })));
+  bar.appendChild(mk("⇄ Move building", () => { editBrush = { kind: "movebuilding" }; moveCarry = null; }));
   const faceBtn = document.createElement("button"); faceBtn.className = "me-swatch"; faceBtn.textContent = "Door: S"; // building door orientation toggle (not a brush)
   faceBtn.onclick = () => { editFace = editFace === "se" ? "sw" : "se"; faceBtn.textContent = "Door: " + (editFace === "se" ? "E" : "S"); };
   bar.appendChild(faceBtn);
@@ -3035,5 +3092,8 @@ if (location.search.includes("e2e")) {
     editoradmin: () => { net.onWorldEdit({ isAdmin: true, overrides: [] }); return !!document.getElementById("editor-btn"); }, // test: simulate the admin flag -> the editor toolbar builds (server still gates real edits)
     paintat: (x, y, kind, val) => { editBrush = kind === "ground" ? { kind: "ground", g: val } : { kind: "prop", type: val }; paintTile(x, y); return { ground: world.ground[world.idx(x, y)], prop: world.props[world.idx(x, y)] && world.props[world.idx(x, y)].type }; }, // test: optimistic paint
     placebuilding: (x, y, model) => { const n0 = world.houses.length; applyBuildingEdit({ x, y, foot: 3, model, face: "sw" }); return { before: n0, after: world.houses.length, solid: world.isSolid(x, y) }; }, // test: client-side building apply
+    pathto: (x, y) => { const p = findPath(Math.round(player.gx), Math.round(player.gy), x, y); return p ? { len: p.length, end: p[p.length - 1] } : null; }, // test: tap-to-walk pathfinder route
+    maploading: () => !!env.mapLoading, // test: is the map-switch loading veil up
+    dbgload: () => ({ sw: !!(net.switching && net.switching()), sh: net.selfHealth(), cm: clientMap, rm: mapReadyMap, ml: !!env.mapLoading }), // test: loading-veil internals
   };
 }

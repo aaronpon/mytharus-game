@@ -88,6 +88,7 @@ export class Net {
   }
 
   mapId() { return this._joinOpts ? this._joinOpts.map : null; }
+  switching() { return !!this._switching; } // true while a map switch is in flight (leave old room -> join new)
 
   // switch to another quadrant's room: leave the current room (consented, no reconnect)
   // and join the target map, then re-sync. Account/inventory/market persist via the DB.
