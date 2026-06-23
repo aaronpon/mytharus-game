@@ -371,11 +371,18 @@ export class World {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL;
     }
 
-    // ---- a charcoal path carved NORTH through the lava strip to the Wilderness TOP edge, where you
-    // cross into the Deep Wilderness (an edge transition with floor arrows — see edgeCross/mapExits) ----
-    this.deepWildEdge = { x: 30, lo: 28, hi: 32 }; // top-edge corridor x-range that crosses into wild1
-    for (let y = 0; y <= LAVA_DEPTH + 1; y++) for (let x = 28; x <= 32; x++) if (this.inBounds(x, y)) {
-      const i = this.idx(x, y); this.props[i] = null; this.ground[i] = T.STONE; // a paved causeway through the lava
+    // ---- the Wilderness TOP edge crosses into the Deep Wild. NO paved path: a WINDING charcoal route
+    // threads between the lava pools (the player navigates the gaps across the lava). Arrows mark the edge. ----
+    this.deepWildEdge = { x: 30, lo: 29, hi: 32 }; // top-edge tiles that cross into wild1 (the route's mouth)
+    {
+      const route = [[30, 15], [30, 11], [34, 11], [34, 7], [27, 7], [27, 3], [30, 3], [30, 0]]; // zig-zag waypoints
+      const carve = (x, y) => { for (const [ox, oy] of [[0, 0], [1, 0]]) { const xx = x + ox, yy = y + oy; if (this.inBounds(xx, yy)) { const i = this.idx(xx, yy); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL; } } };
+      for (let s = 0; s < route.length - 1; s++) {
+        let [x, y] = route[s]; const [tx, ty] = route[s + 1];
+        const dx = Math.sign(tx - x), dy = Math.sign(ty - y);
+        while (x !== tx || y !== ty) { carve(x, y); if (x !== tx) x += dx; else y += dy; }
+      }
+      carve(30, 0);
     }
 
     // ---- the Dunes SOUTH edge crosses into the Deep Dunes (same edge-transition + arrows) ----

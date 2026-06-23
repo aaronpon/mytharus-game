@@ -269,7 +269,7 @@ canvas#game {
 .inv-item.bag .ii-ico img { width: 26px; height: 26px; }
 .inv-item.bag .ii-qty { position: absolute; top: 1px; right: 3px; margin: 0; font-size: 11px; font-weight: bold; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 .inv-item.bag.equipped { outline: 2px solid var(--accent); outline-offset: -2px; }
-.inv-item.bag:hover::after {
+.inv-item.bag:not(.empty-cell):hover::after { /* :not(.empty-cell) -> no blank tooltip box over empty slots */
   content: attr(data-name); position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
   background: #0d0f0a; border: 1px solid var(--ui-edge); color: var(--ui-text); font-size: 11px;
   padding: 3px 8px; border-radius: 5px; white-space: nowrap; z-index: 30; pointer-events: none; box-shadow: 0 2px 8px #000a;
