@@ -18,8 +18,15 @@ let topWalkable = 0; for (let x = 22; x < 58; x++) if (!wd.isSolid(x, 0)) topWal
 const topOk = topWalkable > 25;
 const riftOk = !!wd.volcanoRift && !wd.isSolid(wd.volcanoRift.x, wd.volcanoRift.y);
 const edgeXOk = !!(wd.deepWildEdge && wd.deepWildEdge.x != null) && !!(wd.deepDuneEdge && wd.deepDuneEdge.x != null);
-const ok = lavaRises && reachAll && arriveOk && deeperWalkable && backWalkable && lavaSolid && desertNoLava && surfNoLava && topOk && riftOk && edgeXOk;
+// OPENNESS + EDGE-TO-EDGE reachability (the 1531 fix): the deep map must be roamable, not a corridor,
+// and the deeper edge must be reachable across (nearly) its full width — not just the central column.
+const openFrac = (m) => { let open = 0, tot = 0; for (let y = 1; y < m.h - 1; y++) for (let x = 1; x < m.w - 1; x++) { tot++; if (!m.isSolid(x, y)) open++; } return open / tot; };
+const deepEdgeXs = (m) => { if (!m.deeper) return m.w; const seen = new Set(), xs = new Set(), q = [[m.spawnInside.x, m.spawnInside.y]]; while (q.length) { const [x, y] = q.pop(), k = x + "," + y; if (seen.has(k) || x < 0 || y < 0 || x >= m.w || y >= m.h || m.isSolid(x, y)) continue; seen.add(k); if (y === m.deeper.y) xs.add(x); q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]); } return xs.size; };
+const open1 = openFrac(w1), open3 = openFrac(w3), openOk = open1 > 0.7 && open3 > 0.7;
+const edgeXs1 = deepEdgeXs(w1), edgeXs3 = deepEdgeXs(w3), edgeWide = edgeXs1 >= 30 && edgeXs3 >= 30;
+const ok = lavaRises && reachAll && arriveOk && deeperWalkable && backWalkable && lavaSolid && desertNoLava && surfNoLava && topOk && riftOk && edgeXOk && openOk && edgeWide;
 console.log(`DEEP: lava L1/L2/L3=${l1}/${l2}/${l3} rises=${lavaRises} reach=${reachAll} arriveDeep=${arriveOk} deeperRow=${deeperWalkable} backRow=${backWalkable} lavaSolid=${lavaSolid} desertNoLava=${desertNoLava}`);
+console.log(`OPEN: walkable L1=${(open1 * 100) | 0}% L3=${(open3 * 100) | 0}% (ok=${openOk}) | deeperEdgeReachableXs L1=${edgeXs1} L3=${edgeXs3}/34 (wide=${edgeWide})`);
 console.log(`SURFACE: nArmLava=${narmLava} (noLava=${surfNoLava}) topWalkable=${topWalkable}/36 (ok=${topOk}) rift=${riftOk} edgeX=${edgeXOk}`);
-console.log(ok ? "✓ unit: deep progressive lava + reachable + arriveDeep; surface no-lava + walkable edge + rift intact" : "✗ unit FAILED");
+console.log(ok ? "✓ unit: deep open + edge-to-edge + progressive lava + reachable + arriveDeep; surface no-lava + walkable + rift" : "✗ unit FAILED");
 process.exit(ok?0:1);

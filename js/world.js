@@ -692,10 +692,10 @@ export function makeDeepMap(kind, level) {
       else if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
     } else {
       // Deep Wild: grassy at L1, charred + lava-pooled the deeper you go (level 1 -> 3)
-      if (ch(x, y, 11) < (level - 1) * 0.08) { ground[i] = T.LAVA; }                        // NO lava at L1 (dark forest); a bit at L2, lots at L3
+      if (ch(x, y, 11) < (level - 1) * 0.05) { ground[i] = T.LAVA; }                        // scattered lava POOLS: none at L1, a bit at L2, more at L3 (kept sparse so the map stays open)
       else {
         if (ch(x, y, 13) < (level - 1) * 0.25) ground[i] = T.CHARCOAL;                      // scorched floor deeper (none at L1)
-        if (r < 0.14 + level * 0.05) props[i] = { type: "deadtree" };                       // DARK dead forest (denser deeper) — the spooky deep wild
+        if (r < 0.08 + level * 0.015) props[i] = { type: "deadtree" };                      // sparse DARK dead forest (a touch denser deeper) — open enough to roam freely
         else if (r > 0.93) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
         else if (r > 0.86) props[i] = { type: "bush", variant: (ch(x, y, 9) * 3) | 0 };
       }
@@ -709,8 +709,10 @@ export function makeDeepMap(kind, level) {
   const declear = (i) => { props[i] = null; if (ground[i] === T.LAVA) ground[i] = base; }; // clear a prop + any lava
   const clear = (px, py) => { for (let yy = py - 1; yy <= py + 1; yy++) for (let xx = px - 2; xx <= px + 2; xx++) if (inBounds(xx, yy)) declear(idx(xx, yy)); };
   clear(back.x, back.y); clear(spawnInside.x, spawnInside.y); if (deeper) clear(deeper.x, deeper.y);
-  // open the WHOLE deeper + back edge rows (cross anywhere) + a central lava-free corridor linking them (always a path)
-  for (let xx = 1; xx < w - 1; xx++) { declear(idx(xx, back.y)); if (deeper) declear(idx(xx, deeper.y)); }
+  // open a walkable BAND (3 rows deep) along BOTH the top + bottom edges so the deeper/back edge is approachable
+  // from ANY x (not just a central corridor) + a central lane linking them — guarantees an edge-to-edge path.
+  for (let yy = 1; yy <= 3; yy++) for (let xx = 1; xx < w - 1; xx++) declear(idx(xx, yy));
+  for (let yy = h - 4; yy <= h - 2; yy++) for (let xx = 1; xx < w - 1; xx++) declear(idx(xx, yy));
   for (let yy = 1; yy < h - 1; yy++) declear(idx(cx, yy));
   if (desert) { // a pyramid landmark off to one side, on a cleared sandy plaza
     const px = (w * 0.3) | 0, py = (h * 0.5) | 0;
