@@ -371,17 +371,16 @@ export class World {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL;
     }
 
-    // ---- a dark path NORTH into the Deep Wilderness (separate chained worlds via makeDeepMap) ----
-    this.deepWildMouth = { x: 30, y: LAVA_DEPTH + 1 };     // step in to descend deeper north
-    this.deepWildMouthOut = { x: 30, y: LAVA_DEPTH + 2 };  // where you return
-    for (let y = LAVA_DEPTH + 1; y <= LAVA_DEPTH + 3; y++) for (let x = 28; x <= 32; x++) if (this.inBounds(x, y)) {
-      const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.DGRASS;
+    // ---- a charcoal path carved NORTH through the lava strip to the Wilderness TOP edge, where you
+    // cross into the Deep Wilderness (an edge transition with floor arrows — see edgeCross/mapExits) ----
+    this.deepWildEdge = { x: 30, lo: 28, hi: 32 }; // top-edge corridor x-range that crosses into wild1
+    for (let y = 0; y <= LAVA_DEPTH + 1; y++) for (let x = 28; x <= 32; x++) if (this.inBounds(x, y)) {
+      const i = this.idx(x, y); this.props[i] = null; this.ground[i] = T.STONE; // a paved causeway through the lava
     }
 
-    // ---- a sand-swallowed passage SOUTH into the deeper Dunes (separate chained worlds via makeDeepMap) ----
-    this.deepDuneMouth = { x: 40, y: 77 };       // step in to descend deeper south
-    this.deepDuneMouthOut = { x: 40, y: 76 };    // where you return
-    for (let y = 75; y <= 78; y++) for (let x = 38; x <= 42; x++) if (this.inBounds(x, y)) {
+    // ---- the Dunes SOUTH edge crosses into the Deep Dunes (same edge-transition + arrows) ----
+    this.deepDuneEdge = { x: 40, lo: 38, hi: 42 };
+    for (let y = 76; y <= 79; y++) for (let x = 38; x <= 42; x++) if (this.inBounds(x, y)) {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER || this.ground[i] === T.DOCK) this.ground[i] = T.SAND;
     }
 

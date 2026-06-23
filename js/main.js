@@ -1055,8 +1055,7 @@ function checkDoor() {
     if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = { x: d.x, y: d.y + 1 }; enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building")); return; }
     if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCave(); return; } // step into the cave mouth
     if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
-    if (world.deepWildMouth && px === world.deepWildMouth.x && py === world.deepWildMouth.y) { caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.deepWildMouthOut.x, y: world.deepWildMouthOut.y }; enterDeep("wild", 1); return; } // the path deeper north
-    if (world.deepDuneMouth && px === world.deepDuneMouth.x && py === world.deepDuneMouth.y) { caveReturn = { map: clientMap || mapIdAt(player.gx, player.gy), x: world.deepDuneMouthOut.x, y: world.deepDuneMouthOut.y }; enterDeep("desert", 1); return; } // the passage deeper south
+    // (Deep Wild / Deep Dunes are entered by walking off the Wilderness top / Dunes bottom edge — see edgeCross)
   } else if (activeInterior) {
     if (activeInterior.isDeep && activeInterior.deeper && px === activeInterior.deeper.x && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // descend a level
     if (px === activeInterior.exit.x && py === activeInterior.exit.y) { if (activeInterior.isDeep) deepBack(); else if (activeInterior.isCave) exitCave(); else exitHouse(); }
@@ -1101,7 +1100,7 @@ function deepBack() {
   if (lvl > 1) { enterDeep(kind, lvl - 1, true); }    // up one level, arriving at its descent point
   else {                                               // back out to the surface
     inside = false; activeInterior = null; activeWorld = world;
-    const r = caveReturn || (kind === "desert" ? { map: "1_2", x: world.deepDuneMouthOut.x, y: world.deepDuneMouthOut.y } : { map: "1_0", x: world.deepWildMouthOut.x, y: world.deepWildMouthOut.y });
+    const r = caveReturn || (kind === "desert" ? { map: "1_2", x: (world.deepDuneEdge ? world.deepDuneEdge.x : 40), y: 78 } : { map: "1_0", x: (world.deepWildEdge ? world.deepWildEdge.x : 30), y: 1 });
     clientMap = r.map; placePlayer(r.x, r.y); player.facing = 0;
     if (net.connected) net.switchMap(r.map, r.x, r.y);
     playSfx("door"); env.secFlash = 0.6; flash("You climb back to the surface");
@@ -1258,6 +1257,10 @@ function teleportTo(tx, ty) {
 function edgeCross(ntx, nty) {
   const [c, r] = clientMap.split("_").map(Number);
   const b = mapBounds(clientMap); // teleport ONLY if the neighbour cell is part of the cross
+  // deep-map crossings: off the Wilderness TOP edge (via the lava path) -> Deep Wild; off the Dunes BOTTOM -> Deep Dunes
+  const gx = Math.round(player.gx), we = world.deepWildEdge, de = world.deepDuneEdge;
+  if (clientMap === "1_0" && nty < b.y0 && we && gx >= we.lo && gx <= we.hi) { caveReturn = { map: "1_0", x: we.x, y: b.y0 + 1 }; enterDeep("wild", 1); return "tp"; }
+  if (clientMap === "1_2" && nty >= b.y1 && de && gx >= de.lo && gx <= de.hi) { caveReturn = { map: "1_2", x: de.x, y: b.y1 - 2 }; enterDeep("desert", 1); return "tp"; }
   if (ntx >= b.x1) { if (!isCrossCell(c + 1, r)) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
   if (ntx < b.x0)  { if (!isCrossCell(c - 1, r)) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
   if (nty >= b.y1) { if (!isCrossCell(c, r + 1)) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
@@ -1381,6 +1384,9 @@ function update(dt) {
     if (isCrossCell(cc - 1, cr)) along("x", b.x0, "w", b.y0, b.y1);
     if (isCrossCell(cc, cr + 1)) along("y", b.y1 - 1, "s", b.x0, b.x1);
     if (isCrossCell(cc, cr - 1)) along("y", b.y0, "n", b.x0, b.x1);
+    // deep-map edge crossings get a single arrow at the corridor (Deep Wild north / Deep Dunes south)
+    if (clientMap === "1_0" && world.deepWildEdge) env.mapExits.push({ gx: world.deepWildEdge.x, gy: b.y0, dir: "n" });
+    if (clientMap === "1_2" && world.deepDuneEdge) env.mapExits.push({ gx: world.deepDuneEdge.x, gy: b.y1 - 1, dir: "s" });
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
@@ -2568,10 +2574,11 @@ function renderFriends(list) {
   if (!friendsList.length) { friendsBody.innerHTML = `<div style="padding:20px;text-align:center;color:#9a8048;font-size:13px">No friends yet.<br>Tap another player in the world to add them.</div>`; return; }
   friendsBody.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:6px;max-height:60vh;overflow-y:auto";
   friendsBody.innerHTML = friendsList.slice().sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name)).map((f) =>
-    `<div style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:8px 10px">
-      <span style="font-size:13px">${f.online ? "🟢" : "⚪"}</span>
-      <span style="flex:1;color:#e8dcc0;font-weight:700;font-size:13px;text-shadow:0 1px 0 #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.name}</span>
-      <span style="color:${f.online ? "#7fe04a" : "#9a8048"};font-size:11px;font-weight:600">${f.online ? "online" : "offline"}</span>
+    `<div data-dmfriend="${f.name}" title="Tap to message" style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:8px 10px;cursor:pointer">
+      <span style="font-size:13px;pointer-events:none">${f.online ? "🟢" : "⚪"}</span>
+      <span style="flex:1;color:#e8dcc0;font-weight:700;font-size:13px;text-shadow:0 1px 0 #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${f.name}</span>
+      <span style="color:${f.online ? "#7fe04a" : "#9a8048"};font-size:11px;font-weight:600;pointer-events:none">${f.online ? "online" : "offline"}</span>
+      <button data-dmfriend="${f.name}" style="background:#2a4a5a;border:1px solid #3a6a7a;color:#bfe6f0;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">💬 message</button>
       <button data-rmfriend="${f.name}" style="background:#5a2a26;border:1px solid #8a3a32;color:#f0c0b8;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">remove</button>
     </div>`).join("");
 }
@@ -2582,7 +2589,9 @@ document.getElementById("friends-btn").addEventListener("click", (e) => { e.stop
 friendsEl.addEventListener("click", (e) => {
   if (e.target === friendsEl) { closeFriends(); return; }
   const rm = e.target.closest("[data-rmfriend]");
-  if (rm) { net.sendFriend("remove", rm.dataset.rmfriend); friendsList = friendsList.filter((f) => f.name.toLowerCase() !== rm.dataset.rmfriend.toLowerCase()); renderFriends(); }
+  if (rm) { net.sendFriend("remove", rm.dataset.rmfriend); friendsList = friendsList.filter((f) => f.name.toLowerCase() !== rm.dataset.rmfriend.toLowerCase()); renderFriends(); return; }
+  const dm = e.target.closest("[data-dmfriend]"); // tap a friend (row or 💬) -> open a DM to them
+  if (dm) { closeFriends(); chatInputEl.value = `/dm ${dm.dataset.dmfriend} `; chatInputEl.focus(); flash(`💬 Message ${dm.dataset.dmfriend}…`); }
 });
 
 // ---------------- in-game wardrobe: recolour each body part live (server-sanitised) ----------------
@@ -2947,5 +2956,7 @@ if (location.search.includes("e2e")) {
     deepstate: () => ({ kind: activeInterior && activeInterior.deepKind, lvl: activeInterior && activeInterior.deepLevel, inside, mobs: (env.mobs || []).length }), // test: report deep-map chain state
     enterdeep: (kind, lvl) => { enterDeep(kind || "wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into a deep chain (wild|desert)
     deepstep: (dir) => { if (dir === "out") deepBack(); else if (activeInterior && activeInterior.isDeep) enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return window.__dbg.deepstate(); }, // "in" = descend, "out" = back up
+    tp: (x, y) => { if (!inside) teleportTo(x, y); return window.__dbg.pos(); }, // test: teleport on the current surface
+    walk: (k, ms) => new Promise((res) => { keys.add(k); setTimeout(() => { keys.delete(k); res(window.__dbg.deepstate ? window.__dbg.deepstate() : window.__dbg.pos()); }, ms || 600); }), // test: hold a movement key
   };
 }

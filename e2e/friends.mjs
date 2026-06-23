@@ -30,6 +30,9 @@ ok(shown, "Friends panel opens");
 const body = await A.textContent("#friends-body").catch(() => "");
 ok(/e2owatch/i.test(body), `friend e2owatch in the list (body: ${body.replace(/\s+/g, " ").slice(0, 90)})`);
 ok(/online/i.test(body), "shows online status");
+// tapping a friend row opens a DM to them (the 1429 fix — was: nothing happened)
+const dmVal = await A.evaluate(() => { const btn = document.querySelector('button[data-dmfriend]'); if (!btn) return "NO-BUTTON"; btn.click(); return document.getElementById("chat-input").value; });
+ok(/^\/dm /i.test(dmVal), `tapping a friend opens a DM (input: "${dmVal}")`);
 console.log(results.join("\n"));
 await browser.close();
 process.exit(results.some((r) => r.includes("FAIL")) ? 1 : 0);
