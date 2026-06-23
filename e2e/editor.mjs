@@ -20,8 +20,12 @@ const paletteVisible = await page.evaluate(() => { const e = document.getElement
 const paint = await page.evaluate(() => window.__dbg.paintat(45, 45, "ground", 1));       // optimistic paint SAND(1)
 const hasBld = await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].some((x) => x.textContent.includes("Bank"))); // Stage 2 palette
 const place = await page.evaluate(() => window.__dbg.placebuilding(30, 30, "store"));      // Stage 2: client-side building apply
+const hasRmNpc = await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].some((x) => x.textContent.includes("Remove NPC"))); // 1493
+await page.evaluate(() => [...document.querySelectorAll(".me-swatch")].find((x) => x.textContent.includes("Bank")).click()); // building brush -> footprint indicator
+await page.mouse.move(660, 300); await page.waitForTimeout(180); // indicator should follow the cursor in edit mode
+const cur = await page.evaluate(() => window.__dbg.editcursor());
 await page.screenshot({ path: "/tmp/editor.png" });
-console.log(`button before=${btnBefore} after=${btnAfter} | palette=${paletteVisible} | paint=${JSON.stringify(paint)} | bldSwatch=${hasBld} | place=${JSON.stringify(place)}`);
-const ok = !btnBefore && btnAfter === true && paletteVisible && paint.ground === 1 && hasBld && place.after === place.before + 1 && place.solid;
-console.log(ok ? "✓ admin editor: button gated, palette toggles, paint + building placement work" : "✗ editor broken");
+console.log(`button before=${btnBefore} after=${btnAfter} | palette=${paletteVisible} | paint=${JSON.stringify(paint)} | bldSwatch=${hasBld} | place=${JSON.stringify(place)} | rmNpcSwatch=${hasRmNpc} | editCursor=${JSON.stringify(cur)}`);
+const ok = !btnBefore && btnAfter === true && paletteVisible && paint.ground === 1 && hasBld && place.after === place.before + 1 && place.solid && hasRmNpc && cur && typeof cur.x === "number";
+console.log(ok ? "✓ admin editor: button gated, palette+paint+building+place, Remove-NPC brush, target indicator" : "✗ editor broken");
 await b.close(); process.exit(ok ? 0 : 1);

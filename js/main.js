@@ -1270,6 +1270,8 @@ function loop(now) {
     else if (curMap !== mapReadyMap && !mapLoadDeadline) mapLoadDeadline = now + 3000;
     env.mapLoading = curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline);
   } else env.mapLoading = false;
+  // admin editor: a target-tile indicator under the cursor/finger (footprint-sized for buildings), green=place/paint, red=remove
+  if (editMode && mapAdmin && !inside) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: editBrush.kind === "building" ? (editBrush.model === "bank" ? 4 : 3) : 1, mode: editBrush.kind }; } else env.editCursor = null;
   renderer.draw(activeWorld, cam, player, env);
   drawMinimap();
   requestAnimationFrame(loop);
@@ -2545,27 +2547,30 @@ function applyTileEdit(o) { // apply one override to the SURFACE world (the rend
 }
 function applyBuildingEdit(o) { // surface world only (deep-map worlds have no addBuilding); idempotent re-apply on resync
   if (!world || !world.addBuilding) return;
-  if (o.remove) world.removeBuilding(o.x, o.y);
+  if (o.remove) world.removeBuilding(o.x, o.y); // removes ANY building (core town buildings included)
   else if (!world.houses.some((h) => h.x === o.x && h.y === o.y)) world.addBuilding(o);
 }
+function applyNpcEdit(o) { if (world && world.removeNpc && o.remove) world.removeNpc(o.x, o.y); } // surface NPC delete
 function paintTile(x, y) {
   const b = editBrush;
   if (b.kind === "building") { net.sendSetBuilding({ x, y, model: b.model, face: editFace }); return; } // server validates + broadcasts; applied via buildingedit
   if (b.kind === "rmbuilding") { net.sendSetBuilding({ remove: true, x, y }); return; }
-  if (b.kind === "movebuilding") { // 2-tap move: pick up an admin building, then drop it elsewhere (preserves model + facing)
+  if (b.kind === "rmnpc") { net.sendSetNpc({ remove: true, x, y }); return; }
+  if (b.kind === "movebuilding") { // 2-tap move: pick up ANY building, then drop it elsewhere (preserves model + facing)
     if (!moveCarry) {
-      const h = world.houses.find((hh) => hh.admin && x >= hh.x && x < hh.x + hh.foot && y >= hh.y && y < hh.y + hh.foot);
+      const h = world.houses.find((hh) => x >= hh.x && x < hh.x + hh.foot && y >= hh.y && y < hh.y + hh.foot);
       if (h) { moveCarry = { model: h.model, face: h.face }; net.sendSetBuilding({ remove: true, x, y }); flash("Picked up the " + h.model + " — tap a spot to drop it"); }
-      else flash("Tap one of your placed buildings to move it");
+      else flash("Tap a building to move it");
     } else { net.sendSetBuilding({ x, y, model: moveCarry.model, face: moveCarry.face }); flash("Moved the " + moveCarry.model); moveCarry = null; }
     return;
   }
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.buildings) || []).forEach(applyBuildingEdit); if (mapAdmin) buildEditorUI(); };
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); if (mapAdmin) buildEditorUI(); };
 net.onTileEdit = (o) => applyTileEdit(o);
 net.onBuildingEdit = (o) => applyBuildingEdit(o);
+net.onNpcEdit = (o) => applyNpcEdit(o);
 function buildEditorUI() {
   if (editorBuilt) return; editorBuilt = true;
   const bar = document.createElement("div"); bar.id = "map-editor"; bar.className = "hidden";
@@ -2579,6 +2584,7 @@ function buildEditorUI() {
   for (const [lbl, model] of BUILDINGS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "building", model })));
   bar.appendChild(mk("✕ Remove building", () => (editBrush = { kind: "rmbuilding" })));
   bar.appendChild(mk("⇄ Move building", () => { editBrush = { kind: "movebuilding" }; moveCarry = null; }));
+  bar.appendChild(mk("✕ Remove NPC", () => (editBrush = { kind: "rmnpc" })));
   const faceBtn = document.createElement("button"); faceBtn.className = "me-swatch"; faceBtn.textContent = "Door: S"; // building door orientation toggle (not a brush)
   faceBtn.onclick = () => { editFace = editFace === "se" ? "sw" : "se"; faceBtn.textContent = "Door: " + (editFace === "se" ? "E" : "S"); };
   bar.appendChild(faceBtn);
@@ -3095,5 +3101,6 @@ if (location.search.includes("e2e")) {
     pathto: (x, y) => { const p = findPath(Math.round(player.gx), Math.round(player.gy), x, y); return p ? { len: p.length, end: p[p.length - 1] } : null; }, // test: tap-to-walk pathfinder route
     maploading: () => !!env.mapLoading, // test: is the map-switch loading veil up
     dbgload: () => ({ sw: !!(net.switching && net.switching()), sh: net.selfHealth(), cm: clientMap, rm: mapReadyMap, ml: !!env.mapLoading }), // test: loading-veil internals
+    editcursor: () => env.editCursor, // test: admin editor target indicator
   };
 }

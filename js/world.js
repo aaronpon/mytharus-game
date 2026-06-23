@@ -131,15 +131,24 @@ export class World {
     return built;
   }
   // remove the ADMIN-placed building whose footprint contains (x,y) (never the core town buildings); restore grass.
+  // remove ANY building whose footprint contains (x,y) — core town buildings included; restore grass. Returns the removed building (with .admin flag) or null.
   removeBuilding(x, y) {
-    if (!this.houses) return false;
-    const i = this.houses.findIndex((b) => b.admin && x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot);
-    if (i < 0) return false;
+    if (!this.houses) return null;
+    const i = this.houses.findIndex((b) => x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot);
+    if (i < 0) return null;
     const b = this.houses[i];
     this.houses.splice(i, 1);
-    if (this.doors) { const di = this.doors.findIndex((d) => d.x === b.door.x && d.y === b.door.y); if (di >= 0) this.doors.splice(di, 1); }
+    if (this.doors && b.door) { const di = this.doors.findIndex((d) => d.x === b.door.x && d.y === b.door.y); if (di >= 0) this.doors.splice(di, 1); }
     for (let yy = b.y; yy < b.y + b.foot; yy++) for (let xx = b.x; xx < b.x + b.foot; xx++) if (this.inBounds(xx, yy)) this.ground[this.idx(xx, yy)] = T.GRASS;
-    return true;
+    return b;
+  }
+  // remove the nearest NPC within ~3 tiles of (x,y); returns it (with its origin x,y) or null
+  removeNpc(x, y) {
+    if (!this.npcs) return null;
+    let bi = -1, bd = 3.5;
+    for (let i = 0; i < this.npcs.length; i++) { const n = this.npcs[i], d = Math.abs(n.x - x) + Math.abs(n.y - y); if (d < bd) { bd = d; bi = i; } }
+    if (bi < 0) return null;
+    const n = this.npcs[bi]; this.npcs.splice(bi, 1); return n;
   }
 
   generate() {

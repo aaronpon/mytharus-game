@@ -632,6 +632,7 @@ export class Renderer {
     // ---- section edge arrows (only when the camera locks per-section) ----
     if (env.exits) this._sectionArrows(env, cam);
     if (env.questArrow) this._questArrow(cam, player, env); // onboarding guidance arrow toward the current objective
+    if (env.editCursor) this._editCursor(env, cam); // admin map-editor target indicator
     // "loading" fade when entering a new section
     if (env.secFlash > 0) {
       ctx.fillStyle = `rgba(6,8,6,${Math.min(0.82, env.secFlash * 1.7)})`;
@@ -661,6 +662,24 @@ export class Renderer {
     ctx.fillStyle = "rgba(255,221,64,0.96)"; ctx.fill();
     ctx.strokeStyle = "rgba(40,30,8,0.9)"; ctx.lineWidth = Math.max(1.5, 2 * z); ctx.lineJoin = "round"; ctx.stroke();
     ctx.restore();
+  }
+
+  // admin map-editor: a pulsing target indicator under the cursor/finger — footprint-sized diamond(s),
+  // green to place/paint, red to remove. Shows the admin exactly where a tap will land.
+  _editCursor(env, cam) {
+    const c = env.editCursor, ctx = this.ctx, z = cam.zoom, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+    const remove = c.mode === "rmbuilding" || c.mode === "rmnpc" || c.mode === "erase";
+    const pulse = 0.6 + 0.4 * Math.sin((env.now || 0) * 6);
+    const fill = remove ? `rgba(230,60,50,${0.24 + pulse * 0.16})` : `rgba(80,220,90,${0.24 + pulse * 0.16})`;
+    const bright = remove ? "rgba(255,120,110,1)" : "rgba(170,255,170,1)";
+    for (let dy = 0; dy < c.foot; dy++) for (let dx = 0; dx < c.foot; dx++) {
+      const w = gridToWorld(c.x + dx, c.y + dy), s = cam.worldToScreen(w.x, w.y);
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y - hh); ctx.lineTo(s.x + hw, s.y); ctx.lineTo(s.x, s.y + hh); ctx.lineTo(s.x - hw, s.y); ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.strokeStyle = "rgba(15,18,12,0.7)"; ctx.lineWidth = Math.max(3, 4 * z); ctx.stroke(); // dark outline for contrast on any terrain
+      ctx.strokeStyle = bright; ctx.lineWidth = Math.max(1.5, 2 * z); ctx.stroke();              // bright edge on top
+    }
   }
 
   // floor decals (pulsing chevrons painted on the ground) at the piece edges that lead

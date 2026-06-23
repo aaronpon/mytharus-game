@@ -67,3 +67,31 @@ test("admin places a building -> broadcast + persisted + sent to new clients; no
 
   await admin.leave(); await viewer.leave();
 });
+
+test("admin removes a CORE building + an NPC -> broadcast + persisted + sent to new clients", async () => {
+  const { World } = await import("../js/world.js");
+  const ref = new World(80, 80, 1337);
+  const bld = ref.houses.find((h) => !h.admin); // a core town building
+  const npc = ref.npcs[0];
+  const admin = await join("adminuser");
+  const bEdits = [], nEdits = [];
+  admin.onMessage("buildingedit", (o) => bEdits.push(o));
+  admin.onMessage("npcedit", (o) => nEdits.push(o));
+  await wait(400);
+  admin.send("admin_setbuilding", { remove: true, x: bld.x + 1, y: bld.y + 1 }); // inside the core building's footprint
+  admin.send("admin_setnpc", { remove: true, x: npc.x, y: npc.y });
+  await wait(500);
+  assert.ok(bEdits.some((o) => o.remove), "core building removal broadcast");
+  assert.ok(nEdits.some((o) => o.remove), "npc removal broadcast");
+
+  const w = await store.loadWorld(1337);
+  assert.ok(Array.isArray(w.mutations.removed) && w.mutations.removed.some((r) => r.t === "bld"), "core building removal persisted");
+  assert.ok(w.mutations.removed.some((r) => r.t === "npc"), "npc removal persisted");
+
+  const viewer = await join("viewer3");
+  let we = null; viewer.onMessage("worldedit", (d) => we = d);
+  await wait(500);
+  assert.ok(we && Array.isArray(we.removed) && we.removed.length >= 2, "new client receives the removals");
+
+  await admin.leave(); await viewer.leave();
+});

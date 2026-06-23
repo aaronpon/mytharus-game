@@ -19,6 +19,7 @@ export class Net {
     this.onWorldEdit = null; // ({isAdmin, overrides}) => void  (sent on join to a surface map)
     this.onTileEdit = null;  // (override) => void  (live admin paint broadcast)
     this.onBuildingEdit = null; // (building | {remove,x,y}) => void  (live admin building place/remove)
+    this.onNpcEdit = null;   // ({remove,x,y}) => void  (live admin NPC delete)
   }
 
   // others: array of {id,x,y,facing,moving,name,equip,inside,health}, excluding self
@@ -59,6 +60,7 @@ export class Net {
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }
   sendSetTile(o) { if (this.connected && this.room) this.room.send("admin_settile", o); } // admin map edit (server-gated)
   sendSetBuilding(o) { if (this.connected && this.room) this.room.send("admin_setbuilding", o); } // admin building place/remove (server-gated)
+  sendSetNpc(o) { if (this.connected && this.room) this.room.send("admin_setnpc", o); } // admin NPC delete (server-gated)
   // the local player's server-authoritative marketplace coin balance (null if offline)
   selfCoins() {
     if (!this.connected || !this.room || !this.room.state) return null;
@@ -126,6 +128,7 @@ export class Net {
     room.onMessage("worldedit", (d) => { if (this.onWorldEdit) this.onWorldEdit(d); }); // admin flag + tile overrides
     room.onMessage("tileedit", (o) => { if (this.onTileEdit) this.onTileEdit(o); });     // live admin paint
     room.onMessage("buildingedit", (o) => { if (this.onBuildingEdit) this.onBuildingEdit(o); }); // live admin building edit
+    room.onMessage("npcedit", (o) => { if (this.onNpcEdit) this.onNpcEdit(o); }); // live admin NPC delete
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
     room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
     room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
