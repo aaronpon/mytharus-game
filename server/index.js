@@ -172,6 +172,17 @@ const livePos = (p) => {
   const el = Math.min(1.5, (Date.now() - (p.mt || 0)) / 1000);
   return { x: p.x + p.vx * el, y: p.y + p.vy * el };
 };
+// line-of-sight: false if a SOLID world tile sits on the straight line between (ax,ay) and (bx,by).
+// Used so NEITHER players nor mobs can attack THROUGH a rock/tree/wall — a barrier is cover for both.
+const losClear = (world, ax, ay, bx, by) => {
+  const dx = bx - ax, dy = by - ay, steps = Math.ceil(Math.hypot(dx, dy) * 2);
+  const sx = Math.round(ax), sy = Math.round(ay), ex = Math.round(bx), ey = Math.round(by);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps, tx = Math.round(ax + dx * t), ty = Math.round(ay + dy * t);
+    if ((tx !== sx || ty !== sy) && (tx !== ex || ty !== ey) && world.isSolid(tx, ty)) return false;
+  }
+  return true;
+};
 
 // ---- room ----
 class MytharusRoom extends Room {
@@ -362,6 +373,7 @@ class MytharusRoom extends Room {
       if (!p || !mob || p.inside) return;
       const atkNow = Date.now(); if (p._atkAt && atkNow - p._atkAt < 450) return; p._atkAt = atkNow; // per-swing cooldown (client swings ~every 600ms; mirrors PVP_COOLDOWN — was only the 60/s flood cap)
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
+      if (!losClear(this.world, lp.x, lp.y, mob.x, mob.y)) return; // can't reach THROUGH a rock/tree (cover cuts both ways now)
       const maxHit = p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] + 2 : 4; // bare fists hit for very little (0..4); a sword is a big upgrade
       const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
       mob.hp = Math.max(0, mob.hp - dealt); p._combatAt = Date.now(); // attacker is now "in combat" (anti-log)
@@ -723,7 +735,7 @@ class MytharusRoom extends Room {
       } else if (near && nd < def.aggro) {
         chasing = true;
         if (nd > 1.0) { mvx = (near.x - m.x) / nd; mvy = (near.y - m.y) / nd; }
-        if (nd < 1.4 && ai.at <= 0) {
+        if (nd < 1.6 && ai.at <= 0 && losClear(this.world, m.x, m.y, near.x, near.y)) { // 1.6 covers grid-diagonals (= screen-horizontal); LOS so the mob also can't bite through cover
           ai.at = def.attackCd;
           const red = near.ref.armorTier > 0 ? ARMOR_REDUCE[near.ref.armorTier - 1] : 0;
           const hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it

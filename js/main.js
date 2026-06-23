@@ -809,7 +809,8 @@ function handleTap(sx, sy) {
     const mb = (net.connected ? env.mobs : mobs).find((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
     if (mb && mb.id != null) {
       combatTarget = mb.id; pendingGather = null; pendingFish = null;
-      if (inRange(mb.x, mb.y)) { player.nav = null; attackMobs(mb); attackCd = 0.6; }
+      if (inRange(mb.x, mb.y) && losClearC(mb.x, mb.y)) { player.nav = null; attackMobs(mb); attackCd = 0.6; }
+      else if (inRange(mb.x, mb.y)) { player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) }; flash("Something's in the way"); } // blocked by cover -> move for a clear line
       else player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) };
       return;
     }
@@ -861,6 +862,15 @@ function targetTile() { return tileAt(mouse.x, mouse.y); }
 function inRange(tx, ty) {
   const dx = tx - player.gx, dy = ty - player.gy;
   return Math.hypot(dx, dy) <= 1.9;
+}
+function losClearC(tx, ty) { // client mirror of the server LOS: no solid tile between you and the target (so you don't swing through a rock)
+  const ax = player.gx, ay = player.gy, dx = tx - ax, dy = ty - ay, steps = Math.ceil(Math.hypot(dx, dy) * 2);
+  const sx = Math.round(ax), sy = Math.round(ay), ex = Math.round(tx), ey = Math.round(ty);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps, cx = Math.round(ax + dx * t), cy = Math.round(ay + dy * t);
+    if ((cx !== sx || cy !== sy) && (cx !== ex || cy !== ey) && activeWorld.isSolid(cx, cy)) return false;
+  }
+  return true;
 }
 function ripeCropAt(t) {
   if (!activeWorld.inBounds(t.x, t.y)) return false;
@@ -1300,7 +1310,7 @@ function update(dt) {
   if (combatTarget != null && !inside) { // chase + auto-attack the targeted mob
     const mb = (net.connected ? env.mobs : mobs || []).find((m) => m.id === combatTarget);
     if (!mb) { combatTarget = null; }
-    else if (inRange(mb.x, mb.y)) { player.nav = null; if (attackCd <= 0) { attackMobs(mb); attackCd = 0.6; } }
+    else if (inRange(mb.x, mb.y) && losClearC(mb.x, mb.y)) { player.nav = null; if (attackCd <= 0) { attackMobs(mb); attackCd = 0.6; } }
     else { player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) }; } // walk toward it
   }
   if (player.moving) {
