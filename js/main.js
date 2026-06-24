@@ -2049,7 +2049,6 @@ function showDashboard(name, token) {
   const dEsc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const { d, total, combat } = dashData();
   const appearance = d.appearance || (typeof player !== "undefined" ? player.appearance : null);
-  const motto = lsGet("mytharus_motto") || "";
   const prevLogin = lsGet("mytharus_lastlogin") || "";
   try { localStorage.setItem("mytharus_lastlogin", new Date().toISOString()); } catch { /* ignore */ }
   let loginStr = "First visit — welcome!";
@@ -2093,9 +2092,6 @@ function showDashboard(name, token) {
     #dashboard .playbtn:active{transform:translateY(2px);box-shadow:0 2px 0 #b5601f}
     #dashboard .stat{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px;color:var(--ui-dim)}
     #dashboard .stat b{color:var(--ui-text);font-weight:800}
-    #dashboard .mbox{display:flex;gap:8px;margin-top:5px}
-    #dashboard .mbox input{flex:1;background:#14160f;border:1px solid var(--ui-edge);border-radius:7px;padding:7px 10px;color:var(--ui-text);font-size:13px;font-family:inherit}
-    #dashboard .mbox button{background:#2a3122;border:1px solid var(--accent);color:var(--ui-text);border-radius:7px;padding:0 14px;cursor:pointer;font-weight:700;font-family:inherit}
     #dashboard .dnews{background:#14160f;border:1px solid var(--ui-edge);border-radius:8px;padding:11px 13px;margin-bottom:9px}
     #dashboard .dnews .nt{font-weight:800;color:var(--accent);font-size:13px;margin-bottom:3px;letter-spacing:.5px}
     #dashboard .dnews .nb{font-size:12px;color:var(--ui-dim);line-height:1.5}
@@ -2119,9 +2115,6 @@ function showDashboard(name, token) {
             <div style="font-size:23px;font-weight:800;color:var(--ui-text);margin-bottom:10px;word-break:break-word">${dEsc(name)}</div>
             <div class="stat">📊 Total Level: <b>${total}</b></div>
             <div class="stat">⚔️ Combat Level: <b>${combat}</b></div>
-            <div style="margin:8px 0;font-size:14px;color:var(--ui-dim)">💬 Motto
-              <div class="mbox"><input id="dash-motto" maxlength="60" placeholder="Enter your motto…" value="${dEsc(motto)}"><button id="dash-motto-save">Save</button></div>
-            </div>
             <div class="stat">👥 Friends Online: <b id="dash-fo">0</b></div>
             <div class="stat">🕐 Last Login: <b>${dEsc(loginStr)}</b></div>
           </div>
@@ -2138,8 +2131,6 @@ function showDashboard(name, token) {
   el.style.display = "block";
   dashRenderChar(el.querySelector("#dash-avatar"), appearance);
   try { const fo = (typeof friendsList !== "undefined" && Array.isArray(friendsList)) ? friendsList.filter((f) => f && f.online).length : 0; const foEl = el.querySelector("#dash-fo"); if (foEl) foEl.textContent = fo; } catch { /* ignore */ }
-  const mottoSave = el.querySelector("#dash-motto-save");
-  if (mottoSave) mottoSave.onclick = () => { try { localStorage.setItem("mytharus_motto", (el.querySelector("#dash-motto").value || "").slice(0, 60)); mottoSave.textContent = "Saved ✓"; setTimeout(() => { mottoSave.textContent = "Save"; }, 1200); } catch { /* ignore */ } };
   el.querySelectorAll(".dnav a[data-go]").forEach((a) => { a.onclick = () => { const t = el.querySelector("#dash-" + a.dataset.go); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
   const play = el.querySelector("#dash-play");
   play.onclick = async () => {
