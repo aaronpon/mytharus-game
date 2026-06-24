@@ -11,7 +11,7 @@ initAudio();
 const canvas = document.getElementById("game");
 const cam = new Camera();
 cam.zoom = 1; // zoomed out: 64x32 tiles, ~20 tiles across a 1280px view
-const world = new World(80, 80, 1337);
+const world = new World(108, 108, 1337);
 const interiors = {};      // themed interior rooms, built + cached per kind
 function getInterior(kind, face) {
   const k = ["bank", "store", "armory"].includes(kind) ? kind : "house";

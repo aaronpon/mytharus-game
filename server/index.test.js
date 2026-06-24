@@ -18,7 +18,7 @@ __resetForTests(); // clear the module-level market/online registry for a clean 
 const join = (name, opts = {}) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts });
 // find a real tree in the deterministic world (seed 1337) so gather tests can target a node
 const { World } = await import("../js/world.js");
-const WORLD_T = new World(80, 80, 1337);
+const WORLD_T = new World(108, 108, 1337);
 function findTree() {
   for (let y = 0; y < 80; y++) for (let x = 0; x < 80; x++) {
     if (WORLD_T.inBounds(x, y) && WORLD_T.inBounds(x, y + 1)) { const p = WORLD_T.props[WORLD_T.idx(x, y)]; if (p && p.type === "tree") return { x, y }; }

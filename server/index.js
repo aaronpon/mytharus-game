@@ -24,7 +24,7 @@ const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 const WORLD_SEED = 1337;
 const RECON_GRACE = Math.max(1, Number(process.env.MYTHARUS_RECON_GRACE) || 40); // reconnection grace (s); tests set it low
 const MOB_ENTRY_GRACE = Number(process.env.MYTHARUS_MOB_GRACE) || 2500; // ms a player is shielded from mob aggro right after joining / switching maps (tests set it low)
-const WORLD = new World(80, 80, WORLD_SEED); // authoritative world (collision); shared by all maps
+const WORLD = new World(108, 108, WORLD_SEED); // authoritative world (collision); shared by all maps
 const CAVE_WORLD = makeCaveWorld();          // the standalone underground mine (its own room/world)
 const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of the Wilderness (its own room/world)
 

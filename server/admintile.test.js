@@ -70,7 +70,7 @@ test("admin places a building -> broadcast + persisted + sent to new clients; no
 
 test("admin removes a CORE building + an NPC -> broadcast + persisted + sent to new clients", async () => {
   const { World } = await import("../js/world.js");
-  const ref = new World(80, 80, 1337);
+  const ref = new World(108, 108, 1337); // match the server world size (square maps)
   const bld = ref.houses.find((h) => !h.admin); // a core town building
   const npc = ref.npcs[0];
   const admin = await join("adminuser");

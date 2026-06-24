@@ -23,7 +23,7 @@ export const T = {
 //   [ ][N][ ]   centre 1_1 = peaceful spawn town; N 1_0 = wilderness (lava up top);
 //   [W][C][E]   S 1_2 = desert; W 0_1 = snow; E 2_1 = grass.
 //   [ ][S][ ]
-export const MAP_BANDS = [0, 22, 58, 80]; // 3 bands per axis: arms ~22 wide, centre 36
+export const MAP_BANDS = [0, 36, 72, 108]; // 3 bands per axis: every cell 36x36 (square). Was [0,22,58,80] (arms 22 wide); widened so arms match the centre. The hardcoded town layout below was authored for the old 80x80 world (centre 40) and is shifted by SX/SY to the new centre.
 const bandOf = (v) => (v < MAP_BANDS[1] ? 0 : v < MAP_BANDS[2] ? 1 : 2);
 export function isCrossCell(c, r) { return c >= 0 && c <= 2 && r >= 0 && r <= 2 && (c === 1 || r === 1); }
 export function mapIdAt(gx, gy) { return `${bandOf(gx)}_${bandOf(gy)}`; }
@@ -212,6 +212,9 @@ export class World {
     // Carve a clear farmstead area in the center so the player always spawns usable land.
     this.farmCenter = { x: (w / 2) | 0, y: (h / 2) | 0 };
     const fc = this.farmCenter;
+    // The town/NPC/cave/volcano/farm coords below were hand-authored for the old 80x80 world (centre 40,40).
+    // SX/SY shift them to the current centre so they stay correctly placed when MAP_BANDS / world size change.
+    const SX = fc.x - 40, SY = fc.y - 40;
     for (let dy = -5; dy <= 5; dy++) {
       for (let dx = -5; dx <= 5; dx++) {
         const x = fc.x + dx, y = fc.y + dy;
@@ -366,7 +369,7 @@ export class World {
     lane(cc.x1 - 3, cc.x1 + 1, my - 3, my + 3); // east opening
 
     // ---- a stone water fountain DEAD CENTRE of the mainland ----
-    const fx = 40, fy = 40;
+    const fx = fc.x, fy = fc.y;
     // dry out natural lakes around the spawn so the plaza reads cleanly (pond is farther SE)
     for (let dy = -9; dy <= 9; dy++) for (let dx = -10; dx <= 10; dx++) {
       const x = fx + dx, y = fy + dy;
@@ -395,22 +398,22 @@ export class World {
     ];
     this.npcs = [{ x: this.npc.x, y: this.npc.y, name: this.npc.name, role: "tutor", look: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" }, beard: true }];
     for (const t of teachers) {
-      const foot = 3;
-      for (let y = t.hy - 1; y <= t.hy + foot; y++) for (let x = t.hx - 1; x <= t.hx + foot; x++) { // clear an apron
+      const foot = 3, hx = t.hx + SX, hy = t.hy + SY, nx = t.nx + SX, ny = t.ny + SY; // shift the authored coords to the current centre
+      for (let y = hy - 1; y <= hy + foot; y++) for (let x = hx - 1; x <= hx + foot; x++) { // clear an apron
         if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
       }
-      for (let y = t.hy; y < t.hy + foot; y++) for (let x = t.hx; x < t.hx + foot; x++) if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE; // foundation
+      for (let y = hy; y < hy + foot; y++) for (let x = hx; x < hx + foot; x++) if (this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.STONE; // foundation
       const face = t.face === "se" ? "se" : "sw";
-      const dx = face === "se" ? t.hx + foot - 1 : t.hx + (foot >> 1); // SE-facing -> door on the right wall
-      const dy = face === "se" ? t.hy + (foot >> 1) : t.hy + foot - 1;
-      const b = { x: t.hx, y: t.hy, foot, model: t.model, face, door: { x: dx, y: dy } };
+      const dx = face === "se" ? hx + foot - 1 : hx + (foot >> 1); // SE-facing -> door on the right wall
+      const dy = face === "se" ? hy + (foot >> 1) : hy + foot - 1;
+      const b = { x: hx, y: hy, foot, model: t.model, face, door: { x: dx, y: dy } };
       this.houses.push(b);
       this.doors.push({ x: dx, y: dy, model: t.model, face });
-      this.npcs.push({ x: t.nx, y: t.ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
+      this.npcs.push({ x: nx, y: ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
     }
 
     // ---- spawn map: clear all the scattered natural water, then carve ONE big central pond ----
-    for (let y = 23; y <= 57; y++) for (let x = 23; x <= 57; x++) {
+    for (let y = MAP_BANDS[1] + 1; y < MAP_BANDS[2]; y++) for (let x = MAP_BANDS[1] + 1; x < MAP_BANDS[2]; x++) {
       const i = this.idx(x, y);
       if (this.ground[i] === T.WATER) { this.ground[i] = T.GRASS; this.props[i] = null; }
     }
@@ -418,35 +421,35 @@ export class World {
 
     // ---- the Mine entrance: ONLY the cave-mouth object sits on the town surface; the cave
     // itself is a SEPARATE world (makeCaveWorld) that loads when you step into the mouth. ----
-    this.caveMouth = { x: 54, y: 35 };          // the cave-mouth object, set apart from Doran (NPC at 48,31)
-    this.caveMouthOut = { x: 54, y: 36 };       // where the ladder drops you back (just below the mouth)
-    for (let y = 33; y <= 37; y++) for (let x = 52; x <= 56; x++) if (this.inBounds(x, y)) { // clear a grassy apron round the mouth
+    this.caveMouth = { x: 54 + SX, y: 35 + SY };          // the cave-mouth object, set apart from Doran
+    this.caveMouthOut = { x: 54 + SX, y: 36 + SY };       // where the ladder drops you back (just below the mouth)
+    for (let y = 33 + SY; y <= 37 + SY; y++) for (let x = 52 + SX; x <= 56 + SX; x++) if (this.inBounds(x, y)) { // clear a grassy apron round the mouth
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
     }
 
     // ---- the Volcano rift: a portal at the top of the Wilderness (just below the lava) into a
     // SEPARATE volcano world (makeVolcanoWorld). Sits in the walkable wilderness (N arm). ----
-    this.volcanoRift = { x: 40, y: LAVA_DEPTH + 2 };       // step on it to enter the volcano
-    this.volcanoRiftOut = { x: 40, y: LAVA_DEPTH + 3 };    // where you return, just below the rift
-    for (let y = LAVA_DEPTH + 1; y <= LAVA_DEPTH + 4; y++) for (let x = 37; x <= 43; x++) if (this.inBounds(x, y)) { // clear a charred apron round the rift
+    this.volcanoRift = { x: 40 + SX, y: LAVA_DEPTH + 2 };       // step on it to enter the volcano
+    this.volcanoRiftOut = { x: 40 + SX, y: LAVA_DEPTH + 3 };    // where you return, just below the rift
+    for (let y = LAVA_DEPTH + 1; y <= LAVA_DEPTH + 4; y++) for (let x = 37 + SX; x <= 43 + SX; x++) if (this.inBounds(x, y)) { // clear a charred apron round the rift
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.LAVA) this.ground[i] = T.CHARCOAL;
     }
 
     // ---- the Wilderness TOP edge crosses into the Deep Wild along its WHOLE width (no lava maze now):
     // clear the top two rows of the N arm so every edge tile is walkable + crossable. ----
-    this.deepWildEdge = { x: 40 }; // fallback return x (the actual return uses where you crossed)
+    this.deepWildEdge = { x: 40 + SX }; // fallback return x (the actual return uses where you crossed)
     for (let y = 0; y <= 1; y++) for (let x = MAP_BANDS[1]; x < MAP_BANDS[2]; x++) if (this.inBounds(x, y)) {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.DGRASS;
     }
 
     // ---- the Dunes SOUTH edge crosses into the Deep Dunes along its WHOLE width; clear the bottom two rows. ----
-    this.deepDuneEdge = { x: 40 }; // fallback return x
+    this.deepDuneEdge = { x: 40 + SX }; // fallback return x
     for (let y = this.h - 2; y <= this.h - 1; y++) for (let x = MAP_BANDS[1]; x < MAP_BANDS[2]; x++) if (this.inBounds(x, y)) {
       const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER || this.ground[i] === T.DOCK) this.ground[i] = T.SAND;
     }
 
     // ---- Maren's fenced farm (cows + chickens roam inside; she works here), just south of her cottage ----
-    this.farm = { x0: 33, y0: 48, x1: 39, y1: 54, gate: { x: 36, y: 48 } };
+    this.farm = { x0: 33 + SX, y0: 48 + SY, x1: 39 + SX, y1: 54 + SY, gate: { x: 36 + SX, y: 48 + SY } };
     {
       const f = this.farm;
       for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) if (this.inBounds(x, y)) { // clear the plot to grass
