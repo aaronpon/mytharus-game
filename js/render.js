@@ -430,14 +430,6 @@ export class Renderer {
           this._texTile(cx, cy, z, "grass");
           this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
         }
-        // DEBUG (msg 1559): tint the Wilderness NORTH-edge transition strip dark red — step off the top here to enter the Deep Wild
-        if (gy <= 1 && gx >= 22 && gx < 58) {
-          const g = this.ctx, hw = TILE_W / 2 * z, hh = TILE_H / 2 * z;
-          g.save(); g.fillStyle = "rgba(150,18,18,0.55)";
-          g.beginPath(); g.moveTo(cx, cy - hh); g.lineTo(cx + hw, cy); g.lineTo(cx, cy + hh); g.lineTo(cx - hw, cy); g.closePath(); g.fill();
-          g.restore();
-        }
-        if (inPvpZone(gx, gy)) this.flat(cx, cy, z, "rgba(196,52,40,0.18)", "rgba(196,52,40,0.55)"); // PvP arena tint
       }
     }
 

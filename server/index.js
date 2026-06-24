@@ -437,7 +437,8 @@ class MytharusRoom extends Room {
       const now = Date.now();
       if (a._pvpAt && now - a._pvpAt < PVP_COOLDOWN * 1000) return;
       const la = livePos(a), lt = livePos(t);
-      if (!inPvpZone(Math.round(la.x), Math.round(la.y)) || !inPvpZone(Math.round(lt.x), Math.round(lt.y))) return;
+      const deepWildPvp = this.world.isDeep && this.world.deepKind === "wild"; // the whole Deep Wilderness chain (Wilderness 2-4) is PvP
+      if (!deepWildPvp && (!inPvpZone(Math.round(la.x), Math.round(la.y)) || !inPvpZone(Math.round(lt.x), Math.round(lt.y)))) return;
       if (Math.hypot(la.x - lt.x, la.y - lt.y) > 2.0) return;
       a._pvpAt = now;
       t.health = Math.max(0, t.health - PVP_DMG); t._combatAt = Date.now(); a._combatAt = Date.now(); // both fighters in combat

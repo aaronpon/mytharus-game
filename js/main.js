@@ -35,7 +35,7 @@ let mapReadyMap = null, mapLoadDeadline = 0; // map-switch loading veil: the map
 let _forceVeil = false; // test hook (e2e): force the loading veil on to verify it's opaque + blocks movement
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
-const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Deep Wild I", "wild2": "Deep Wild II", "wild3": "Deep Wild III", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
+const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Wilderness 2", "wild2": "Wilderness 3", "wild3": "Wilderness 4", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
 let lastMapName = "";
 function updateMapName() {
   const el = document.getElementById("map-name"); if (!el) return;
@@ -312,11 +312,12 @@ function respawnPlayer() {
 
 // strike another player — only inside a PvP zone, both players, in range, online
 function attackRemotePlayers(t) {
-  if (inside || !net.connected) return false;
-  if (!inPvpZone(Math.round(player.gx), Math.round(player.gy))) return false;
+  if (!net.connected) return false;
+  const deepWildPvp = inside && activeInterior && activeInterior.isDeep && activeInterior.deepKind === "wild"; // the Deep Wilderness chain is PvP
+  if (!deepWildPvp && (inside || !inPvpZone(Math.round(player.gx), Math.round(player.gy)))) return false;
   let best = null, bd = 1.4;
   for (const o of env.remotePlayers) {
-    if (!inPvpZone(Math.round(o.x), Math.round(o.y))) continue;
+    if (!deepWildPvp && !inPvpZone(Math.round(o.x), Math.round(o.y))) continue;
     const d = Math.hypot(o.x - t.x, o.y - t.y);
     if (d < bd) { bd = d; best = o; }
   }
@@ -819,8 +820,10 @@ function handleTap(sx, sy) {
   }
   const tool = TOOLS[selectedTool].id;
   const hasMob = combatHere() && (net.connected ? env.mobs : mobs || []).some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4); // online mobs live in env.mobs
-  const hasFoe = !inside && net.connected && inPvpZone(Math.round(player.gx), Math.round(player.gy)) &&
-    env.remotePlayers.some((o) => inPvpZone(Math.round(o.x), Math.round(o.y)) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+  const deepWildPvp = inside && activeInterior && activeInterior.isDeep && activeInterior.deepKind === "wild"; // the whole Deep Wilderness chain is PvP
+  const surfacePvp = !inside && inPvpZone(Math.round(player.gx), Math.round(player.gy));
+  const hasFoe = net.connected && (surfacePvp || deepWildPvp) &&
+    env.remotePlayers.some((o) => (deepWildPvp || inPvpZone(Math.round(o.x), Math.round(o.y))) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
   // click a mob -> chase it and auto-attack until it's dead (RuneScape-style)
   if (hasMob) {
     const mb = (net.connected ? env.mobs : mobs).find((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
