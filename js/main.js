@@ -35,7 +35,7 @@ let mapReadyMap = null, mapLoadDeadline = 0; // map-switch loading veil: the map
 let _forceVeil = false; // test hook (e2e): force the loading veil on to verify it's opaque + blocks movement
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
-const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Wilderness 2", "wild2": "Wilderness 3", "wild3": "Wilderness 4", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
+const MAP_NAMES = { "1_1": "Mainland", "1_0": "Wilderness I", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Wilderness II", "wild2": "Wilderness III", "wild3": "Wilderness IV", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
 let lastMapName = "";
 function updateMapName() {
   const el = document.getElementById("map-name"); if (!el) return;
@@ -108,6 +108,15 @@ for (const s of SKILLS) player.skills[s.id] = { xp: 0 };
 function xpForLevel(l) { return Math.floor(40 * Math.pow(Math.max(0, l - 1), 1.65)); }
 function skillLevel(xp) { let l = 1; while (l < SKILL_CAP && xp >= xpForLevel(l + 1)) l++; return l; }
 function lvl(id) { return skillLevel(player.skills[id] ? player.skills[id].xp : 0); }
+// Combat level: a RuneScape-style combo. The Combat skill dominates (0.75 weight); the five
+// gathering skills act as "support" and contribute a quarter of their AVERAGE (0.25). A perfectly
+// balanced player (every skill at level N) has exactly Combat level N. Gates the deep Wilderness.
+const GATHER_SKILLS = ["mining", "woodcutting", "fishing", "cooking", "farming"];
+function combatLevel() {
+  const support = GATHER_SKILLS.reduce((a, id) => a + lvl(id), 0) / GATHER_SKILLS.length;
+  return Math.max(1, Math.round(0.75 * lvl("combat") + 0.25 * support));
+}
+const WILD_GATE = [0, 10, 15, 20]; // Combat level required to enter Wilderness [_, II, III, IV]
 function gainXp(id, amount) {
   const sk = player.skills[id]; if (!sk) return;
   const before = skillLevel(sk.xp);
@@ -1130,11 +1139,17 @@ function deepReachable(ai) { // can the player walk from the spawn to the deeper
   return false;
 }
 function enterDeep(kind, level, arriveDeeper) {
+  // Combat-level gate: the deep Wilderness chain demands escalating Combat level (II=10/III=15/IV=20).
+  // Retreating UP (arriveDeeper) is never gated. The server re-checks on join (defense-in-depth).
+  if (kind === "wild" && !arriveDeeper) {
+    const need = WILD_GATE[level] || 0;
+    if (combatLevel() < need) { playSfx("error"); env.secFlash = 0.6; flash(`Requires Combat level ${need} to enter ${MAP_NAMES["wild" + level] || "the deep Wilderness"}`); return; }
+  }
   const dw = makeDeepMap(kind, level);
   activeInterior = dw; inside = true; activeWorld = dw;
   const s = (arriveDeeper && dw.arriveDeep) ? dw.arriveDeep : dw.spawnInside; // climbing back UP -> arrive 1 tile inside the deep edge (no instant re-descend)
   placePlayer(s.x, s.y); player.facing = kind === "desert" ? 0 : 3;
-  if (net.connected) net.switchMap(kind + level, s.x, s.y);
+  if (net.connected) net.switchMap(kind + level, s.x, s.y, { combat: combatLevel() }); // server re-checks the gate from this claim (pending the skills migration)
   playSfx("door"); env.secFlash = 0.6; flash((MAP_NAMES[kind + level] || "Deeper") + " — watch yourself");
 }
 function deepBack() {
@@ -2738,7 +2753,17 @@ function renderSkills() {
       </span>
     </div>`;
   }).join("");
-  skillsBody.innerHTML = cells;
+  // prominent Combat-level banner (the RuneScape-style combo) + the deep-Wilderness gate thresholds
+  const cl = combatLevel();
+  const banner = `<div style="grid-column:1/-1;display:flex;align-items:center;gap:11px;background:linear-gradient(#5a2222,#3a1414);border:2px solid #9a3a2a;border-radius:8px;padding:9px 12px;margin-bottom:1px">
+    <span style="font-size:23px;filter:drop-shadow(0 1px 1px #000)">⚔️</span>
+    <span style="display:flex;flex-direction:column;line-height:1.12;flex:0 0 auto">
+      <span style="color:#ffcaa0;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:1px;text-shadow:0 1px 0 #000">Combat Level</span>
+      <span style="color:#ffe24a;font-weight:800;font-size:23px;text-shadow:0 1px 0 #000">${cl}</span>
+    </span>
+    <span style="color:#e0c0a8;font-size:10px;line-height:1.4;text-shadow:0 1px 0 #000;margin-left:auto;text-align:right">Wilderness&nbsp;II&nbsp;·&nbsp;10<br>III&nbsp;·&nbsp;15&nbsp;&nbsp;&nbsp;IV&nbsp;·&nbsp;20</span>
+  </div>`;
+  skillsBody.innerHTML = banner + cells;
   skillsTotalEl.textContent = `Total Level ${total}`;
 }
 function openSkills() { renderSkills(); skillsEl.classList.remove("hidden"); }
@@ -3160,5 +3185,7 @@ if (location.search.includes("e2e")) {
     npcScreen: (i) => { const ai = activeInterior; const n = (((ai && ai.npcs) || (world && world.npcs)) || [])[i || 0]; if (!n) return null; const wp = gridToWorld(n.x, n.y), s = cam.worldToScreen(wp.x, wp.y); return { sx: Math.round(s.x), sy: Math.round(s.y), gx: n.x, gy: n.y }; }, // test: a shopkeeper's screen pos for a real mouse click
     uiOpen: (id) => { const el = document.getElementById(id); return !!(el && !el.classList.contains("hidden")); }, // test: is a panel visible
     closePanels: () => { ["shop", "trader", "bank"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }); }, // test: reset shop panels between checks
+    gainXp: (id, amt) => { gainXp(id, amt || 0); return { id, lvl: lvl(id), combat: combatLevel() }; }, // test: grant skill XP -> resulting skill level + combat level
+    combatLevel: () => ({ combat: combatLevel(), combatSkill: lvl("combat"), levels: SKILLS.reduce((o, s) => (o[s.id] = lvl(s.id), o), {}) }), // test: the RuneScape-style combo level + its inputs
   };
 }

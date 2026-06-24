@@ -94,11 +94,11 @@ export class Net {
 
   // switch to another quadrant's room: leave the current room (consented, no reconnect)
   // and join the target map, then re-sync. Account/inventory/market persist via the DB.
-  async switchMap(map, x, y) {
+  async switchMap(map, x, y, extra) {
     if (!this.client || this._switching || !this._joinOpts || this._joinOpts.map === map) return;
     this._switching = true;
     const oldRoom = this.room; // keep the old connection OPEN while the new room handshakes, so the WS/TLS
-    this._joinOpts = { ...this._joinOpts, map, x, y }; // setup overlaps instead of paying a leave round-trip first
+    this._joinOpts = { ...this._joinOpts, map, x, y, ...(extra || {}) }; // setup overlaps instead of paying a leave round-trip first (extra: e.g. {combat} for the deep-Wilderness gate)
     try {
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts); // JOIN NEW FIRST
       this._left = false;

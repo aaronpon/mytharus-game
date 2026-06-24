@@ -864,6 +864,16 @@ class MytharusRoom extends Room {
   }
 
   async onJoin(client, options = {}) {
+    // Deep-Wilderness COMBAT-LEVEL gate (defense-in-depth). The chain demands an escalating Combat
+    // level (II=10 / III=15 / IV=20). The client self-gates in enterDeep and reports its level in
+    // options.combat; the server re-checks here so a tampered client can't joinOrCreate a wildN room
+    // under-level. NOTE: skills still live client-side (localStorage), so options.combat is client-
+    // asserted — this stops casual bypass but isn't fully authoritative until the server-side skills
+    // migration lands, at which point recompute the level from the account's own skills here.
+    if (this.world.isDeep && this.world.deepKind === "wild") {
+      const need = [0, 10, 15, 20][this.world.deepLevel] || 0;
+      if ((Number(options.combat) || 0) < need) throw new Error("combat_gate:" + need);
+    }
     const p = new Player();
     p.x = typeof options.x === "number" ? options.x : 40;
     p.y = typeof options.y === "number" ? options.y : 36;

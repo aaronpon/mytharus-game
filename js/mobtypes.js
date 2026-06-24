@@ -37,10 +37,10 @@ export const BIOME_SPAWN = { // counts ~halved (user: "too many mobs")
   desert:     { snake: 3, boar: 2, slime: 2, skeleton: 1 },         // S arm
   wilderness: { skeleton: 3, zombie: 3, wolf: 2, slime: 1, snake: 1 }, // N arm (PvP)
   lava:       { demon: 2, giant: 1, golem: 1, skeleton: 1 },        // N arm far-north pit
-  // deeper Wilderness (north chain) — escalates each level
-  wild1:      { skeleton: 3, zombie: 2, wolf: 2, snake: 1 },
-  wild2:      { zombie: 4, skeleton: 3, bear: 1, slime: 2 },
-  wild3:      { demon: 1, giant: 1, golem: 1, zombie: 3, skeleton: 2 }, // deep-wild horde
+  // deeper Wilderness (north chain) — escalates each level (II calm-ish, III lots, IV a firey hell)
+  wild1:      { skeleton: 3, zombie: 3, wolf: 2, snake: 1, bear: 1 },                 // Wilderness II
+  wild2:      { zombie: 4, skeleton: 3, bear: 2, demon: 1, giant: 1, slime: 2 },      // Wilderness III — demons + a giant join the horde
+  wild3:      { demon: 3, giant: 2, golem: 2, dragon: 1, zombie: 3, skeleton: 2 },    // Wilderness IV — firey hell: demon swarm, giants, golems + a DRAGON
   // deeper Dunes (south chain) — escalates each level
   desert1:    { scarab: 4, scorpion: 2, snake: 1 },
   desert2:    { scorpion: 3, bandit: 2, scarab: 2, snake: 1 },

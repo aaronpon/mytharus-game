@@ -17,10 +17,22 @@ after(async () => { await gs.gracefullyShutdown(false); });
 
 test("deep wild maps create their own rooms + spawn mobs", async () => {
   for (const m of ["wild1", "wild2", "wild3", "desert1", "desert2", "desert3"]) {
-    const r = await new Client(URL).joinOrCreate("mytharus", { name: "Deep", token: sign("Deep"), map: m });
+    const r = await new Client(URL).joinOrCreate("mytharus", { name: "Deep", token: sign("Deep"), map: m, combat: 99 }); // combat clears the wild gate; desert ignores it
     await wait(500);
     assert.ok(r.state.mobs.size > 0, `${m} spawned mobs (got ${r.state.mobs.size})`);
     await r.leave();
+  }
+});
+
+test("deep wild rooms gate by Combat level (II=10 / III=15 / IV=20)", async () => {
+  for (const [m, need] of [["wild1", 10], ["wild2", 15], ["wild3", 20]]) {
+    let rejected = false; // under-level -> the join is rejected server-side
+    try { const c = await new Client(URL).joinOrCreate("mytharus", { name: "Low", token: sign("Low"), map: m, combat: need - 1 }); await c.leave(); }
+    catch { rejected = true; }
+    assert.ok(rejected, `${m} rejected an under-level (combat ${need - 1}) join`);
+    const ok = await new Client(URL).joinOrCreate("mytharus", { name: "Hi", token: sign("Hi"), map: m, combat: need }); // at the gate -> allowed
+    assert.ok(ok && ok.state, `${m} allowed a combat-${need} join`);
+    await ok.leave();
   }
 });
 

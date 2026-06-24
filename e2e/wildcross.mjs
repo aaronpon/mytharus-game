@@ -8,7 +8,8 @@ const dash = await page.waitForSelector("#dashboard",{timeout:12000,state:"visib
 if (dash) await page.click("#dash-play");
 await page.waitForFunction(()=>window.__dbg&&window.__dbg.pos().x>0,{timeout:20000});
 await page.waitForTimeout(500);
-await page.evaluate(()=>window.__dbg.tp(40,3)); // a few tiles BELOW the red strip
+await page.evaluate(()=>window.__dbg.gainXp("combat",3000)); // clear the Wilderness II combat gate (>=10) so the crossing is allowed
+await page.evaluate(()=>window.__dbg.tp(40,3)); // a few tiles BELOW the transition strip
 await page.waitForTimeout(1000);
 const start = await page.evaluate(()=>window.__dbg.pos());
 let crossed=false, log=[];

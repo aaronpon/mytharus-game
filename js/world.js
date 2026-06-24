@@ -691,18 +691,22 @@ export function makeDeepMap(kind, level) {
   const idx = (x, y) => y * w + x;
   const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
   const ch = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + (s + level * 97) * 1013904223) >>> 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  // Wilderness fire escalates by depth: II (L1) a hint of lava among dark trees, III (L2) lots of lava,
+  // IV (L3) a firey hell. (deepReachable + the cleared corridor/edge bands below still guarantee a path.)
+  const lavaChance = [0, 0.05, 0.18, 0.32][level] || 0;   // T.LAVA pool density per depth
+  const charChance = [0, 0.10, 0.42, 0.66][level] || 0;   // scorched CHARCOAL floor density per depth
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
-    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { props[i] = { type: "rock", hp: 8, variant: (x + y) % 4, ore: null }; continue; } // wall ring
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { if (desert) props[i] = { type: "rock", hp: 8, variant: (x + y) % 4, ore: null }; continue; } // border: rock wall in the Dunes; OPEN ground in the Wilderness (out-of-bounds isSolid still pens you in)
     const r = ch(x, y, 7);
     if (desert) {
       if (r < 0.05) props[i] = { type: "cactus", variant: (ch(x, y, 3) * 3) | 0 };
       else if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
     } else {
-      // Deep Wild: grassy at L1, charred + lava-pooled the deeper you go (level 1 -> 3)
-      if (ch(x, y, 11) < (level - 1) * 0.05) { ground[i] = T.LAVA; }                        // scattered lava POOLS: none at L1, a bit at L2, more at L3 (kept sparse so the map stays open)
+      // Deep Wild: dark dead forest at L1, charred + lava-flooded the deeper you go (level 1 -> 3)
+      if (ch(x, y, 11) < lavaChance) { ground[i] = T.LAVA; }                                 // molten lava POOLS — a hint at II, lots at III, a firey hell at IV
       else {
-        if (ch(x, y, 13) < (level - 1) * 0.25) ground[i] = T.CHARCOAL;                      // scorched floor deeper (none at L1)
+        if (ch(x, y, 13) < charChance) ground[i] = T.CHARCOAL;                              // scorched ground — escalates sharply with depth
         if (r < 0.08 + level * 0.015) props[i] = { type: "deadtree" };                      // sparse DARK dead forest (a touch denser deeper) — open enough to roam freely
         else if (r > 0.93) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
         else if (r > 0.86) props[i] = { type: "bush", variant: (ch(x, y, 9) * 3) | 0 };
