@@ -1,10 +1,10 @@
-import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=60";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=60";
-import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=60";
-import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=60";
-import { BUILDING_MODELS } from "./buildingmodels.js?v=60";
-import { hash2 } from "./noise.js?v=60";
-import { DEFAULT_LOOK } from "./looks.js?v=60";
+import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=62";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=62";
+import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=62";
+import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=62";
+import { BUILDING_MODELS } from "./buildingmodels.js?v=62";
+import { hash2 } from "./noise.js?v=62";
+import { DEFAULT_LOOK } from "./looks.js?v=62";
 
 // per-building palette + accents for the hand-drawn ("old way") house renderer
 // glass = warm lit-window glow; awning = [stripeA,stripeB] door canopy; finial = roof-corner cap;

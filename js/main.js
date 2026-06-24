@@ -1,10 +1,10 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=60";
-import { Camera, gridToWorld } from "./iso.js?v=60";
-import { Renderer } from "./render.js?v=60";
-import { Net } from "./net.js?v=60";
-import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=60";
-import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=60";
-import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=60";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=62";
+import { Camera, gridToWorld } from "./iso.js?v=62";
+import { Renderer } from "./render.js?v=62";
+import { Net } from "./net.js?v=62";
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=62";
+import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=62";
+import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=62";
 initAudio();
 
 // ---------------- setup ----------------

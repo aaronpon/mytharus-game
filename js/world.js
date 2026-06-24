@@ -1,4 +1,4 @@
-import { fbm, hash2, makeRng } from "./noise.js?v=60";
+import { fbm, hash2, makeRng } from "./noise.js?v=62";
 
 // Ground tile types
 export const T = {
@@ -344,10 +344,10 @@ export class World {
         if (r > 0.84) this.props[i] = { type: "tree", variant: (r2 * 3) | 0 };
         else if (r > 0.79) this.props[i] = { type: "rock", variant: 0 };
         else if (r > 0.74) this.props[i] = { type: "deadbush" };
-      } else if (bio === "desert") {                            // cacti, dead bushes, rocks
-        if (r > 0.90) this.props[i] = { type: "cactus", variant: (r2 * 3) | 0 };
-        else if (r > 0.83) this.props[i] = { type: "deadbush" };
-        else if (r > 0.79) this.props[i] = { type: "rock", variant: (r2 > 0.5 ? 0 : 2) };
+      } else if (bio === "desert") {                            // cacti, dead bushes, rocks — denser so it reads as a living desert, not bare sand
+        if (r > 0.85) this.props[i] = { type: "cactus", variant: (r2 * 3) | 0 };
+        else if (r > 0.76) this.props[i] = { type: "deadbush" };
+        else if (r > 0.70) this.props[i] = { type: "rock", variant: (r2 > 0.5 ? 0 : 2) };
       } else if (bio === "grass") {                             // lush oaks + berry bushes
         if (r > 0.80) this.props[i] = { type: "tree", variant: (r2 * 3) | 0 };
         else if (r > 0.74) this.props[i] = { type: "bush", berries: r2 > 0.7 };
