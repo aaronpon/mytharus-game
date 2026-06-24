@@ -2003,42 +2003,151 @@ async function beginGame(name, token) {
 }
 
 // ---- post-login dashboard (lobby): updates / status / level, then "Play Now" (RuneScape-style) ----
-function dashTotalLevel() {
-  try { const d = JSON.parse(lsGet(SAVE_KEY) || "{}"); if (!d.skills) return null; let t = 0; for (const s of SKILLS) t += skillLevel(Math.floor((d.skills[s.id] || {}).xp || 0)); return t; } catch { return null; }
+function dashData() {
+  let d = {};
+  try { d = JSON.parse(lsGet(SAVE_KEY) || "{}") || {}; } catch { d = {}; }
+  const sk = d.skills || {};
+  const skl = (id) => { try { return skillLevel(Math.floor((sk[id] || {}).xp || 0)); } catch { return 1; } };
+  let total = 0; for (const s of SKILLS) total += skl(s.id);
+  const support = GATHER_SKILLS.reduce((a, id) => a + skl(id), 0) / GATHER_SKILLS.length;
+  const combat = Math.max(1, Math.round(0.75 * skl("combat") + 0.25 * support));
+  return { d, total, combat };
+}
+function dashTotalLevel() { return dashData().total || null; } // legacy
+// REAL recent updates (kept honest — no features we don't have)
+const DASH_UPDATES = [
+  { t: "Wilderness I–IV & the Combat Level", b: "The north is now a four-tier Wilderness — open dark forest sinking into a fiery hell of demons, giants and a dragon. Entry is gated by your new Combat Level (II needs 10, III 15, IV 20), shown in your Skills." },
+  { t: "64-slot Bank Vault", b: "Your bank is a full drag-and-drop grid now — 64 stacks. Drag (or tap) items between your backpack and the vault." },
+  { t: "Brighter mines & edge arrows", b: "The Mines are fully lit, and map edges show floor arrows pointing the way across so you never wander off by accident." },
+];
+const DASH_EVENTS = [
+  { t: "Daily Login Streak", b: "Log in each day to build a streak — bigger rewards the longer you keep it going. (Coming soon.)" },
+  { t: "Wilderness Bounty Hour", b: "Each evening, kills in Wilderness III–IV pay extra loot and XP. Gear up." },
+];
+function dashRenderChar(canvas, appearance) {
+  if (!canvas || typeof renderer === "undefined" || !renderer) return;
+  const g = canvas.getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height);
+  const pc = renderer.ctx, pd = renderer.dpr;
+  renderer.ctx = g; renderer.dpr = 1;
+  try {
+    renderer._player(canvas.width / 2, canvas.height - 18, 2.7, {
+      facing: 0, moving: false, animT: 0, appearance: appearance || player.appearance,
+      swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0,
+    });
+  } catch { /* renderer not ready */ }
+  renderer.ctx = pc; renderer.dpr = pd;
 }
 function showDashboard(name, token) {
+  const dEsc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const { d, total, combat } = dashData();
+  const appearance = d.appearance || (typeof player !== "undefined" ? player.appearance : null);
+  const motto = lsGet("mytharus_motto") || "";
+  const prevLogin = lsGet("mytharus_lastlogin") || "";
+  try { localStorage.setItem("mytharus_lastlogin", new Date().toISOString()); } catch { /* ignore */ }
+  let loginStr = "First visit — welcome!";
+  try { if (prevLogin) loginStr = new Date(prevLogin).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); } catch { /* ignore */ }
+  // inventory preview from the SAVE (the dashboard shows before the game/live inv loads)
+  const ITEMS = [["money", "🪙"], ["gold", "🟡"], ["wood", "🪵"], ["stone", "🪨"], ["coal", "⚫"], ["iron", "⛓️"], ["berry", "🫐"], ["meat", "🍖"], ["flint", "✨"], ["cookedFish", "🍤"], ["cookedMeat", "🍗"]];
+  const sumv = (o) => o ? Object.values(o).reduce((a, b) => a + (b || 0), 0) : 0;
+  let items = ITEMS.map(([k, ic]) => ({ ic, n: Math.floor(d[k] || 0) })).filter((x) => x.n > 0);
+  if (sumv(d.fish)) items.push({ ic: "🐟", n: sumv(d.fish) });
+  if (sumv(d.produce)) items.push({ ic: "🌾", n: sumv(d.produce) });
+  items = items.slice(0, 12);
+  const slot = (inner, dashed) => `<div class="dslot"${dashed ? ' style="border-style:dashed"' : ""}>${inner}</div>`;
+  const itemsHtml = items.length ? items.map((x) => slot(`${x.ic}<span class="ct">${x.n}</span>`)).join("") : `<div class="empty">Empty — gather some resources!</div>`;
+  const MICON = { horse: "🐎", stag: "🦌", boar: "🐗" };
+  const mountsHtml = (d.mount ? slot(MICON[d.mount] || "🐎") : "") + Array.from({ length: d.mount ? 6 : 7 }, () => slot("", true)).join("");
+  const cosmeticsHtml = Array.from({ length: 8 }, () => slot("", true)).join("");
+  const newsHtml = DASH_UPDATES.map((u) => `<div class="dnews"><div class="nt">${dEsc(u.t)}</div><div class="nb">${dEsc(u.b)}</div></div>`).join("");
+  const evHtml = DASH_EVENTS.map((u) => `<div class="dnews"><div class="nt">${dEsc(u.t)}</div><div class="nb">${dEsc(u.b)}</div></div>`).join("");
   let el = document.getElementById("dashboard");
-  if (!el) {
-    el = document.createElement("div"); el.id = "dashboard";
-    el.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1a2a1a,#0c140e);font-family:Cinzel,Georgia,serif;color:#eee";
-    el.innerHTML = `<div style="background:rgba(38,32,22,0.94);border:2px solid #6b5232;border-radius:14px;padding:22px 26px;max-width:440px;width:92%;box-shadow:0 12px 44px #000b">
-      <div style="text-align:center;font-size:32px;font-weight:800;color:#ffe09a;text-shadow:0 2px 6px #000;letter-spacing:1px">Jailmine</div>
-      <div id="dash-welcome" style="text-align:center;color:#cbe0b0;margin:4px 0 16px;font-size:15px"></div>
-      <div style="font-weight:700;color:#ffd24a;margin-bottom:6px;font-size:14px">📜 Latest Updates</div>
-      <ul id="dash-news" style="margin:0 0 16px;padding-left:20px;font-size:13px;line-height:1.55;color:#dcd2c0"></ul>
-      <div id="dash-status" style="text-align:center;font-size:13px;color:#9fd08a;margin-bottom:14px">● Server online</div>
-      <button id="dash-play" style="display:block;width:100%;padding:14px;font-size:19px;font-weight:800;font-family:Cinzel,Georgia,serif;background:linear-gradient(#3a8a4a,#2c6c38);color:#fff;border:none;border-radius:10px;cursor:pointer;box-shadow:0 4px 0 #205028">▶  Play Now</button>
-    </div>`;
-    document.body.appendChild(el);
-  }
-  const NEWS = [
-    "⛏️ The Mines: enter by Doran the Miner to dig coal, iron & gold ore.",
-    "🖱️ Click a resource to auto-gather; click a mob to chase & fight it.",
-    "📊 RuneScape-style skills (K) — Mining, Woodcutting, Fishing, Combat, Cooking, Farming.",
-    "🎣 Fish the east pond; 🏪 trade on the player market (M); 👕 customise your look (O).",
-    "🗺️ Explore Frostpeak, The Dunes, Greenwood & The Wilderness (PvP up north).",
-  ];
-  el.querySelector("#dash-news").innerHTML = NEWS.map((n) => `<li>${n}</li>`).join("");
-  const tl = dashTotalLevel();
-  el.querySelector("#dash-welcome").textContent = `Welcome, ${name}` + (tl ? ` — Total Level ${tl}` : " — new adventurer");
-  el.querySelector("#dash-status").innerHTML = "● Server online";
-  el.style.display = "flex";
+  if (!el) { el = document.createElement("div"); el.id = "dashboard"; document.body.appendChild(el); }
+  el.innerHTML = `<style>
+    #dashboard{position:fixed;inset:0;z-index:80;overflow-y:auto;background:radial-gradient(120% 120% at 50% 0%,#4a78a8,#2c517a 55%,#21405f);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#eaf2fb;display:block}
+    #dashboard .dwrap{max-width:1180px;margin:0 auto;padding:14px 16px 44px}
+    #dashboard .dnav{display:flex;align-items:center;gap:16px;padding:12px 18px;margin-bottom:16px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);border-radius:14px;backdrop-filter:blur(10px)}
+    #dashboard .logo{font-weight:800;font-size:20px;letter-spacing:2px;color:#fff}
+    #dashboard .beta{font-size:9px;background:rgba(255,255,255,.18);padding:3px 7px;border-radius:8px;margin-left:7px;vertical-align:middle;letter-spacing:1px}
+    #dashboard .links{display:flex;gap:17px;margin-left:14px}
+    #dashboard .dnav a{color:#cfe0f2;text-decoration:none;font-size:14px;font-weight:600;opacity:.82;cursor:pointer}
+    #dashboard .dnav a.active{color:#fff;opacity:1}
+    #dashboard .dnav a:hover{opacity:1}
+    #dashboard .spacer{flex:1}
+    #dashboard .pill{background:linear-gradient(#3fd07a,#2fae63);color:#06351c;font-weight:800;padding:8px 15px;border-radius:20px;font-size:13px;white-space:nowrap}
+    #dashboard .panel{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:16px 18px;backdrop-filter:blur(10px)}
+    #dashboard .ph{font-size:12px;font-weight:800;letter-spacing:2px;color:#bcd3ec;margin-bottom:12px}
+    #dashboard .grid2{display:grid;grid-template-columns:minmax(300px,0.85fr) 1.15fr;gap:16px}
+    #dashboard .gridB{display:grid;grid-template-columns:1fr 1.4fr;gap:16px;margin-top:16px}
+    #dashboard .rcol{display:flex;flex-direction:column;gap:16px}
+    #dashboard .dslot{width:52px;height:52px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;position:relative;font-size:24px}
+    #dashboard .dslot .ct{position:absolute;bottom:1px;right:4px;font-size:11px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000}
+    #dashboard .shelf{display:flex;gap:8px;flex-wrap:wrap}
+    #dashboard .empty{color:#bcd3ec;font-size:13px;padding:8px 2px}
+    #dashboard .playbtn{display:block;width:100%;padding:14px;font-size:18px;font-weight:800;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:12px;cursor:pointer;box-shadow:0 4px 0 #b5601f;margin-top:16px}
+    #dashboard .playbtn:active{transform:translateY(2px);box-shadow:0 2px 0 #b5601f}
+    #dashboard .stat{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px;color:#d6e6f5}
+    #dashboard .stat b{color:#fff;font-weight:800}
+    #dashboard .mbox{display:flex;gap:8px;margin-top:5px}
+    #dashboard .mbox input{flex:1;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:7px 10px;color:#fff;font-size:13px;font-family:inherit}
+    #dashboard .mbox button{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.26);color:#fff;border-radius:8px;padding:0 14px;cursor:pointer;font-weight:700}
+    #dashboard .dnews{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;margin-bottom:9px}
+    #dashboard .dnews .nt{font-weight:800;color:#fff;font-size:13px;margin-bottom:3px}
+    #dashboard .dnews .nb{font-size:12px;color:#c2d4e8;line-height:1.45}
+    @media(max-width:760px){#dashboard .grid2,#dashboard .gridB{grid-template-columns:1fr}#dashboard .links{display:none}}
+  </style>
+  <div class="dwrap">
+    <div class="dnav">
+      <span class="logo">MYTHARUS<span class="beta">BETA</span></span>
+      <span class="links">
+        <a class="active">Dashboard</a><a data-go="news">Updates</a><a data-go="events">Events</a>
+        <a data-go="news">How to Play</a><a>Leaderboard</a><a>Docs</a>
+      </span>
+      <span class="spacer"></span>
+      <span class="pill" id="dash-conn">● Online</span>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="ph">PROFILE</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap">
+          <canvas id="dash-avatar" width="150" height="186" style="background:rgba(255,255,255,.06);border-radius:12px;flex:0 0 auto"></canvas>
+          <div style="flex:1;min-width:190px">
+            <div style="font-size:23px;font-weight:800;color:#fff;margin-bottom:10px;word-break:break-word">${dEsc(name)}</div>
+            <div class="stat">📊 Total Level: <b>${total}</b></div>
+            <div class="stat">⚔️ Combat Level: <b>${combat}</b></div>
+            <div style="margin:8px 0;font-size:14px;color:#d6e6f5">💬 Motto
+              <div class="mbox"><input id="dash-motto" maxlength="60" placeholder="Enter your motto…" value="${dEsc(motto)}"><button id="dash-motto-save">Save</button></div>
+            </div>
+            <div class="stat">👥 Friends Online: <b id="dash-fo">0</b></div>
+            <div class="stat">✉️ Unread: <b>0</b></div>
+            <div class="stat">🕐 Last Login: <b>${dEsc(loginStr)}</b></div>
+          </div>
+        </div>
+        <button class="playbtn" id="dash-play">▶  Play Now</button>
+      </div>
+      <div class="rcol">
+        <div class="panel"><div class="ph">GOLD &amp; ITEMS</div><div class="shelf">${itemsHtml}</div></div>
+        <div class="panel"><div class="ph">COSMETICS</div><div class="shelf">${cosmeticsHtml}</div></div>
+        <div class="panel"><div class="ph">MOUNTS &amp; PETS</div><div class="shelf">${mountsHtml}</div></div>
+      </div>
+    </div>
+    <div class="gridB">
+      <div class="panel" id="dash-events"><div class="ph">EVENTS</div>${evHtml}</div>
+      <div class="panel" id="dash-news"><div class="ph">RECENT UPDATES</div>${newsHtml}</div>
+    </div>
+  </div>`;
+  el.style.display = "block";
+  dashRenderChar(el.querySelector("#dash-avatar"), appearance);
+  try { const fo = (typeof friendsList !== "undefined" && Array.isArray(friendsList)) ? friendsList.filter((f) => f && f.online).length : 0; const foEl = el.querySelector("#dash-fo"); if (foEl) foEl.textContent = fo; } catch { /* ignore */ }
+  const mottoSave = el.querySelector("#dash-motto-save");
+  if (mottoSave) mottoSave.onclick = () => { try { localStorage.setItem("mytharus_motto", (el.querySelector("#dash-motto").value || "").slice(0, 60)); mottoSave.textContent = "Saved ✓"; setTimeout(() => { mottoSave.textContent = "Save"; }, 1200); } catch { /* ignore */ } };
+  el.querySelectorAll(".dnav a[data-go]").forEach((a) => { a.onclick = () => { const t = el.querySelector("#dash-" + a.dataset.go); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
   const play = el.querySelector("#dash-play");
   play.onclick = async () => {
     play.disabled = true; play.textContent = "Entering…";
     const ok = await beginGame(name, token);
     if (ok) el.style.display = "none";
-    else { play.disabled = false; play.textContent = "▶  Play Now"; el.querySelector("#dash-status").innerHTML = '<span style="color:#e87b5b">● Couldn\'t reach the server — try again</span>'; }
+    else { play.disabled = false; play.textContent = "▶  Play Now"; const c = el.querySelector("#dash-conn"); if (c) { c.textContent = "● Server unreachable"; c.style.background = "linear-gradient(#e06b5b,#c0432c)"; c.style.color = "#fff"; } }
   };
 }
 
