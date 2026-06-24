@@ -845,8 +845,9 @@ class MytharusRoom extends Room {
       // keep mobs inside this room's quadrant (they belong to this map)
       const nx = Math.max(this.bx0, Math.min(this.bx1 - 1, m.x + mvx * sp));
       const ny = Math.max(this.by0, Math.min(this.by1 - 1, m.y + mvy * sp));
-      if (!this.world.isSolid(Math.round(nx), Math.round(m.y))) m.x = nx;
-      if (!this.world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
+      const ex = 0.45 * Math.sign(mvx), ey = 0.45 * Math.sign(mvy); // leading-edge margin so the mob's body never overlaps a solid tile (walk AROUND houses/trees, not onto them)
+      if (!this.world.isSolid(Math.round(nx + ex), Math.round(m.y))) m.x = nx;
+      if (!this.world.isSolid(Math.round(m.x), Math.round(ny + ey))) m.y = ny;
       // dead-reckoning: publish the intent (anchor + velocity) only on a real change + a slow keepalive WHILE moving
       const avx = dt > 0 ? (m.x - px) / dt : 0, avy = dt > 0 ? (m.y - py) / dt : 0, nowMs = Date.now();
       if (Math.abs(avx - (ai.lvx || 0)) > 0.4 || Math.abs(avy - (ai.lvy || 0)) > 0.4 || ((Math.abs(avx) + Math.abs(avy) > 0.05) && nowMs - (ai.lmt || 0) > 900)) {

@@ -245,8 +245,9 @@ function updateMobs(dt) {
     }
     const sp = def.speed * (chasing ? 1 : 0.5) * dt;
     const nx = m.x + mvx * sp, ny = m.y + mvy * sp;
-    if (!world.isSolid(Math.round(nx), Math.round(m.y))) m.x = nx;
-    if (!world.isSolid(Math.round(m.x), Math.round(ny))) m.y = ny;
+    const ex = 0.45 * Math.sign(mvx), ey = 0.45 * Math.sign(mvy); // leading-edge margin: don't overlap solid tiles (houses/trees)
+    if (!world.isSolid(Math.round(nx + ex), Math.round(m.y))) m.x = nx;
+    if (!world.isSolid(Math.round(m.x), Math.round(ny + ey))) m.y = ny;
     m.moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
     if (m.moving) {
       m.animT += dt;
@@ -801,7 +802,8 @@ function handleTap(sx, sy) {
   // clicking ON an NPC's sprite -> walk over and talk. Tight screen hit-test (the drawn body box)
   // so taps just *near* an NPC don't trigger it.
   const z = cam.zoom;
-  const npc = !inside && world.npcs && world.npcs.find((n) => {
+  const npcList = inside ? (activeInterior && activeInterior.npcs) : world.npcs; // shop interiors have a clickable shopkeeper
+  const npc = npcList && npcList.find((n) => {
     const wp = gridToWorld(n.x, n.y), s = cam.worldToScreen(wp.x, wp.y);
     return sx >= s.x - 15 * z && sx <= s.x + 15 * z && sy >= s.y - 45 * z && sy <= s.y + 8 * z;
   });
@@ -3149,6 +3151,7 @@ if (location.search.includes("e2e")) {
     surfaceSolid: (x, y) => world.isSolid(x, y), // test: is a surface tile solid (exit must land you on a walkable one)
     interiorInfo: () => { const ai = activeInterior; if (!ai) return { inside }; return { inside, kind: ai.kind, w: ai.w, h: ai.h, exit: ai.exit, spawnInside: ai.spawnInside, exitOnEast: ai.exit.x === ai.w - 1, exitOnSouth: ai.exit.y === ai.h - 1, npcs: (ai.npcs || []).map((n) => ({ name: n.name, role: n.role, x: n.x, y: n.y })), returnPos }; }, // test: interior layout + shopkeeper + where exit drops you
     interactNow: () => { interact(); return { shop: window.__dbg.uiOpen("shop"), trader: window.__dbg.uiOpen("trader"), bank: window.__dbg.uiOpen("bank") }; }, // test: run interact() -> which shop UI opened
+    npcScreen: (i) => { const ai = activeInterior; const n = (((ai && ai.npcs) || (world && world.npcs)) || [])[i || 0]; if (!n) return null; const wp = gridToWorld(n.x, n.y), s = cam.worldToScreen(wp.x, wp.y); return { sx: Math.round(s.x), sy: Math.round(s.y), gx: n.x, gy: n.y }; }, // test: a shopkeeper's screen pos for a real mouse click
     uiOpen: (id) => { const el = document.getElementById(id); return !!(el && !el.classList.contains("hidden")); }, // test: is a panel visible
     closePanels: () => { ["shop", "trader", "bank"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }); }, // test: reset shop panels between checks
   };
