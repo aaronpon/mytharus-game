@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap } from "../js/world.js";
+import { CROPS, FISH, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -141,6 +141,14 @@ async function releaseAccount(name) {
   const c = ACCTS.get(name);
   if (!c) return;
   if (--c.refs <= 0) { const a = c.acct; ACCTS.delete(name); if (a) await persistAcct(name, a); }
+}
+// read-only Combat level for the deep-Wilderness gate — the SERVER's authoritative skills, never a
+// client claim. Uses the live shared account if loaded, else the persisted row (kept current by the
+// write-behind on every XP grant). No refcount, so it can't leak a load.
+async function peekCombatLevel(name) {
+  const c = ACCTS.get(name);
+  if (c) { const a = c.loading ? await c.loading : c.acct; return a ? econ.combatLevel(a) : 1; }
+  return econ.combatLevel(econ.ensureEcon(await store.getAccount(name)));
 }
 
 // ---- schema (non-decorator API, since this is plain JS) ----
@@ -423,7 +431,11 @@ class MytharusRoom extends Room {
         this.mobAI.delete(key);
         const acct = this.accts.get(client.sessionId);
         const meatN = def.meat > 0 ? (Math.random() < 0.3 ? 2 : 1) : 0; // 1-2 meat per kill (70/30)
-        if (acct && meatN) { econ.give(acct, "meat", meatN); this.afterEcon(client, p, acct); } // loot -> server inventory
+        if (acct) { // server-authoritative loot + Combat XP (scales with the mob's HP, like the client used to)
+          if (meatN) econ.give(acct, "meat", meatN);
+          econ.grantXp(acct, "combat", Math.round((def.hp || 30) * 1.5));
+          this.afterEcon(client, p, acct); // snapshot carries the meat + new Combat XP
+        }
         client.send("mobkill", { type, meat: meatN });
         this.clock.setTimeout(() => this.spawnServerMob(type), 8000); // keep the population stable
       }
@@ -497,14 +509,14 @@ class MytharusRoom extends Room {
       const kind = String(m.kind || "");
       let got = null, node;
       const y12 = () => (Math.random() < 0.3 ? 2 : 1); // each resource yields 1 (70%) or 2 (30%)
-      if (kind === "wood" && gatherNode(p, m, "tree")) { const n = y12(); econ.give(acct, "wood", n); got = { wood: n }; }
+      if (kind === "wood" && gatherNode(p, m, "tree")) { const n = y12(); econ.give(acct, "wood", n); econ.grantXp(acct, "woodcutting", 25); got = { wood: n }; }
       else if (kind === "stone" && (node = gatherNode(p, m, "rock"))) {
-        const ore = node.ore, n = y12(); // distinct ore types in the mine; surface rocks have none -> plain stone
-        if (ore === "coal") { econ.give(acct, "coal", n); got = { coal: n }; }
-        else if (ore === "iron") { econ.give(acct, "iron", n); got = { iron: n }; }
-        else if (ore === "gold") { econ.give(acct, "gold", n); got = { gold: n }; }
-        else { econ.give(acct, "stone", n); got = { stone: n }; if (Math.random() < 0.15) { econ.give(acct, "flint", 1); got.flint = 1; } } // rare flint so fires stay craftable
-      } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); got = { berry: 1 }; }
+        const ore = node.ore, n = y12(); // distinct ore types in the mine; surface rocks have none -> plain stone (XP mirrors the client MINING_XP)
+        if (ore === "coal") { econ.give(acct, "coal", n); econ.grantXp(acct, "mining", 50); got = { coal: n }; }
+        else if (ore === "iron") { econ.give(acct, "iron", n); econ.grantXp(acct, "mining", 35); got = { iron: n }; }
+        else if (ore === "gold") { econ.give(acct, "gold", n); econ.grantXp(acct, "mining", 65); got = { gold: n }; }
+        else { econ.give(acct, "stone", n); econ.grantXp(acct, "mining", 18); got = { stone: n }; if (Math.random() < 0.15) { econ.give(acct, "flint", 1); got.flint = 1; } } // rare flint so fires stay craftable
+      } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); econ.grantXp(acct, "farming", 8); got = { berry: 1 }; }
       if (!got) return;                                              // no valid node -> mint nothing
       this.srcAt.set(client.sessionId, now);
       this.afterEcon(client, p, acct);
@@ -526,7 +538,7 @@ class MytharusRoom extends Room {
       const c = a.inv.crops[key];
       if (!c || c.crop !== crop || Date.now() < c.ripeAt) return false; // must be a real, ripe crop you planted
       delete a.inv.crops[key];
-      return econ.harvest(a, crop);
+      const ok = econ.harvest(a, crop); if (ok) econ.grantXp(a, "farming", 8); return ok; // farming XP on a real harvest
     }));
     this.onMessage("econ_fish", (client, m) => {
       if (this._flood(client)) return;
@@ -535,7 +547,9 @@ class MytharusRoom extends Room {
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       if (!nearWater(this, Math.round(livePos(p).x), Math.round(livePos(p).y))) return; // must be at the water's edge
-      if (!econ.catchFish(acct, String((m && m.fish) || ""))) return;
+      const fish = String((m && m.fish) || "");
+      if (!econ.catchFish(acct, fish)) return;
+      econ.grantXp(acct, "fishing", 10 + ((FISH[fish] || {}).value || 0)); // fishing XP scales with the catch's value
       this.srcAt.set(client.sessionId, now);
       this.afterEcon(client, p, acct);
     });
@@ -549,7 +563,7 @@ class MytharusRoom extends Room {
       a.inv.crops[key] = { crop, ripeAt: Date.now() + (CROPS[crop].stages - 1) * CROPS[crop].daysPerStage * GROW_UNIT };
       return true;
     }));
-    this.onMessage("econ_cook", this.onEcon((p, a, m) => econ.cook(a, String(m.id || ""))));
+    this.onMessage("econ_cook", this.onEcon((p, a, m) => { const id = String(m.id || ""); const ok = econ.cook(a, id); if (ok) econ.grantXp(a, "cooking", id === "meat" ? 14 : 12); return ok; }));
     this.onMessage("econ_fire", this.onEcon((p, a) => econ.makeFire(a, FIRE_FLINT, FIRE_WOOD)));
     this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
     this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
@@ -566,6 +580,10 @@ class MytharusRoom extends Room {
     this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_reorder", this.onEcon((p, a, m) => econ.reorder(a, m.order))); // cosmetic backpack slot positions (counts untouched)
+    // (skills start FRESH server-side per user 1611 — no localStorage import handler)
+    // TEST-ONLY skill grant — gated behind MYTHARUS_TEST_HOOKS so it NEVER exists on the live server.
+    // The suite uses it to level an account authoritatively for the deep-Wilderness gate tests.
+    if (process.env.MYTHARUS_TEST_HOOKS) this.onMessage("econ_testxp", this.onEcon((p, a, m) => !!econ.grantXp(a, String(m && m.id), Math.floor(Number(m && m.xp) || 0))));
     // admin map editor: paint a surface tile (ground and/or prop). SERVER-AUTHORITATIVE admin gate.
     this.onMessage("admin_settile", (client, m) => {
       const key = this.acctKeys.get(client.sessionId);
@@ -864,15 +882,15 @@ class MytharusRoom extends Room {
   }
 
   async onJoin(client, options = {}) {
-    // Deep-Wilderness COMBAT-LEVEL gate (defense-in-depth). The chain demands an escalating Combat
-    // level (II=10 / III=15 / IV=20). The client self-gates in enterDeep and reports its level in
-    // options.combat; the server re-checks here so a tampered client can't joinOrCreate a wildN room
-    // under-level. NOTE: skills still live client-side (localStorage), so options.combat is client-
-    // asserted — this stops casual bypass but isn't fully authoritative until the server-side skills
-    // migration lands, at which point recompute the level from the account's own skills here.
+    // Deep-Wilderness COMBAT-LEVEL gate — FULLY AUTHORITATIVE. The chain demands an escalating Combat
+    // level (II=10 / III=15 / IV=20), computed from the account's OWN server-side skills (the client's
+    // options.combat claim is ignored). Skills are server-granted on verified actions, so a tampered
+    // client can neither forge its level nor joinOrCreate a wildN room under-level.
     if (this.world.isDeep && this.world.deepKind === "wild") {
       const need = [0, 10, 15, 20][this.world.deepLevel] || 0;
-      if ((Number(options.combat) || 0) < need) throw new Error("combat_gate:" + need);
+      const key = verify(options.token || ""); // signed identity; null for guests
+      const cl = key ? await peekCombatLevel(key) : 0;
+      if (cl < need) throw new Error("combat_gate:" + need);
     }
     const p = new Player();
     p.x = typeof options.x === "number" ? options.x : 40;

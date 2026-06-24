@@ -121,6 +121,11 @@ const DEEP_GATE_W = 4; // the deep Wilderness/Dunes crossing is a 4-tile gate in
 function deepGateRange(b) { const cx = (b.x0 + b.x1) >> 1; return { lo: cx - (DEEP_GATE_W >> 1), hi: cx + (DEEP_GATE_W >> 1) }; } // [lo, hi) = the centre 4 tiles
 function inDeepGate(b, gx) { const r = deepGateRange(b); return gx >= r.lo && gx < r.hi; }
 function gainXp(id, amount) {
+  // SERVER-AUTHORITATIVE when online: the server grants XP on the actions it verifies (gather/harvest/
+  // fish/cook/kills) and pushes it via the econ snapshot (see applyServerSkills). Ignoring client-side
+  // grants here is what makes levels — and the Wilderness gate — impossible to forge from the browser.
+  if (net.connected) return;
+  // OFFLINE single-player save: accumulate locally as before.
   const sk = player.skills[id]; if (!sk) return;
   const before = skillLevel(sk.xp);
   sk.xp += amount;
@@ -1152,7 +1157,7 @@ function enterDeep(kind, level, arriveDeeper) {
   activeInterior = dw; inside = true; activeWorld = dw;
   const s = (arriveDeeper && dw.arriveDeep) ? dw.arriveDeep : dw.spawnInside; // climbing back UP -> arrive 1 tile inside the deep edge (no instant re-descend)
   placePlayer(s.x, s.y); player.facing = kind === "desert" ? 0 : 3;
-  if (net.connected) net.switchMap(kind + level, s.x, s.y, { combat: combatLevel() }); // server re-checks the gate from this claim (pending the skills migration)
+  if (net.connected) net.switchMap(kind + level, s.x, s.y, { combat: combatLevel() }); // client pre-gate only; the server re-checks AUTHORITATIVELY from the account's own skills (this claim is ignored)
   playSfx("door"); env.secFlash = 0.6; flash((MAP_NAMES[kind + level] || "Deeper") + " — watch yourself");
 }
 function deepBack() {
@@ -2612,9 +2617,31 @@ function econAct(type, payload, localFn) {
 }
 // ONLINE the server owns the inventory — apply its authoritative snapshot into the
 // client mirror (the displayed `inv`) + equipped gear, then refresh any open UI.
+// Skills are SERVER-AUTHORITATIVE — the econ snapshot is the source of truth. The first snapshot seeds
+// silently; later snapshots fire a level-up toast on any increase. (Offline play still uses gainXp.)
+let skillsSeeded = false;
+function applyServerSkills(serverSkills) {
+  // Skills start FRESH server-side (user 1611) — no localStorage import; the server snapshot is the only source.
+  for (const s of SKILLS) {
+    const sk = player.skills[s.id]; if (!sk) continue;
+    const srv = serverSkills[s.id];
+    const newXp = srv && typeof srv.xp === "number" ? srv.xp : 0;
+    const before = skillLevel(sk.xp), after = skillLevel(newXp);
+    sk.xp = newXp;
+    if (skillsSeeded && after > before) { // not the initial login seed -> celebrate the level-up
+      playSfx("levelup");
+      toast(`⭐ ${s.name} reached level ${after}!`);
+      floatText(player.gx, player.gy, `${s.name} Lv ${after}`, "#ffe14a");
+      if (questHook) questHook("level", { skill: s.id, level: after });
+    }
+  }
+  skillsSeeded = true;
+  if (skillsEl && !skillsEl.classList.contains("hidden")) renderSkills(); // refresh the panel if it's open
+}
 function applyEconSnapshot(s) {
   if (!s) return;
   inv.money = s.coins | 0;
+  if (s.skills) applyServerSkills(s.skills);
   for (const c in inv.seeds) inv.seeds[c] = (s.seeds && s.seeds[c]) || 0;
   for (const c in inv.produce) inv.produce[c] = (s.produce && s.produce[c]) || 0;
   for (const f in inv.fish) inv.fish[f] = (s.fish && s.fish[f]) || 0;
@@ -3333,7 +3360,7 @@ if (location.search.includes("e2e")) {
     npcScreen: (i) => { const ai = activeInterior; const n = (((ai && ai.npcs) || (world && world.npcs)) || [])[i || 0]; if (!n) return null; const wp = gridToWorld(n.x, n.y), s = cam.worldToScreen(wp.x, wp.y); return { sx: Math.round(s.x), sy: Math.round(s.y), gx: n.x, gy: n.y }; }, // test: a shopkeeper's screen pos for a real mouse click
     uiOpen: (id) => { const el = document.getElementById(id); return !!(el && !el.classList.contains("hidden")); }, // test: is a panel visible
     closePanels: () => { ["shop", "trader", "bank"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }); }, // test: reset shop panels between checks
-    gainXp: (id, amt) => { gainXp(id, amt || 0); return { id, lvl: lvl(id), combat: combatLevel() }; }, // test: grant skill XP -> resulting skill level + combat level
+    gainXp: (id, amt) => { if (net.connected) net.sendEcon("econ_testxp", { id, xp: amt || 0 }); else gainXp(id, amt || 0); return { id, lvl: lvl(id), combat: combatLevel() }; }, // test: grant skill XP (online routes to server econ_testxp, honoured only when the server runs MYTHARUS_TEST_HOOKS — so it can't forge on live)
     combatLevel: () => ({ combat: combatLevel(), combatSkill: lvl("combat"), levels: SKILLS.reduce((o, s) => (o[s.id] = lvl(s.id), o), {}) }), // test: the RuneScape-style combo level + its inputs
   };
 }

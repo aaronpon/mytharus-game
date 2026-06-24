@@ -18,6 +18,27 @@ export const PICKS = [{ price: 60 }, { price: 200 }, { price: 500 }]; // bronze/
 
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
 
+// ---- Skills / XP (SERVER-AUTHORITATIVE — mirrors the client's formula EXACTLY so the gate agrees) ----
+export const SKILL_IDS = ["combat", "mining", "woodcutting", "fishing", "cooking", "farming"];
+const SKILL_CAP = 99;
+export function xpForLevel(l) { return Math.floor(40 * Math.pow(Math.max(0, l - 1), 1.65)); }
+export function skillLevel(xp) { let l = 1; while (l < SKILL_CAP && xp >= xpForLevel(l + 1)) l++; return l; }
+export function skillLvl(acct, id) { const s = acct.inv.skills && acct.inv.skills[id]; return skillLevel(s ? s.xp : 0); }
+// grant XP to one skill; returns {id, before, after} levels (or null if no-op) so the room can react to level-ups
+export function grantXp(acct, id, amount) {
+  const s = acct.inv.skills && acct.inv.skills[id], amt = Math.floor(Number(amount) || 0);
+  if (!s || amt <= 0) return null;
+  const before = skillLevel(s.xp); s.xp += amt; const after = skillLevel(s.xp);
+  return { id, before, after };
+}
+// Combat level: the Combat skill dominates (0.75); the 5 gathering skills contribute 0.25 of their AVERAGE.
+// IDENTICAL to the client's combatLevel() — a balanced player (every skill at N) is exactly Combat N.
+const COMBAT_SUPPORT = ["mining", "woodcutting", "fishing", "cooking", "farming"];
+export function combatLevel(acct) {
+  const support = COMBAT_SUPPORT.reduce((a, id) => a + skillLvl(acct, id), 0) / COMBAT_SUPPORT.length;
+  return Math.max(1, Math.round(0.75 * skillLvl(acct, "combat") + 0.25 * support));
+}
+
 // normalise/upgrade an account record to the full economy shape
 export function ensureEcon(acct) {
   if (typeof acct.coins !== "number") acct.coins = STARTING_COINS;
@@ -38,6 +59,9 @@ export function ensureEcon(acct) {
   inv.armorTier = inv.armorTier || 0;
   inv.pickTier = inv.pickTier || 0;
   inv.tools = inv.tools || {}; // tools granted by NPC teachers (axe/pick/rod/…), persisted so they survive disconnects
+  // skills/XP live under inv so saveAccount(coins, inv) persists them + snapshot() ships them to the client
+  inv.skills = inv.skills && typeof inv.skills === "object" ? inv.skills : {};
+  for (const s of SKILL_IDS) inv.skills[s] = inv.skills[s] && typeof inv.skills[s] === "object" ? { xp: Math.max(0, Math.floor(Number(inv.skills[s].xp) || 0)) } : { xp: 0 };
   return acct;
 }
 
@@ -194,7 +218,7 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools, slotOrder: i.slotOrder || {} };
+  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {} };
 }
 
 // Backpack slot positions are COSMETIC ONLY: this records which display slot each stack sits in and
