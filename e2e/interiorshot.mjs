@@ -1,0 +1,20 @@
+import { chromium } from "playwright";
+const out = process.argv[2] || "/tmp/interior.png";
+const b = await chromium.launch();
+const page = await (await b.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
+await page.goto("https://jailmine.co.uk/mytharus/?e2e=1", { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForSelector("#title", { timeout: 15000 });
+await page.fill("#username","e2esmoke"); await page.fill("#password","e2e-smoke-pass-7"); await page.click("#start-btn");
+const dash = await page.waitForSelector("#dashboard",{timeout:12000,state:"visible"}).then(()=>1).catch(()=>0);
+if (dash) await page.click("#dash-play");
+await page.waitForFunction(()=>window.__dbg&&window.__dbg.pos().x>0,{timeout:20000});
+await page.waitForTimeout(500);
+const ev=(f,a)=>page.evaluate(f,a);
+const d = await ev(m=>window.__dbg.doorOf(m), "store");
+if(!d){console.log("no store door"); await b.close(); process.exit(1);}
+await ev(p=>window.__dbg.tp(p.x,p.y), d.front); await page.waitForTimeout(400);
+await ev(s=>window.__dbg.walkStep(s.x,s.y), {x:Math.sign(d.x-d.front.x), y:Math.sign(d.y-d.front.y)});
+await page.waitForTimeout(800);
+console.log("interior:", JSON.stringify(await ev(()=>window.__dbg.interiorInfo())));
+await page.screenshot({ path: out });
+await b.close();

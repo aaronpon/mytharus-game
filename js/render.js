@@ -806,10 +806,10 @@ export class Renderer {
       return;
     }
     if (p.type === "wall") {
-      const H = p.inner ? 16 : 10;
-      this.box(cx, cy, z, H, "#6e4a2c", 1, true);             // dark wainscot base
-      this.box(cx, cy - 4 * z, z, H - 4, p.inner ? "#d8c3a0" : "#cbb288", 1, true); // plaster upper
-      this.box(cx, cy - 4 * z, z, 0.6, "#8a6038", 1, true);   // dado rail trim
+      // a low, clean room border (Pokémon-style) instead of a tall raised block; box() bakes the AO gradient + warm-top/cool-side shading
+      const H = p.inner ? 5 : 4; // back wall a touch taller for depth, sides/front lower
+      this.box(cx, cy, z, H, "#b59873", 1, true);          // warm wood-trim border
+      this.box(cx, cy - H * z, z, 0.5, "#7c5a38", 1, true); // slim darker cap along the top edge
       return;
     }
     if (p.type === "window") {
