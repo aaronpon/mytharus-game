@@ -2020,10 +2020,6 @@ const DASH_UPDATES = [
   { t: "64-slot Bank Vault", b: "Your bank is a full drag-and-drop grid now — 64 stacks. Drag (or tap) items between your backpack and the vault." },
   { t: "Brighter mines & edge arrows", b: "The Mines are fully lit, and map edges show floor arrows pointing the way across so you never wander off by accident." },
 ];
-const DASH_EVENTS = [
-  { t: "Daily Login Streak", b: "Log in each day to build a streak — bigger rewards the longer you keep it going. (Coming soon.)" },
-  { t: "Wilderness Bounty Hour", b: "Each evening, kills in Wilderness III–IV pay extra loot and XP. Gear up." },
-];
 function dashRenderChar(canvas, appearance) {
   if (!canvas || typeof renderer === "undefined" || !renderer) return;
   const g = canvas.getContext("2d");
@@ -2058,50 +2054,47 @@ function showDashboard(name, token) {
   const itemsHtml = items.length ? items.map((x) => slot(`${x.ic}<span class="ct">${x.n}</span>`)).join("") : `<div class="empty">Empty — gather some resources!</div>`;
   const MICON = { horse: "🐎", stag: "🦌", boar: "🐗" };
   const mountsHtml = (d.mount ? slot(MICON[d.mount] || "🐎") : "") + Array.from({ length: d.mount ? 6 : 7 }, () => slot("", true)).join("");
-  const cosmeticsHtml = Array.from({ length: 8 }, () => slot("", true)).join("");
   const newsHtml = DASH_UPDATES.map((u) => `<div class="dnews"><div class="nt">${dEsc(u.t)}</div><div class="nb">${dEsc(u.b)}</div></div>`).join("");
-  const evHtml = DASH_EVENTS.map((u) => `<div class="dnews"><div class="nt">${dEsc(u.t)}</div><div class="nb">${dEsc(u.b)}</div></div>`).join("");
   let el = document.getElementById("dashboard");
   if (!el) { el = document.createElement("div"); el.id = "dashboard"; document.body.appendChild(el); }
   el.innerHTML = `<style>
-    #dashboard{position:fixed;inset:0;z-index:80;overflow-y:auto;background:radial-gradient(120% 120% at 50% 0%,#4a78a8,#2c517a 55%,#21405f);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#eaf2fb;display:block}
+    #dashboard{position:fixed;inset:0;z-index:80;overflow-y:auto;background:radial-gradient(130% 130% at 50% -10%,#16170f,#0c0d0b 60%);font-family:"Cinzel",Georgia,serif;color:var(--ui-text);display:block}
     #dashboard .dwrap{max-width:1180px;margin:0 auto;padding:14px 16px 44px}
-    #dashboard .dnav{display:flex;align-items:center;gap:16px;padding:12px 18px;margin-bottom:16px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);border-radius:14px;backdrop-filter:blur(10px)}
-    #dashboard .logo{font-weight:800;font-size:20px;letter-spacing:2px;color:#fff}
-    #dashboard .beta{font-size:9px;background:rgba(255,255,255,.18);padding:3px 7px;border-radius:8px;margin-left:7px;vertical-align:middle;letter-spacing:1px}
-    #dashboard .links{display:flex;gap:17px;margin-left:14px}
-    #dashboard .dnav a{color:#cfe0f2;text-decoration:none;font-size:14px;font-weight:600;opacity:.82;cursor:pointer}
-    #dashboard .dnav a.active{color:#fff;opacity:1}
-    #dashboard .dnav a:hover{opacity:1}
+    #dashboard .dnav{display:flex;align-items:center;gap:16px;padding:12px 18px;margin-bottom:16px;background:var(--ui-bg);border:2px solid var(--ui-edge);border-radius:10px}
+    #dashboard .logo{font-weight:800;font-size:20px;letter-spacing:3px;color:var(--accent);text-transform:uppercase}
+    #dashboard .beta{font-size:9px;background:#2a3122;border:1px solid var(--ui-edge);color:var(--ui-dim);padding:3px 7px;border-radius:6px;margin-left:7px;vertical-align:middle;letter-spacing:1px}
+    #dashboard .links{display:flex;gap:18px;margin-left:14px}
+    #dashboard .dnav a{color:var(--ui-dim);text-decoration:none;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;cursor:pointer}
+    #dashboard .dnav a.active{color:var(--ui-text)}
+    #dashboard .dnav a:hover{color:var(--accent)}
     #dashboard .spacer{flex:1}
-    #dashboard .pill{background:linear-gradient(#3fd07a,#2fae63);color:#06351c;font-weight:800;padding:8px 15px;border-radius:20px;font-size:13px;white-space:nowrap}
-    #dashboard .panel{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:16px 18px;backdrop-filter:blur(10px)}
-    #dashboard .ph{font-size:12px;font-weight:800;letter-spacing:2px;color:#bcd3ec;margin-bottom:12px}
-    #dashboard .grid2{display:grid;grid-template-columns:minmax(300px,0.85fr) 1.15fr;gap:16px}
-    #dashboard .gridB{display:grid;grid-template-columns:1fr 1.4fr;gap:16px;margin-top:16px}
+    #dashboard .pill{background:linear-gradient(#3fd07a,#2fae63);color:#06351c;font-weight:800;padding:7px 14px;border-radius:20px;font-size:12px;letter-spacing:1px;white-space:nowrap}
+    #dashboard .pill.off{background:linear-gradient(#e06b5b,#c0432c);color:#fff}
+    #dashboard .panel{background:var(--ui-bg);border:2px solid var(--ui-edge);border-radius:10px;padding:15px 17px;box-shadow:0 10px 40px #000}
+    #dashboard .ph{font-size:13px;font-weight:800;letter-spacing:3px;color:var(--accent);margin-bottom:12px;text-transform:uppercase}
+    #dashboard .grid2{display:grid;grid-template-columns:minmax(300px,0.9fr) 1.1fr;gap:16px}
     #dashboard .rcol{display:flex;flex-direction:column;gap:16px}
-    #dashboard .dslot{width:52px;height:52px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;position:relative;font-size:24px}
+    #dashboard .dslot{width:54px;height:54px;border-radius:8px;background:#14160f;border:1px solid var(--ui-edge);display:flex;align-items:center;justify-content:center;position:relative;font-size:24px}
     #dashboard .dslot .ct{position:absolute;bottom:1px;right:4px;font-size:11px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000}
-    #dashboard .shelf{display:flex;gap:8px;flex-wrap:wrap}
-    #dashboard .empty{color:#bcd3ec;font-size:13px;padding:8px 2px}
-    #dashboard .playbtn{display:block;width:100%;padding:14px;font-size:18px;font-weight:800;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:12px;cursor:pointer;box-shadow:0 4px 0 #b5601f;margin-top:16px}
+    #dashboard .shelf{display:flex;gap:6px;flex-wrap:wrap}
+    #dashboard .empty{color:var(--ui-dim);font-size:13px;padding:8px 2px}
+    #dashboard .playbtn{display:block;width:100%;padding:14px;font-size:18px;font-weight:800;font-family:inherit;letter-spacing:1px;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:10px;cursor:pointer;box-shadow:0 4px 0 #b5601f;margin-top:16px}
     #dashboard .playbtn:active{transform:translateY(2px);box-shadow:0 2px 0 #b5601f}
-    #dashboard .stat{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px;color:#d6e6f5}
-    #dashboard .stat b{color:#fff;font-weight:800}
+    #dashboard .stat{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px;color:var(--ui-dim)}
+    #dashboard .stat b{color:var(--ui-text);font-weight:800}
     #dashboard .mbox{display:flex;gap:8px;margin-top:5px}
-    #dashboard .mbox input{flex:1;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:7px 10px;color:#fff;font-size:13px;font-family:inherit}
-    #dashboard .mbox button{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.26);color:#fff;border-radius:8px;padding:0 14px;cursor:pointer;font-weight:700}
-    #dashboard .dnews{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;margin-bottom:9px}
-    #dashboard .dnews .nt{font-weight:800;color:#fff;font-size:13px;margin-bottom:3px}
-    #dashboard .dnews .nb{font-size:12px;color:#c2d4e8;line-height:1.45}
-    @media(max-width:760px){#dashboard .grid2,#dashboard .gridB{grid-template-columns:1fr}#dashboard .links{display:none}}
+    #dashboard .mbox input{flex:1;background:#14160f;border:1px solid var(--ui-edge);border-radius:7px;padding:7px 10px;color:var(--ui-text);font-size:13px;font-family:inherit}
+    #dashboard .mbox button{background:#2a3122;border:1px solid var(--accent);color:var(--ui-text);border-radius:7px;padding:0 14px;cursor:pointer;font-weight:700;font-family:inherit}
+    #dashboard .dnews{background:#14160f;border:1px solid var(--ui-edge);border-radius:8px;padding:11px 13px;margin-bottom:9px}
+    #dashboard .dnews .nt{font-weight:800;color:var(--accent);font-size:13px;margin-bottom:3px;letter-spacing:.5px}
+    #dashboard .dnews .nb{font-size:12px;color:var(--ui-dim);line-height:1.5}
+    @media(max-width:760px){#dashboard .grid2{grid-template-columns:1fr}#dashboard .links{display:none}}
   </style>
   <div class="dwrap">
     <div class="dnav">
       <span class="logo">MYTHARUS<span class="beta">BETA</span></span>
       <span class="links">
-        <a class="active">Dashboard</a><a data-go="news">Updates</a><a data-go="events">Events</a>
-        <a data-go="news">How to Play</a><a>Leaderboard</a><a>Docs</a>
+        <a class="active">Dashboard</a><a data-go="news">Updates</a>
       </span>
       <span class="spacer"></span>
       <span class="pill" id="dash-conn">● Online</span>
@@ -2110,16 +2103,15 @@ function showDashboard(name, token) {
       <div class="panel">
         <div class="ph">PROFILE</div>
         <div style="display:flex;gap:16px;flex-wrap:wrap">
-          <canvas id="dash-avatar" width="150" height="186" style="background:rgba(255,255,255,.06);border-radius:12px;flex:0 0 auto"></canvas>
+          <canvas id="dash-avatar" width="150" height="186" style="background:#14160f;border:1px solid var(--ui-edge);border-radius:10px;flex:0 0 auto"></canvas>
           <div style="flex:1;min-width:190px">
-            <div style="font-size:23px;font-weight:800;color:#fff;margin-bottom:10px;word-break:break-word">${dEsc(name)}</div>
+            <div style="font-size:23px;font-weight:800;color:var(--ui-text);margin-bottom:10px;word-break:break-word">${dEsc(name)}</div>
             <div class="stat">📊 Total Level: <b>${total}</b></div>
             <div class="stat">⚔️ Combat Level: <b>${combat}</b></div>
-            <div style="margin:8px 0;font-size:14px;color:#d6e6f5">💬 Motto
+            <div style="margin:8px 0;font-size:14px;color:var(--ui-dim)">💬 Motto
               <div class="mbox"><input id="dash-motto" maxlength="60" placeholder="Enter your motto…" value="${dEsc(motto)}"><button id="dash-motto-save">Save</button></div>
             </div>
             <div class="stat">👥 Friends Online: <b id="dash-fo">0</b></div>
-            <div class="stat">✉️ Unread: <b>0</b></div>
             <div class="stat">🕐 Last Login: <b>${dEsc(loginStr)}</b></div>
           </div>
         </div>
@@ -2127,14 +2119,10 @@ function showDashboard(name, token) {
       </div>
       <div class="rcol">
         <div class="panel"><div class="ph">GOLD &amp; ITEMS</div><div class="shelf">${itemsHtml}</div></div>
-        <div class="panel"><div class="ph">COSMETICS</div><div class="shelf">${cosmeticsHtml}</div></div>
-        <div class="panel"><div class="ph">MOUNTS &amp; PETS</div><div class="shelf">${mountsHtml}</div></div>
+        <div class="panel"><div class="ph">MOUNTS</div><div class="shelf">${mountsHtml}</div></div>
       </div>
     </div>
-    <div class="gridB">
-      <div class="panel" id="dash-events"><div class="ph">EVENTS</div>${evHtml}</div>
-      <div class="panel" id="dash-news"><div class="ph">RECENT UPDATES</div>${newsHtml}</div>
-    </div>
+    <div class="panel" id="dash-news" style="margin-top:16px"><div class="ph">RECENT UPDATES</div>${newsHtml}</div>
   </div>`;
   el.style.display = "block";
   dashRenderChar(el.querySelector("#dash-avatar"), appearance);
