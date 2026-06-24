@@ -480,6 +480,7 @@ export class Renderer {
       for (const b of world.houses) {
         const c = (b.foot - 1) / 2;
         ents.push({ d: b.x + (b.y + b.foot - 1), gx: b.x + c, gy: b.y + c, kind: "building", data: b });
+        ents.push({ d: (b.x + b.foot - 1) + (b.y + b.foot - 1) + 0.6, gx: b.x + c, gy: b.y + c, kind: "buildingawn", data: b }); // awning over-pass: occludes a player on the door-front, but not those a tile further out
       }
     }
     ents.push({ d: player.gx + player.gy + 0.05, gx: player.gx, gy: player.gy, kind: "player" });
@@ -518,6 +519,7 @@ export class Renderer {
       else if (e.kind === "remote") { this._remote(cx, cy, z, e.data, env); this._chatBubble(cx, cy, z, env, e.data.name); }
       else if (e.kind === "mob") this._mob(cx, cy, z, e.data);
       else if (e.kind === "building") this._quadHouse(cam, z, e.data);
+      else if (e.kind === "buildingawn") this._houseAwning(cam, z, e.data);
       else if (e.kind === "fountain") this._fountain(cx, cy, z);
       else if (e.kind === "tomb") this._tombstone(cx, cy, z, e.data);
       else if (e.kind === "spinner") this._spinner(cx, cy, z);
@@ -1210,6 +1212,26 @@ export class Renderer {
   }
 
   // detailed hand-drawn ("old way") house, themed per building type. b = {x,y,foot|w/h,model,door?}
+  // the storefront awning — a SEPARATE depth pass (drawn after entities, see the "buildingawn" sort key)
+  // so it occludes a character standing on the door-front tile (under the overhang). Walls/door stay in
+  // _quadHouse (drawn before entities) so the same character still draws in front of the wall. (msg 1556)
+  _houseAwning(cam, z, b) {
+    const th = HOUSE_THEME[b.model] || HOUSE_THEME.cottage; if (!th.awning) return;
+    const ctx = this.ctx, w = b.w || b.foot || 3, h = b.h || b.foot || 3;
+    const x1 = b.x + w - 1, y1 = b.y + h - 1, se = b.face === "se";
+    const door = b.door || { x: b.x + (w >> 1), y: y1 };
+    const sp = (gx, gy) => { const p = gridToWorld(gx, gy); return cam.worldToScreen(p.x, p.y); };
+    const dh = (a, o) => se ? sp(x1 + 0.5 + o, door.y - a) : sp(door.x + a, y1 + 0.5 + o);
+    const up = (p, ht) => ({ x: p.x, y: p.y - ht * z });
+    const lerp = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+    const aw = th.awning, awTop = 34 + 9, N6 = 6; // doorH(34)+9
+    const bL = up(dh(-0.7, 0), awTop), bR = up(dh(0.7, 0), awTop);
+    const fL = up(dh(-0.7, 0.7), awTop - 8), fR = up(dh(0.7, 0.7), awTop - 8);
+    for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(bL, bR, i / N6), lerp(bL, bR, (i + 1) / N6), lerp(fL, fR, (i + 1) / N6), lerp(fL, fR, i / N6)); }
+    const vL = { x: fL.x, y: fL.y + 4.5 * z }, vR = { x: fR.x, y: fR.y + 4.5 * z };
+    for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(fL, fR, i / N6), lerp(fL, fR, (i + 1) / N6), lerp(vL, vR, (i + 1) / N6), lerp(vL, vR, i / N6)); }
+  }
+
   _quadHouse(cam, z, b) {
     const ctx = this.ctx, th = HOUSE_THEME[b.model] || HOUSE_THEME.cottage;
     const w = b.w || b.foot || 3, h = b.h || b.foot || 3;
@@ -1261,15 +1283,8 @@ export class Renderer {
     ctx.fillStyle = th.door; this._quad(iL, iR, up(iR, doorH), up(iL, doorH));
     ctx.fillStyle = "rgba(0,0,0,0.22)"; const p0 = up(iL, doorH * 0.52), p1 = up(iR, doorH * 0.52); this._quad(lerp(iL, iR, 0.22), lerp(iL, iR, 0.78), lerp(p0, p1, 0.78), lerp(p0, p1, 0.22));
     ctx.fillStyle = th.trim; const kn = up(iR, doorH * 0.5); ctx.fillRect(kn.x - 2.4 * z, kn.y - 1.2 * z, 2.4 * z, 2.4 * z);
-    // striped awning over the door (the pretty storefront canopy) + a hanging valance
-    if (th.awning) {
-      const aw = th.awning, awTop = doorH + 9, N6 = 6;
-      const bL = up(dh(-0.7, 0), awTop), bR = up(dh(0.7, 0), awTop);            // back edge (at the wall)
-      const fL = up(dh(-0.7, 0.7), awTop - 8), fR = up(dh(0.7, 0.7), awTop - 8); // front edge (projected out + down)
-      for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(bL, bR, i / N6), lerp(bL, bR, (i + 1) / N6), lerp(fL, fR, (i + 1) / N6), lerp(fL, fR, i / N6)); } // striped canopy
-      const vL = { x: fL.x, y: fL.y + 4.5 * z }, vR = { x: fR.x, y: fR.y + 4.5 * z };
-      for (let i = 0; i < N6; i++) { ctx.fillStyle = i % 2 ? aw[1] : aw[0]; this._quad(lerp(fL, fR, i / N6), lerp(fL, fR, (i + 1) / N6), lerp(vL, vR, (i + 1) / N6), lerp(vL, vR, i / N6)); } // hanging valance
-    }
+    // (awning moved to _houseAwning — drawn as a LATER depth pass so it correctly occludes a
+    //  character standing on the door-front tile, which sits under the overhang)
     // roof — eave corners (rW/rS/rE/rN) shared by both styles; finials sit on these
     const o = 0.14, ph = 7;
     const rW = up(sp(x0 - 0.5 - o, y1 + 0.5 + o), wallH), rS = up(sp(x1 + 0.5 + o, y1 + 0.5 + o), wallH), rE = up(sp(x1 + 0.5 + o, y0 - 0.5 - o), wallH), rN = up(sp(x0 - 0.5 - o, y0 - 0.5 - o), wallH);
