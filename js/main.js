@@ -1,10 +1,10 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=3";
-import { Camera, gridToWorld } from "./iso.js?v=2";
-import { Renderer } from "./render.js?v=2";
-import { Net } from "./net.js?v=2";
-import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=2";
-import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=2";
-import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=2";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=60";
+import { Camera, gridToWorld } from "./iso.js?v=60";
+import { Renderer } from "./render.js?v=60";
+import { Net } from "./net.js?v=60";
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=60";
+import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=60";
+import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=60";
 initAudio();
 
 // ---------------- setup ----------------
@@ -392,7 +392,10 @@ function gatherDur(kind, prop) {
   if (kind === "stone" && prop && prop.ore) base = GATHER_BASE[prop.ore] || base; // coal/iron/gold mine slower
   const skill = kind === "wood" ? "woodcutting" : kind === "stone" ? "mining" : "farming";
   const speed = 1 + lvl(skill) * 0.018 + (player.pickTier || 0) * 0.25; // skill + (future) pickaxe tier
-  return Math.max(0.6, base / speed);
+  // Floor matches the server's 1s gather cap (GATHER_COOLDOWN_MS): a chop never finishes
+  // faster than the server will credit it, so a fast high-level gatherer can't "chop but
+  // get nothing". The server stays the hard authority; this just keeps the client honest.
+  return Math.max(1.0, base / speed);
 }
 function startGather(x, y, kind) {
   const prop = activeWorld.props[activeWorld.idx(x, y)];

@@ -59,6 +59,12 @@ store.loadWorld(WORLD_SEED).then((w) => { // store parses mutations; supports le
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
+// Server-authoritative minimum interval between successful resource gathers (wood/stone/
+// ore/berry/fish). The server — not the client's animation — is the authority on how fast
+// resources can be collected, so a modified/bot client that skips the chop animation still
+// can't gather faster than this. Anti-bot-farm floor; the cooldown only starts on a SUCCESS,
+// so wasted clicks at a depleted node don't lock a real player out.
+const GATHER_COOLDOWN_MS = 1000; // max 1 gather/sec per player
 
 // ---- process-wide shared state across all map rooms (one Node process) ----
 // The world is sharded into separate rooms for optimisation, but the economy is GLOBAL:
@@ -479,7 +485,7 @@ class MytharusRoom extends Room {
     this.onSource = (handler) => (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now(), last = this.srcAt.get(client.sessionId) || 0;
-      if (now - last < 250) return; // ~4 gathers/sec max
+      if (now - last < GATHER_COOLDOWN_MS) return; // server-side gather cap
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       if (handler(p, acct, m || {}) !== false) { this.srcAt.set(client.sessionId, now); this.afterEcon(client, p, acct); }
@@ -502,7 +508,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_gather", (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now();
-      if (now - (this.srcAt.get(client.sessionId) || 0) < 250) return; // rate cap
+      if (now - (this.srcAt.get(client.sessionId) || 0) < GATHER_COOLDOWN_MS) return; // server-side 1/sec gather cap (anti-bot-farm)
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       m = m || {};
@@ -543,7 +549,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_fish", (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now();
-      if (now - (this.srcAt.get(client.sessionId) || 0) < 250) return;
+      if (now - (this.srcAt.get(client.sessionId) || 0) < GATHER_COOLDOWN_MS) return; // shared gather/fish cap
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       if (!nearWater(this, Math.round(livePos(p).x), Math.round(livePos(p).y))) return; // must be at the water's edge
@@ -634,7 +640,11 @@ class MytharusRoom extends Room {
       if (m.remove) {
         const n = WORLD.removeNpc(x, y);
         if (!n) return;
-        REMOVED.push({ t: "npc", x: n.x, y: n.y });
+        // If this was an admin-PLACED npc, un-place it (drop from NPC_ADDED) — otherwise NPC_ADDED is
+        // re-applied on boot AFTER REMOVED and the npc reappears. A CORE/gen npc records a deletion instead.
+        const before = NPC_ADDED.length;
+        NPC_ADDED = NPC_ADDED.filter((a) => a.x !== n.x || a.y !== n.y);
+        if (NPC_ADDED.length === before) REMOVED.push({ t: "npc", x: n.x, y: n.y });
         persistOverrides();
         this.broadcast("npcedit", { remove: true, x: n.x, y: n.y });
         return;
