@@ -32,6 +32,7 @@ const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "C
 const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
 let mapReadyMap = null, mapLoadDeadline = 0; // map-switch loading veil: the map whose state has synced + a safety cap
+let _forceVeil = false; // test hook (e2e): force the loading veil on to verify it's opaque + blocks movement
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
 const MAP_NAMES = { "1_1": "Mainland", "1_0": "The Wilderness", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Deep Wild I", "wild2": "Deep Wild II", "wild3": "Deep Wild III", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
@@ -1292,8 +1293,8 @@ function loop(now) {
     // mid-switch, so gating on !netSwitching keeps the veil up until the new map actually loads)
     if (!netSwitching && net.connected && net.selfHealth() !== null) { mapReadyMap = curMap; mapLoadDeadline = 0; }
     else if (curMap !== mapReadyMap && !mapLoadDeadline) mapLoadDeadline = now + 3000;
-    env.mapLoading = curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline);
-  } else env.mapLoading = false;
+    env.mapLoading = _forceVeil || (curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline));
+  } else env.mapLoading = _forceVeil;
   // admin editor: a target-tile indicator under the cursor/finger (footprint-sized for buildings), green=place/paint, red=remove
   if (editMode && mapAdmin && !inside) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: editBrush.kind === "building" ? (editBrush.model === "bank" ? 4 : 3) : 1, mode: editBrush.kind }; } else env.editCursor = null;
   renderer.draw(activeWorld, cam, player, env);
@@ -1386,7 +1387,7 @@ function findPath(sx, sy, tx, ty) {
 function update(dt) {
   // grid-locked movement. Keyboard steps one tile per axis; a tap sets a nav
   // goal that the player greedily walks toward, one grid cell at a time.
-  if (!player.moving) {
+  if (!player.moving && !env.mapLoading) { // freeze movement while the map-load veil is up
     let dx = 0, dy = 0;
     // keyboard mapping rotated 90° counter-clockwise: W=up-left, A=down-left, S=down-right, D=up-right
     if (keys.has("w")) dx -= 1; if (keys.has("s")) dx += 1;
@@ -3140,6 +3141,7 @@ if (location.search.includes("e2e")) {
     addnpc: (x, y, key) => { const n0 = world.npcs.length; applyNpcEdit({ add: true, x, y, key }); return { before: n0, after: world.npcs.length, name: world.npcs[world.npcs.length - 1] && world.npcs[world.npcs.length - 1].name }; }, // test: client-side NPC add
     testremoteswing: () => { remoteSmooth.set("FAKE", { x: 0, y: 0, ax: 0, ay: 0, vx: 0, vy: 0, t: env.now }); net.onHitSplat({ id: -999, dmg: 3, by: "FAKE" }); const s = remoteSmooth.get("FAKE"); const ok = !!(s && s.swingEnd > env.now); remoteSmooth.delete("FAKE"); return ok; }, // test: a remote player's hit triggers their swing
     maploading: () => !!env.mapLoading, // test: is the map-switch loading veil up
+    forceveil: (on) => { _forceVeil = !!on; return !!_forceVeil; }, // test: force the loading veil on/off
     dbgload: () => ({ sw: !!(net.switching && net.switching()), sh: net.selfHealth(), cm: clientMap, rm: mapReadyMap, ml: !!env.mapLoading }), // test: loading-veil internals
     editcursor: () => env.editCursor, // test: admin editor target indicator
     walkStep: (dx, dy) => { const moved = stepTile(dx, dy); if (moved && player.moving) { player.gx = player.tx; player.gy = player.ty; player.moving = false; checkDoor(); } return { x: Math.round(player.gx), y: Math.round(player.gy), moved, inside, kind: activeInterior && activeInterior.kind }; }, // test: ONE real step (stepTile collision + checkDoor), no tween

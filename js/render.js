@@ -639,7 +639,7 @@ export class Renderer {
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
     if (env.mapLoading) { // map-switch veil: full cover + a label until the new map's mobs/players have synced
-      ctx.fillStyle = "rgba(6,8,6,0.94)"; ctx.fillRect(0, 0, cam.vw, cam.vh);
+      ctx.fillStyle = "#060806"; ctx.fillRect(0, 0, cam.vw, cam.vh); // fully opaque — completely hide the still-loading map
       ctx.fillStyle = "#e8dcc0"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.font = `600 ${Math.round(20 * (cam.vh / 540))}px Cinzel, serif`;
       ctx.fillText("Loading" + ".".repeat(1 + (Math.floor((env.tNow || 0) / 350) % 3)), cam.vw / 2, cam.vh / 2);
