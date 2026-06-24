@@ -838,6 +838,10 @@ class MytharusRoom extends Room {
   // with collision, and bite players in range (server applies the damage).
   updateMobs(dt) {
     if (dt <= 0 || dt > 0.5) return; // ignore pauses/huge steps
+    // Keep each player's PERSISTED health current. A map switch JOINS the new room before it LEAVES the
+    // old one, so onJoin must read the LIVE value here — not the stale last-leave one, which made health
+    // "recover" to the previously-saved number on every switch.
+    this.state.players.forEach((p, sid) => { const a = this.accts.get(sid); if (a && a.inv) a.inv.health = p.health; });
     const now = Date.now();
     const players = [];
     this.state.players.forEach((p) => { if (!p.inside && p.connected && !(p._mobGraceUntil > now)) { const lp = livePos(p); players.push({ x: lp.x, y: lp.y, ref: p }); } }); // extrapolated live pos + ref; skip players still in the just-arrived grace window
