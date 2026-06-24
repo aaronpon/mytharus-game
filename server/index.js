@@ -544,6 +544,7 @@ class MytharusRoom extends Room {
       const c = a.inv.crops[key];
       if (!c || c.crop !== crop || Date.now() < c.ripeAt) return false; // must be a real, ripe crop you planted
       delete a.inv.crops[key];
+      if (a.inv.tilled) delete a.inv.tilled[key]; // soil reverts to dirt after harvest
       const ok = econ.harvest(a, crop); if (ok) econ.grantXp(a, "farming", 8); return ok; // farming XP on a real harvest
     }));
     this.onMessage("econ_fish", (client, m) => {
@@ -566,7 +567,20 @@ class MytharusRoom extends Room {
       a.inv.crops = a.inv.crops || {};
       if (a.inv.crops[key]) return false;               // a crop already grows here
       if (!econ.plantSeed(a, crop)) return false;       // consumes a seed you actually own
-      a.inv.crops[key] = { crop, ripeAt: Date.now() + (CROPS[crop].stages - 1) * CROPS[crop].daysPerStage * GROW_UNIT };
+      const nowP = Date.now();
+      a.inv.crops[key] = { crop, plantAt: nowP, ripeAt: nowP + (CROPS[crop].stages - 1) * CROPS[crop].daysPerStage * GROW_UNIT };
+      (a.inv.tilled = a.inv.tilled || {})[key] = 1;     // a planted tile IS tilled — persist it too
+      return true;
+    }));
+    // till soil -> persisted tilled tile (survives reloads + map switches). Only grass/dirt is tillable.
+    this.onMessage("econ_till", this.onEcon((p, a, m) => {
+      const key = cropKey(p, m); if (!key) return false;            // in-bounds + beside the player
+      const [tx, ty] = key.split(",").map(Number);
+      const g = this.world.ground[this.world.idx(tx, ty)];
+      if (g !== T.GRASS && g !== T.DIRT) return false;              // can't till water / stone / cave floor / etc.
+      a.inv.tilled = a.inv.tilled || {};
+      if (a.inv.tilled[key]) return false;                          // already tilled
+      a.inv.tilled[key] = 1;
       return true;
     }));
     this.onMessage("econ_cook", this.onEcon((p, a, m) => { const id = String(m.id || ""); const ok = econ.cook(a, id); if (ok) econ.grantXp(a, "cooking", id === "meat" ? 14 : 12); return ok; }));
@@ -582,7 +596,11 @@ class MytharusRoom extends Room {
     this.onMessage("econ_buygear", this.onEcon((p, a, m) => econ.buyGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_sellgear", this.onEcon((p, a, m) => econ.sellGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_equipgear", this.onEcon((p, a, m) => econ.equipGear(a, gearKind(m.kind), m.idx | 0)));
-    this.onMessage("econ_tool", this.onEcon((p, a, m) => econ.grantTool(a, String(m && m.id)))); // persist NPC-given tools
+    this.onMessage("econ_tool", this.onEcon((p, a, m) => { // persist NPC-given tools
+      const id = String(m && m.id), ok = econ.grantTool(a, id);
+      if (id === "seed" && !a.inv.seedGift) { a.inv.seedGift = true; econ.give(a, "s_turnip", 1); } // Maren's starter turnip seed (once)
+      return ok;
+    }));
     this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_reorder", this.onEcon((p, a, m) => econ.reorder(a, m.order))); // cosmetic backpack slot positions (counts untouched)

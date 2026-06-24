@@ -1,10 +1,10 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=63";
-import { Camera, gridToWorld } from "./iso.js?v=63";
-import { Renderer } from "./render.js?v=63";
-import { Net } from "./net.js?v=63";
-import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=63";
-import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=63";
-import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=63";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=64";
+import { Camera, gridToWorld } from "./iso.js?v=64";
+import { Renderer } from "./render.js?v=64";
+import { Net } from "./net.js?v=64";
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
+import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
+import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
 initAudio();
 
 // ---------------- setup ----------------
@@ -511,7 +511,7 @@ function loadGame() {
 
 // inventory & economy — seeds/produce maps cover every crop type
 const SEED_ORDER = Object.keys(CROPS);
-const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
+const STARTER_SEEDS = {}; // server-authoritative now: Maren gifts the first turnip seed, the shop sells more
 const inv = {
   money: 500,
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
@@ -961,7 +961,7 @@ function useToolAt(t) {
 
   if (tool === "hoe") {
     swing("hoe");
-    if (activeWorld.till(t.x, t.y)) { flash("Tilled soil"); playSfx("plant"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
+    if (activeWorld.till(t.x, t.y)) { econAct("econ_till", { x: t.x, y: t.y }); flash("Tilled soil"); playSfx("plant"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
   } else if (tool === "can") {
     swing("hoe");
     if (activeWorld.water(t.x, t.y)) { flash("Watered"); playSfx("water"); spawnPour(t.x, t.y); acted = true; if (questHook) questHook("water"); }
@@ -1482,6 +1482,7 @@ function update(dt) {
     }
   }
   tickGather(dt); // advance the auto-mine timer (also works while standing still)
+  if (net.connected && world.crops.size) { const cn = Date.now(); for (const c of world.crops.values()) if (c.ripeAt && c.plantAt) { const st = CROPS[c.crop].stages; c.stage = Math.max(0, Math.min(st - 1, Math.floor((cn - c.plantAt) / (c.ripeAt - c.plantAt) * st))); } } // crops ripen on the server's real-time clock
   if (attackCd > 0) attackCd -= dt;
   if (combatTarget != null && !inside) { // chase + auto-attack the targeted mob
     const mb = (net.connected ? env.mobs : mobs || []).find((m) => m.id === combatTarget);
@@ -2322,6 +2323,7 @@ function talkToNpc() {
   if (npc.tools) { for (const t of npc.tools) { if (giveTool(t)) gave.push((TOOLS.find((x) => x.id === t) || {}).lbl || t); ensureInHotbar(t); } buildHotbar(); updateHotbar(); } // place each tool on the bar (even already-owned ones not currently slotted)
   if (gave.length) { intro.push(`Here — take the ${gave.join(" + ")}. ${teach[0]}`); playSfx("coin"); flash(`Received: ${gave.join(", ")}`); }
   else intro.push(`Back again? ${teach[0]}`);
+  if (npc.role === "farming") intro.push("That turnip seed will get you started — buy more seeds at the shop by the fountain.");
   if (questHook) questHook("meet", npc.name); // advance the onboarding "Visit <teacher>" step
   openDialog(npc.name, intro, [
     { label: `Teach me ${npc.role}.`, reply: teach },
@@ -2641,6 +2643,8 @@ function applyServerSkills(serverSkills) {
   skillsSeeded = true;
   if (skillsEl && !skillsEl.classList.contains("hidden")) renderSkills(); // refresh the panel if it's open
 }
+let serverFarmKeys = new Set(); // surface tile indices the server says are tilled/cropped (so we can revert ones it drops)
+function keyToIdx(k) { const [x, y] = String(k).split(",").map(Number); return (Number.isFinite(x) && Number.isFinite(y) && world.inBounds(x, y)) ? world.idx(x, y) : -1; }
 function applyEconSnapshot(s) {
   if (!s) return;
   inv.money = s.coins | 0;
@@ -2672,6 +2676,15 @@ function applyEconSnapshot(s) {
   }
   if (player.pickTier > 0) player.tools.pick = true; // owning a shop pickaxe lets you mine
   if (Object.keys(player.tools).filter((k) => player.tools[k]).sort().join(",") !== toolsBefore) buildHotbar();
+  // FARMING (server-authoritative): rebuild the SURFACE crops + tilled soil from the snapshot, so they
+  // survive reloads + map switches. Tiles the server no longer lists revert to dirt (harvested/elsewhere).
+  if (net.connected) {
+    const nk = new Set(), til = s.tilled || {}, scr = s.crops || {};
+    for (const k in til) { const i = keyToIdx(k); if (i >= 0) { if (world.ground[i] !== T.TILLED) world.ground[i] = T.TILLED; nk.add(i); } }
+    for (const k in scr) { const i = keyToIdx(k), c = scr[k]; if (i >= 0 && c && CROPS[c.crop]) { world.ground[i] = T.TILLED; world.crops.set(i, { crop: c.crop, plantAt: c.plantAt, ripeAt: c.ripeAt, stage: 0 }); nk.add(i); } }
+    for (const i of serverFarmKeys) if (!nk.has(i)) { world.crops.delete(i); if (world.ground[i] === T.TILLED) world.ground[i] = T.DIRT; }
+    serverFarmKeys = nk;
+  }
   updateHud(); updateHotbar();
   if (!invEl.classList.contains("hidden")) renderInventory();
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();

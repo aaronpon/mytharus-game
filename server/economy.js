@@ -4,7 +4,7 @@
 import { CROPS, FISH } from "../js/world.js";
 
 export const STARTING_COINS = 500;
-export const STARTER_SEEDS = { turnip: 8, potato: 5, carrot: 5, strawberry: 3 };
+export const STARTER_SEEDS = {}; // new accounts start with NO seeds — Maren gifts the first turnip on her visit, the shop sells the rest
 const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
 const FLAT_SELL = { wood: 8, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60 };
 // fixed yields per gather action — the client can ask, but the server decides the amount
@@ -52,6 +52,8 @@ export function ensureEcon(acct) {
   inv.produce = inv.produce || {};
   inv.fish = inv.fish || {};
   inv.bank = inv.bank || {};
+  inv.crops = inv.crops || {};   // "x,y" -> { crop, plantAt, ripeAt } — server-authoritative real-time growth
+  inv.tilled = inv.tilled || {}; // "x,y" -> 1 — tilled soil, persisted so it survives reloads/map switches
   inv.weaponsOwned = inv.weaponsOwned || [];
   inv.armorsOwned = inv.armorsOwned || [];
   inv.picksOwned = inv.picksOwned || [];
@@ -218,7 +220,7 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {} };
+  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {} };
 }
 
 // Backpack slot positions are COSMETIC ONLY: this records which display slot each stack sits in and

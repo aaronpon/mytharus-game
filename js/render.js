@@ -1,10 +1,10 @@
-import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=63";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=63";
-import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=63";
-import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=63";
-import { BUILDING_MODELS } from "./buildingmodels.js?v=63";
-import { hash2 } from "./noise.js?v=63";
-import { DEFAULT_LOOK } from "./looks.js?v=63";
+import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=64";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=64";
+import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=64";
+import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=64";
+import { BUILDING_MODELS } from "./buildingmodels.js?v=64";
+import { hash2 } from "./noise.js?v=64";
+import { DEFAULT_LOOK } from "./looks.js?v=64";
 
 // per-building palette + accents for the hand-drawn ("old way") house renderer
 // glass = warm lit-window glow; awning = [stripeA,stripeB] door canopy; finial = roof-corner cap;
@@ -1048,6 +1048,14 @@ export class Renderer {
       const h = 2 + frac * 5 * g;
       for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2], [-2, -1], [2, -1]]) this.box(X + dx * z, Y + dy * z, z, h * (0.7 + 0.3 * hash2(gx + dx, gy + dy, 13)), leaf, 0.1, true);
       if (ripe) for (const [dx, dy, fh] of [[-2, 0, 3], [2, 1, 4], [0, -1, 5], [1, 2, 2.5]]) this.box(X + dx * z, Y + dy * z, z, fh, col, 0.07, true);
+    }
+    if (c.ripeAt) { // small real-time countdown above the crop (server-authoritative ripeAt)
+      const rem = c.ripeAt - Date.now(), ctx = this.ctx, ly = cy - 20 * z;
+      const lbl = rem <= 0 ? "✓ Ready" : `${Math.floor(rem / 60000)}m ${Math.floor((rem % 60000) / 1000)}s`;
+      ctx.font = `${Math.max(9, Math.round(8.5 * z))}px monospace`; ctx.textAlign = "center";
+      ctx.lineWidth = 3 * z; ctx.strokeStyle = "rgba(0,0,0,0.78)"; ctx.strokeText(lbl, cx, ly);
+      ctx.fillStyle = rem <= 0 ? "#86ffae" : "#ffe9b0"; ctx.fillText(lbl, cx, ly);
+      ctx.textAlign = "left";
     }
   }
 
