@@ -1,10 +1,10 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=62";
-import { Camera, gridToWorld } from "./iso.js?v=62";
-import { Renderer } from "./render.js?v=62";
-import { Net } from "./net.js?v=62";
-import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=62";
-import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=62";
-import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=62";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=63";
+import { Camera, gridToWorld } from "./iso.js?v=63";
+import { Renderer } from "./render.js?v=63";
+import { Net } from "./net.js?v=63";
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=63";
+import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=63";
+import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=63";
 initAudio();
 
 // ---------------- setup ----------------
@@ -830,7 +830,16 @@ function handleTap(sx, sy) {
   });
   if (npc) {
     if (Math.hypot(npc.x - player.gx, npc.y - player.gy) <= 1.8) { player.nav = null; player.pendingTalk = null; talkToNpc(); }
-    else { player.nav = { x: npc.x, y: npc.y }; player.pendingTalk = npc; }
+    else { // walk to a free tile NEXT TO the npc (not onto them), nearest the player; pendingTalk talks on arrival
+      let dst = null, bd = Infinity;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ax = npc.x + dx, ay = npc.y + dy;
+        if (activeWorld.isSolid(ax, ay)) continue;
+        const d = Math.hypot(ax - player.gx, ay - player.gy);
+        if (d < bd) { bd = d; dst = { x: ax, y: ay }; }
+      }
+      player.nav = dst || { x: npc.x, y: npc.y }; player.pendingTalk = npc;
+    }
     return;
   }
   // tap another player OUTSIDE a PvP zone -> add them as a friend (in a PvP zone, a tap is an attack)
@@ -3358,3 +3367,27 @@ if (location.search.includes("e2e")) {
     combatLevel: () => ({ combat: combatLevel(), combatSkill: lvl("combat"), levels: SKILLS.reduce((o, s) => (o[s.id] = lvl(s.id), o), {}) }), // test: the RuneScape-style combo level + its inputs
   };
 }
+
+// ---------- new-build watcher: when a newer client is deployed, offer a one-tap reload ----------
+// Kills the stale-cache problem: this build's version is read from main.js's own ?v=; we poll the
+// live index.html (uncached) and, if it now points at a DIFFERENT main.js?v=, surface a reload banner.
+const __BUILD_V = (import.meta.url.match(/[?&]v=(\d+)/) || [])[1] || null;
+let __updateShown = false;
+function __showUpdateBanner() {
+  if (__updateShown) return; __updateShown = true;
+  const b = document.createElement("div");
+  b.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:300;background:linear-gradient(#3fd07a,#2fae63);color:#06351c;font-weight:800;font-family:Cinzel,Georgia,serif;text-align:center;padding:11px 10px;cursor:pointer;box-shadow:0 3px 14px #000;letter-spacing:.5px;font-size:14px";
+  b.textContent = "🔄 New version available — tap to update";
+  b.onclick = () => location.reload();
+  document.body.appendChild(b);
+}
+async function __checkForUpdate() {
+  if (__updateShown || !__BUILD_V) return;
+  try {
+    const html = await (await fetch("./", { cache: "no-store" })).text();
+    const m = html.match(/main\.js\?v=(\d+)/);
+    if (m && m[1] !== __BUILD_V) __showUpdateBanner();
+  } catch { /* offline / blocked -> ignore */ }
+}
+setInterval(__checkForUpdate, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) __checkForUpdate(); });
