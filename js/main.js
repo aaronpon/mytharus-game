@@ -117,6 +117,9 @@ function combatLevel() {
   return Math.max(1, Math.round(0.75 * lvl("combat") + 0.25 * support));
 }
 const WILD_GATE = [0, 10, 15, 20]; // Combat level required to enter Wilderness [_, II, III, IV]
+const DEEP_GATE_W = 4; // the deep Wilderness/Dunes crossing is a 4-tile gate in the CENTRE of the edge (not the whole edge)
+function deepGateRange(b) { const cx = (b.x0 + b.x1) >> 1; return { lo: cx - (DEEP_GATE_W >> 1), hi: cx + (DEEP_GATE_W >> 1) }; } // [lo, hi) = the centre 4 tiles
+function inDeepGate(b, gx) { const r = deepGateRange(b); return gx >= r.lo && gx < r.hi; }
 function gainXp(id, amount) {
   const sk = player.skills[id]; if (!sk) return;
   const before = skillLevel(sk.xp);
@@ -1089,8 +1092,8 @@ function checkDoor() {
     if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
     // walk ONTO the Wilderness top-edge strip / Dunes bottom-edge strip (the transition zone) -> enter the deep chain (no need to step off the map)
     const eb = mapBounds(clientMap);
-    if (clientMap === "1_0" && py <= eb.y0 + 1) { caveReturn = { map: "1_0", x: px, y: eb.y0 + 2 }; enterDeep("wild", 1); return; }
-    if (clientMap === "1_2" && py >= eb.y1 - 2) { caveReturn = { map: "1_2", x: px, y: eb.y1 - 3 }; enterDeep("desert", 1); return; }
+    if (clientMap === "1_0" && py <= eb.y0 + 1 && inDeepGate(eb, px)) { caveReturn = { map: "1_0", x: px, y: eb.y0 + 2 }; enterDeep("wild", 1); return; }
+    if (clientMap === "1_2" && py >= eb.y1 - 2 && inDeepGate(eb, px)) { caveReturn = { map: "1_2", x: px, y: eb.y1 - 3 }; enterDeep("desert", 1); return; }
   } else if (activeInterior) {
     if (activeInterior.isDeep) {
       if (activeInterior.deeper && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // walk to the deep edge ROW (any x) -> descend
@@ -1143,7 +1146,7 @@ function enterDeep(kind, level, arriveDeeper) {
   // Retreating UP (arriveDeeper) is never gated. The server re-checks on join (defense-in-depth).
   if (kind === "wild" && !arriveDeeper) {
     const need = WILD_GATE[level] || 0;
-    if (combatLevel() < need) { playSfx("error"); env.secFlash = 0.6; flash(`Requires Combat level ${need} to enter ${MAP_NAMES["wild" + level] || "the deep Wilderness"}`); return; }
+    if (combatLevel() < need) { playSfx("error"); flash(`You need Combat level ${need} to enter ${MAP_NAMES["wild" + level] || "the deep Wilderness"}`); return; }
   }
   const dw = makeDeepMap(kind, level);
   activeInterior = dw; inside = true; activeWorld = dw;
@@ -1350,8 +1353,8 @@ function edgeCross(ntx, nty) {
   const b = mapBounds(clientMap); // teleport ONLY if the neighbour cell is part of the cross
   // deep-map crossings: off the Wilderness TOP edge (via the lava path) -> Deep Wild; off the Dunes BOTTOM -> Deep Dunes
   const gx = Math.round(player.gx);
-  if (clientMap === "1_0" && nty < b.y0) { caveReturn = { map: "1_0", x: gx, y: b.y0 + 1 }; enterDeep("wild", 1); return "tp"; }   // step off the WHOLE wilderness top edge -> Deep Wild
-  if (clientMap === "1_2" && nty >= b.y1) { caveReturn = { map: "1_2", x: gx, y: b.y1 - 2 }; enterDeep("desert", 1); return "tp"; } // step off the WHOLE dunes bottom edge -> Deep Dunes
+  if (clientMap === "1_0" && nty < b.y0 && inDeepGate(b, gx)) { caveReturn = { map: "1_0", x: gx, y: b.y0 + 1 }; enterDeep("wild", 1); return "tp"; }   // step off the wilderness top-edge GATE (centre 4) -> Deep Wild
+  if (clientMap === "1_2" && nty >= b.y1 && inDeepGate(b, gx)) { caveReturn = { map: "1_2", x: gx, y: b.y1 - 2 }; enterDeep("desert", 1); return "tp"; } // step off the dunes bottom-edge GATE (centre 4) -> Deep Dunes
   if (ntx >= b.x1) { if (!isCrossCell(c + 1, r)) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
   if (ntx < b.x0)  { if (!isCrossCell(c - 1, r)) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
   if (nty >= b.y1) { if (!isCrossCell(c, r + 1)) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
@@ -1517,9 +1520,9 @@ function update(dt) {
     if (isCrossCell(cc - 1, cr)) along("x", b.x0, "w", b.y0, b.y1);
     if (isCrossCell(cc, cr + 1)) along("y", b.y1 - 1, "s", b.x0, b.x1);
     if (isCrossCell(cc, cr - 1)) along("y", b.y0, "n", b.x0, b.x1);
-    // the deep-Wilderness / deep-Dunes crossings span the whole edge BAND now (walk onto it -> cross; see checkDoor py<=y0+1 / py>=y1-2)
-    if (clientMap === "1_0") { along("y", b.y0, "n", b.x0, b.x1); along("y", b.y0 + 1, "n", b.x0, b.x1); }
-    if (clientMap === "1_2") { along("y", b.y1 - 1, "s", b.x0, b.x1); along("y", b.y1 - 2, "s", b.x0, b.x1); }
+    // the deep-Wilderness / deep-Dunes crossing is a 4-tile GATE in the centre of the edge (walk onto it -> cross; see checkDoor + inDeepGate)
+    if (clientMap === "1_0") { const r = deepGateRange(b); along("y", b.y0, "n", r.lo, r.hi); along("y", b.y0 + 1, "n", r.lo, r.hi); }
+    if (clientMap === "1_2") { const r = deepGateRange(b); along("y", b.y1 - 1, "s", r.lo, r.hi); along("y", b.y1 - 2, "s", r.lo, r.hi); }
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
@@ -2092,7 +2095,7 @@ function showDashboard(name, token) {
   </style>
   <div class="dwrap">
     <div class="dnav">
-      <span class="logo">MYTHARUS<span class="beta">BETA</span></span>
+      <span class="logo">JAILMINE<span class="beta">BETA</span></span>
       <span class="links">
         <a class="active">Dashboard</a><a data-go="news">Updates</a>
       </span>
@@ -2294,7 +2297,7 @@ function talkToNpc() {
   if (npc.role === "shop_bank") { openBank(); return; }     // Banker -> the vault
   if (npc.role === "tutor") {
     const step = TUTORIAL[quests.tutorialStep];
-    const intro = ["Well met, traveller. I am Elder Rowan, keeper of Mytharus."];
+    const intro = ["Well met, traveller. I am Elder Rowan, keeper of Jailmine."];
     intro.push("Each trade has a teacher: seek Maren for farming, Bjorn for the axe, Doran for the pickaxe, Wren for the rod. They'll set you up.");
     if (step) intro.push(`Your next task: ${step.desc.split(" (")[0]}. See it done for ${step.gold} coins.`);
     openDialog(npc.name, intro, [
