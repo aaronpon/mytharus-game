@@ -1075,7 +1075,10 @@ function checkDoor() {
     if (world.doors) for (const d of world.doors) if (px === d.x && py === d.y) { returnPos = doorFront(d); enterHouse(d.model, "Entered the " + (BLD_LABEL[d.model] || "building"), d.face); return; }
     if (world.caveMouth && px === world.caveMouth.x && py === world.caveMouth.y) { enterCave(); return; } // step into the cave mouth
     if (world.volcanoRift && px === world.volcanoRift.x && py === world.volcanoRift.y) { enterVolcano(); return; } // step into the rift
-    // (Deep Wild / Deep Dunes are entered by walking off the Wilderness top / Dunes bottom edge — see edgeCross)
+    // walk ONTO the Wilderness top-edge strip / Dunes bottom-edge strip (the transition zone) -> enter the deep chain (no need to step off the map)
+    const eb = mapBounds(clientMap);
+    if (clientMap === "1_0" && py <= eb.y0 + 1) { caveReturn = { map: "1_0", x: px, y: eb.y0 + 2 }; enterDeep("wild", 1); return; }
+    if (clientMap === "1_2" && py >= eb.y1 - 2) { caveReturn = { map: "1_2", x: px, y: eb.y1 - 3 }; enterDeep("desert", 1); return; }
   } else if (activeInterior) {
     if (activeInterior.isDeep) {
       if (activeInterior.deeper && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // walk to the deep edge ROW (any x) -> descend

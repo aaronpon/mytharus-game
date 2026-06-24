@@ -8,17 +8,21 @@ const dash = await page.waitForSelector("#dashboard",{timeout:12000,state:"visib
 if (dash) await page.click("#dash-play");
 await page.waitForFunction(()=>window.__dbg&&window.__dbg.pos().x>0,{timeout:20000});
 await page.waitForTimeout(500);
-await page.evaluate(()=>window.__dbg.tp(40,1));   // a known-walkable top-edge tile of the wilderness
-await page.waitForTimeout(1200);
+await page.evaluate(()=>window.__dbg.tp(40,3)); // a few tiles BELOW the red strip
+await page.waitForTimeout(1000);
 const start = await page.evaluate(()=>window.__dbg.pos());
 let crossed=false, log=[];
-for (let i=0;i<4;i++){
-  const r = await page.evaluate(()=>window.__dbg.walkStep(0,-1)); // step toward/off the top edge (y decreasing)
+for (let i=0;i<6;i++){
+  const r = await page.evaluate(()=>window.__dbg.walkStep(0,-1)); // walk NORTH onto the red
   const ds = await page.evaluate(()=>window.__dbg.deepstate());
   log.push(`${r.x},${r.y}${ds.inside?"[IN:"+ds.kind+ds.lvl+"]":""}`);
   if (ds.inside && ds.kind==="wild"){crossed=true;break;}
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(80);
 }
-console.log("start:",JSON.stringify(start),"| walk:",log.join(" -> "));
-console.log(crossed?"✓ CROSSING WORKS: stepping off the wilderness top edge enters Wild I (=> user is on a cached build)":"✗ crossing genuinely broken");
-await b.close(); process.exit(crossed?0:1);
+let backOk=false;
+if (crossed){ await page.evaluate(()=>window.__dbg.deepstep("out")); await page.waitForTimeout(400);
+  const ds2 = await page.evaluate(()=>window.__dbg.deepstate()); const p2 = await page.evaluate(()=>window.__dbg.pos());
+  backOk = !ds2.inside && p2.map==="1_0" && p2.y>=2; }
+console.log("start:",JSON.stringify(start),"| walk:",log.join(" -> "),"| backOk:",backOk);
+console.log((crossed&&backOk)?"✓ walk ONTO the red strip -> Wild I; return -> no bounce":"✗ edge-walk broken");
+await b.close(); process.exit((crossed&&backOk)?0:1);
