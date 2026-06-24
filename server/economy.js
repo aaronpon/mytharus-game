@@ -70,15 +70,19 @@ export function sell(acct, id, qty) {
   if (n <= 0 || price <= 0) return 0;
   r.set(have - n); acct.coins += n * price; return n * price;
 }
+export const BANK_SLOTS = 64; // the vault holds at most 64 distinct item stacks
 export function deposit(acct, id, qty) {
   const r = ref(acct.inv, id), have = r.get(), n = clampInt(qty, 0, have);
   if (n <= 0) return 0;
+  // a NEW stack needs a free slot; topping up an existing stack is always allowed
+  if (!(acct.inv.bank[id] > 0) && Object.keys(acct.inv.bank).filter((k) => acct.inv.bank[k] > 0).length >= BANK_SLOTS) return 0;
   r.set(have - n); acct.inv.bank[id] = (acct.inv.bank[id] || 0) + n; return n;
 }
 export function withdraw(acct, id, qty) {
   const banked = acct.inv.bank[id] || 0, n = clampInt(qty, 0, banked);
   if (n <= 0) return 0;
-  acct.inv.bank[id] = banked - n; const r = ref(acct.inv, id); r.set(r.get() + n); return n;
+  if (banked - n <= 0) delete acct.inv.bank[id]; else acct.inv.bank[id] = banked - n; // free the slot when a stack empties
+  const r = ref(acct.inv, id); r.set(r.get() + n); return n;
 }
 export function buySeed(acct, crop) {
   const def = CROPS[String(crop)];

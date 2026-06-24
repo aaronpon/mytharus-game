@@ -466,7 +466,7 @@ export class Renderer {
     if (world.npcs) for (const n of world.npcs) ents.push({ d: n.x + n.y + 0.04, gx: n.x, gy: n.y, kind: "npc", data: n }); // world===activeWorld: surface npcs outside, interior shopkeeper inside
     if (world.caveMouth) ents.push({ d: world.caveMouth.x + world.caveMouth.y, gx: world.caveMouth.x, gy: world.caveMouth.y, kind: "cavemouth" }); // town surface
     if (world.volcanoRift) ents.push({ d: world.volcanoRift.x + world.volcanoRift.y, gx: world.volcanoRift.x, gy: world.volcanoRift.y, kind: "volcanorift" }); // wilderness rift
-    if (world.caveExit) ents.push({ d: world.caveExit.x + world.caveExit.y + 0.05, gx: world.caveExit.x, gy: world.caveExit.y, kind: "caveexit" }); // inside the mine
+    if (world.caveExit && !world.isDeep) ents.push({ d: world.caveExit.x + world.caveExit.y + 0.05, gx: world.caveExit.x, gy: world.caveExit.y, kind: "caveexit" }); // Mines/Volcano ladder up (deep Wilderness uses edge floor-arrows instead)
     if (world.house) {
       // anchor depth at the FRONT-LEFT corner of the footprint, so anyone standing on
       // the porch / front-left (lower x+y than the door) still draws in front of the
@@ -615,14 +615,7 @@ export class Renderer {
       ctx.fillStyle = "#7ad06a"; ctx.fillRect(bx, by, bw * env.gather.frac, bh);
     }
 
-    // ---- cave gloom: torch-lit darkness when underground ----
-    if (env.inCave) {
-      const pw = gridToWorld(player.gx, player.gy), ps = cam.worldToScreen(pw.x, pw.y), cy0 = ps.y - 10 * z;
-      const R = Math.max(120, 7 * TILE_W * z * 0.5);
-      const g = ctx.createRadialGradient(ps.x, cy0, R * 0.22, ps.x, cy0, R);
-      g.addColorStop(0, "rgba(8,6,4,0)"); g.addColorStop(0.6, "rgba(7,5,4,0.4)"); g.addColorStop(1, "rgba(4,3,2,0.92)");
-      ctx.fillStyle = g; ctx.fillRect(0, 0, cam.vw, cam.vh);
-    }
+    // (the Mines are fully lit now — the torch-lit darkness overlay was removed per request)
 
     // ---- damage flash ----
     if (env.hurt > 0) {
@@ -687,30 +680,23 @@ export class Renderer {
   // to a connecting map piece, pointing the way out.
   _mapArrows(env, cam) {
     const ctx = this.ctx, z = cam.zoom;
-    const pulse = 0.55 + 0.35 * Math.sin((env.now || 0) * 4);
     const DIR = { e: [1, 0.5], w: [-1, -0.5], s: [-1, 0.5], n: [1, -0.5] }; // grid dir -> iso ground vector
+    ctx.save();
     for (const ex of env.mapExits) {
       const wpt = gridToWorld(ex.gx, ex.gy);
       const s = cam.worldToScreen(wpt.x, wpt.y);
       let [vx, vy] = DIR[ex.dir]; const L = Math.hypot(vx, vy); vx /= L; vy /= L;
       const px = -vy, py = vx;          // perpendicular in the ground plane
-      ctx.save();
-      ctx.globalAlpha = pulse;
-      const U = 15 * z, depth = 16 * z;
-      for (let i = 0; i < 3; i++) {     // 3 bold filled arrowheads pointing out toward the edge
-        const o = i * 17 * z;
-        const tx = s.x + vx * (o + depth), ty = s.y + vy * (o + depth);
-        ctx.beginPath();
-        ctx.moveTo(s.x + vx * o + px * U, s.y + vy * o + py * U);
-        ctx.lineTo(tx, ty);
-        ctx.lineTo(s.x + vx * o - px * U, s.y + vy * o - py * U);
-        ctx.closePath();
-        ctx.fillStyle = "rgba(255,221,64,0.9)"; ctx.fill();
-        ctx.strokeStyle = "rgba(40,30,8,0.85)"; ctx.lineWidth = Math.max(1, 1.5 * z); ctx.lineJoin = "round"; ctx.stroke();
-      }
-      ctx.restore();
+      const U = 10 * z, D = 8 * z;      // ONE dark chevron painted ON the transition tile, pointing the way out (Pokémon-style edge marker)
+      ctx.beginPath();
+      ctx.moveTo(s.x + vx * D, s.y + vy * D);                                 // tip toward the edge
+      ctx.lineTo(s.x - vx * D * 0.2 + px * U, s.y - vy * D * 0.2 + py * U);    // right barb
+      ctx.lineTo(s.x - vx * D * 0.65, s.y - vy * D * 0.65);                    // inner notch
+      ctx.lineTo(s.x - vx * D * 0.2 - px * U, s.y - vy * D * 0.2 - py * U);    // left barb
+      ctx.closePath();
+      ctx.fillStyle = "rgba(26,30,22,0.5)"; ctx.fill();
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   // pulsing chevrons at the screen corners pointing toward each available neighbour

@@ -1490,6 +1490,12 @@ function update(dt) {
   env.exits = null;
   if (inside) {
     env.clip = null; env.mapExits = null; // interiors fill the screen
+    if (activeInterior && activeInterior.isDeep) { // deep Wilderness/Dunes: floor arrows along the deeper + back edge rows (edge-to-edge crossings)
+      const di = activeInterior, ddir = di.deepKind === "desert" ? "s" : "n", bdir = di.deepKind === "desert" ? "n" : "s";
+      env.mapExits = [];
+      if (di.deeper) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.deeper.y, dir: ddir });
+      if (di.exit) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.exit.y, dir: bdir });
+    }
   } else {
     const mid = mapIdAt(player.gx, player.gy); // the cell we're standing in (teleport keeps it in sync)
     if (clientMap !== null && mid !== clientMap) {
@@ -1504,16 +1510,16 @@ function update(dt) {
     // floor arrows ALONG each edge that connects to another cross piece (the teleport tiles)
     const [cc, cr] = clientMap.split("_").map(Number);
     env.mapExits = [];
-    const along = (axis, fixed, dir, lo, hi) => {
-      for (let v = lo + 4; v < hi - 3; v += 8) env.mapExits.push(axis === "x" ? { gx: fixed, gy: v, dir } : { gx: v, gy: fixed, dir });
+    const along = (axis, fixed, dir, lo, hi) => { // an arrow on EVERY transition tile of the edge (aligned to exactly where you cross)
+      for (let v = lo; v < hi; v++) env.mapExits.push(axis === "x" ? { gx: fixed, gy: v, dir } : { gx: v, gy: fixed, dir });
     };
     if (isCrossCell(cc + 1, cr)) along("x", b.x1 - 1, "e", b.y0, b.y1);
     if (isCrossCell(cc - 1, cr)) along("x", b.x0, "w", b.y0, b.y1);
     if (isCrossCell(cc, cr + 1)) along("y", b.y1 - 1, "s", b.x0, b.x1);
     if (isCrossCell(cc, cr - 1)) along("y", b.y0, "n", b.x0, b.x1);
-    // deep-map edge crossings get a single arrow at the corridor (Deep Wild north / Deep Dunes south)
-    if (clientMap === "1_0" && world.deepWildEdge) env.mapExits.push({ gx: world.deepWildEdge.x, gy: b.y0, dir: "n" });
-    if (clientMap === "1_2" && world.deepDuneEdge) env.mapExits.push({ gx: world.deepDuneEdge.x, gy: b.y1 - 1, dir: "s" });
+    // the deep-Wilderness / deep-Dunes crossings span the whole edge BAND now (walk onto it -> cross; see checkDoor py<=y0+1 / py>=y1-2)
+    if (clientMap === "1_0") { along("y", b.y0, "n", b.x0, b.x1); along("y", b.y0 + 1, "n", b.x0, b.x1); }
+    if (clientMap === "1_2") { along("y", b.y1 - 1, "s", b.x0, b.x1); along("y", b.y1 - 2, "s", b.x0, b.x1); }
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
@@ -2776,18 +2782,29 @@ skillsEl.addEventListener("click", (e) => { if (e.target === skillsEl) closeSkil
 const friendsEl = document.getElementById("friends"), friendsBody = document.getElementById("friends-body"), friendsCount = document.getElementById("friends-count");
 let friendsList = [];
 function renderFriends(list) {
-  if (list) friendsList = list;
-  friendsCount.textContent = `${friendsList.length}/50`;
-  if (!friendsList.length) { friendsBody.innerHTML = `<div style="padding:20px;text-align:center;color:#9a8048;font-size:13px">No friends yet.<br>Tap another player in the world to add them.</div>`; return; }
-  friendsBody.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:6px;max-height:60vh;overflow-y:auto";
-  friendsBody.innerHTML = friendsList.slice().sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name)).map((f) =>
-    `<div data-dmfriend="${f.name}" title="Tap to message" style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:8px 10px;cursor:pointer">
+  try {
+    if (Array.isArray(list)) friendsList = list;
+    if (!Array.isArray(friendsList)) friendsList = [];
+    // drop malformed entries (missing/blank name) so one bad row from the server can't kill the whole menu
+    const fl = friendsList.filter((f) => f && typeof f.name === "string" && f.name.length);
+    friendsCount.textContent = `${fl.length}/50`;
+    if (!fl.length) { friendsBody.innerHTML = `<div style="padding:20px;text-align:center;color:#9a8048;font-size:13px">No friends yet.<br>Tap another player in the world to add them.</div>`; return; }
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    friendsBody.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:6px;max-height:60vh;overflow-y:auto";
+    friendsBody.innerHTML = fl.slice().sort((a, b) => ((b.online ? 1 : 0) - (a.online ? 1 : 0)) || String(a.name).localeCompare(String(b.name))).map((f) => {
+      const nm = esc(f.name); // escaped for the markup; dataset round-trips back to the real name on read
+      return `<div data-dmfriend="${nm}" title="Tap to message" style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:8px 10px;cursor:pointer">
       <span style="font-size:13px;pointer-events:none">${f.online ? "🟢" : "⚪"}</span>
-      <span style="flex:1;color:#e8dcc0;font-weight:700;font-size:13px;text-shadow:0 1px 0 #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${f.name}</span>
+      <span style="flex:1;color:#e8dcc0;font-weight:700;font-size:13px;text-shadow:0 1px 0 #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${nm}</span>
       <span style="color:${f.online ? "#7fe04a" : "#9a8048"};font-size:11px;font-weight:600;pointer-events:none">${f.online ? "online" : "offline"}</span>
-      <button data-dmfriend="${f.name}" style="background:#2a4a5a;border:1px solid #3a6a7a;color:#bfe6f0;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">💬 message</button>
-      <button data-rmfriend="${f.name}" style="background:#5a2a26;border:1px solid #8a3a32;color:#f0c0b8;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">remove</button>
-    </div>`).join("");
+      <button data-dmfriend="${nm}" style="background:#2a4a5a;border:1px solid #3a6a7a;color:#bfe6f0;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">💬 message</button>
+      <button data-rmfriend="${nm}" style="background:#5a2a26;border:1px solid #8a3a32;color:#f0c0b8;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">remove</button>
+    </div>`;
+    }).join("");
+  } catch (err) { // never leave the menu dead/unopenable because of bad data
+    try { friendsBody.innerHTML = `<div style="padding:20px;text-align:center;color:#c9a36a;font-size:13px">Couldn't load your friends list.<br>Try reopening shortly.</div>`; } catch {}
+    console.warn("renderFriends failed:", err);
+  }
 }
 function openFriends() { friendsEl.classList.remove("hidden"); if (net.connected) net.sendFriend("list", ""); renderFriends(); }
 function closeFriends() { friendsEl.classList.add("hidden"); }
@@ -2796,7 +2813,7 @@ document.getElementById("friends-btn").addEventListener("click", (e) => { e.stop
 friendsEl.addEventListener("click", (e) => {
   if (e.target === friendsEl) { closeFriends(); return; }
   const rm = e.target.closest("[data-rmfriend]");
-  if (rm) { net.sendFriend("remove", rm.dataset.rmfriend); friendsList = friendsList.filter((f) => f.name.toLowerCase() !== rm.dataset.rmfriend.toLowerCase()); renderFriends(); return; }
+  if (rm) { const nm = (rm.dataset.rmfriend || "").toLowerCase(); net.sendFriend("remove", rm.dataset.rmfriend); friendsList = (Array.isArray(friendsList) ? friendsList : []).filter((f) => String(f && f.name || "").toLowerCase() !== nm); renderFriends(); return; }
   const dm = e.target.closest("[data-dmfriend]"); // tap a friend (row or 💬) -> open a DM to them
   if (dm) { closeFriends(); chatInputEl.value = `/dm ${dm.dataset.dmfriend} `; chatInputEl.focus(); flash(`💬 Message ${dm.dataset.dmfriend}…`); }
 });
@@ -3069,37 +3086,68 @@ function bankBackpackIds() { // depositable items currently in the backpack
   for (const mt of BANKABLE_MATS) if (inv[mt] > 0) out.push(mt);
   return out;
 }
+const BANK_SLOTS = 64;            // vault capacity (distinct stacks) — mirrors the server cap
+let bankDragged = false, bankTouch = null;
+function bankSlotCount() { return Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0).length; }
 function deposit(id, qty) {
-  if (itemCount(id) < qty) return;
+  if (itemCount(id) < qty || qty <= 0) return;
+  if (!(inv.bank[id] > 0) && bankSlotCount() >= BANK_SLOTS) { toast("Vault full — 64 slots"); return; } // mirror the server cap
   econAct("econ_deposit", { id, qty }, () => { addItem(id, -qty); inv.bank[id] = (inv.bank[id] || 0) + qty; });
   updateHud(); renderBank();
 }
 function withdraw(id, qty) {
-  if ((inv.bank[id] || 0) < qty) return;
-  econAct("econ_withdraw", { id, qty }, () => { inv.bank[id] -= qty; addItem(id, qty); });
+  if ((inv.bank[id] || 0) < qty || qty <= 0) return;
+  econAct("econ_withdraw", { id, qty }, () => { inv.bank[id] -= qty; if (inv.bank[id] <= 0) delete inv.bank[id]; addItem(id, qty); });
   updateHud(); renderBank();
 }
-function bankCell(id, qty, act) {
+function bankCell(id, qty, src) {
   const mt = itemMeta(id), nm = String(mt.name).replace(/"/g, "&quot;");
-  return `<div class="inv-item bag clickable" data-act="${act}" data-id="${id}" data-name="${nm}" title="${nm} ×${qty} — tap to ${act === "dep" ? "deposit" : "withdraw"}"><div class="ii-ico">${mt.ico}</div><div class="ii-qty">${qty}</div></div>`;
+  return `<div class="inv-item bag clickable bank-cell" draggable="true" data-src="${src}" data-id="${id}" data-name="${nm}" title="${nm} ×${qty} — drag or tap to ${src === "bag" ? "deposit" : "withdraw"}"><div class="ii-ico">${mt.ico}</div><div class="ii-qty">${qty}</div></div>`;
 }
-function renderBank() { // backpack-style grids; tap a stack to move it in/out of the vault
-  const bp = bankBackpackIds().map((id) => bankCell(id, itemCount(id), "dep")).join("");
-  const vault = Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0).map((id) => bankCell(id, inv.bank[id], "wd")).join("");
+function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks between backpack and vault
+  const used = bankSlotCount();
+  const vaultIds = Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0);
+  let vault = vaultIds.map((id) => bankCell(id, inv.bank[id], "vault")).join("");
+  for (let i = vaultIds.length; i < BANK_SLOTS; i++) vault += `<div class="inv-item bag bank-empty"></div>`; // empty slots so capacity is visible
+  const bp = bankBackpackIds().map((id) => bankCell(id, itemCount(id), "bag")).join("");
   bankBody.innerHTML =
-    `<div class="mk-note">Tap an item to move the whole stack in/out of your vault.${net.connected ? " Saved server-side." : ""}</div>` +
-    `<div class="inv-section-title">Vault</div><div class="inv-grid">${vault || '<div class="inv-empty">— empty —</div>'}</div>` +
-    `<div class="inv-section-title">Backpack</div><div class="inv-grid">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div>`;
+    `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it.${net.connected ? " Saved server-side." : ""}</div>` +
+    `<div class="inv-section-title">Vault — <b>${used} / ${BANK_SLOTS}</b></div><div class="inv-grid bank-zone" data-zone="vault">${vault}</div>` +
+    `<div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div>`;
 }
+function bankMove(src, id) { if (src === "bag") deposit(id, itemCount(id)); else if (src === "vault") withdraw(id, inv.bank[id] || 0); }
 function openBank() { renderBank(); bankEl.classList.remove("hidden"); bankOpenedAt = performance.now(); }
 function closeBank() { bankEl.classList.add("hidden"); }
 document.getElementById("bank-close").addEventListener("click", closeBank);
 bankEl.addEventListener("click", (e) => { if (e.target === bankEl && performance.now() - bankOpenedAt > 300) closeBank(); });
-bankBody.addEventListener("click", (e) => {
-  const cell = e.target.closest("[data-act]"); if (!cell) return;
-  const id = cell.dataset.id, act = cell.dataset.act;
-  if (act === "dep") deposit(id, itemCount(id));          // tap a backpack item -> whole stack into the vault
-  else if (act === "wd") withdraw(id, inv.bank[id] || 0); // tap a vault item -> whole stack back out
+bankBody.addEventListener("click", (e) => { const c = e.target.closest("[data-id]"); if (!c || bankDragged) return; bankMove(c.dataset.src, c.dataset.id); }); // tap = move whole stack
+// desktop HTML5 drag-and-drop between the two zones
+bankBody.addEventListener("dragstart", (e) => { const c = e.target.closest("[data-id]"); if (!c) { e.preventDefault(); return; } try { e.dataTransfer.setData("text/plain", c.dataset.src + ":" + c.dataset.id); } catch {} c.classList.add("dragging"); });
+bankBody.addEventListener("dragend", () => { bankBody.querySelectorAll(".dragging,.dragover").forEach((n) => n.classList.remove("dragging", "dragover")); });
+bankBody.addEventListener("dragover", (e) => { const z = e.target.closest("[data-zone]"); if (z) { e.preventDefault(); z.classList.add("dragover"); } });
+bankBody.addEventListener("dragleave", (e) => { const z = e.target.closest("[data-zone]"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("dragover"); });
+bankBody.addEventListener("drop", (e) => {
+  const z = e.target.closest("[data-zone]"); if (!z) return; e.preventDefault(); z.classList.remove("dragover");
+  const [src, id] = ((e.dataTransfer && e.dataTransfer.getData("text/plain")) || "").split(":"); if (!id) return;
+  if (z.dataset.zone === "vault" && src === "bag") deposit(id, itemCount(id));
+  else if (z.dataset.zone === "bag" && src === "vault") withdraw(id, inv.bank[id] || 0);
+});
+// touch drag (HTML5 DnD is desktop-only): press a stack, drag onto the other zone, release
+bankBody.addEventListener("touchstart", (e) => { const c = e.target.closest("[data-id]"); if (!c) return; const t = e.touches[0]; bankTouch = { src: c.dataset.src, id: c.dataset.id, x: t.clientX, y: t.clientY, moved: false, cell: c }; }, { passive: true });
+bankBody.addEventListener("touchmove", (e) => {
+  if (!bankTouch) return; const t = e.touches[0];
+  if (!bankTouch.moved && Math.hypot(t.clientX - bankTouch.x, t.clientY - bankTouch.y) < 10) return;
+  bankTouch.moved = true; bankDragged = true; bankTouch.cell.classList.add("dragging"); e.preventDefault();
+  const el = document.elementFromPoint(t.clientX, t.clientY), zone = el && el.closest("[data-zone]");
+  bankBody.querySelectorAll(".dragover").forEach((q) => q.classList.remove("dragover")); if (zone) zone.classList.add("dragover");
+}, { passive: false });
+bankBody.addEventListener("touchend", (e) => {
+  if (!bankTouch) return; const td = bankTouch; bankTouch = null;
+  td.cell.classList.remove("dragging"); bankBody.querySelectorAll(".dragover").forEach((q) => q.classList.remove("dragover"));
+  if (td.moved) { const t = e.changedTouches[0], el = document.elementFromPoint(t.clientX, t.clientY), zone = el && el.closest("[data-zone]");
+    if (zone && zone.dataset.zone === "vault" && td.src === "bag") deposit(td.id, itemCount(td.id));
+    else if (zone && zone.dataset.zone === "bag" && td.src === "vault") withdraw(td.id, inv.bank[td.id] || 0); }
+  setTimeout(() => { bankDragged = false; }, 60); // let the suppressed click pass before re-enabling tap
 });
 
 // on-screen mobile buttons

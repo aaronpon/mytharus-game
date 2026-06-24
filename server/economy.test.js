@@ -37,8 +37,20 @@ test("deposit/withdraw move items between backpack and bank, never creating any"
   assert.equal(a.inv.items.stone, 4);
   assert.equal(a.inv.bank.stone, 6);
   econ.withdraw(a, "stone", 100); // clamp to banked
-  assert.equal(a.inv.bank.stone, 0);
+  assert.equal(a.inv.bank.stone || 0, 0);
+  assert.ok(!("stone" in a.inv.bank), "an emptied vault stack is removed so its slot frees up");
   assert.equal(a.inv.items.stone, 10);
+});
+
+test("bank is capped at 64 distinct stacks; topping up an existing stack still works", () => {
+  const a = fresh();
+  for (let i = 0; i < econ.BANK_SLOTS; i++) a.inv.bank["k" + i] = 1; // vault already full (64 stacks)
+  a.inv.items.stone = 10;
+  assert.equal(econ.deposit(a, "stone", 5), 0, "a NEW stack is refused when the vault is full");
+  assert.equal(a.inv.items.stone, 10, "the refused deposit took nothing");
+  delete a.inv.bank.k0; a.inv.bank.stone = 2; // stone now holds a slot -> topping it up is allowed even at the cap
+  assert.ok(econ.deposit(a, "stone", 5) > 0, "can add to an existing stack when the vault is full");
+  assert.equal(a.inv.bank.stone, 7);
 });
 
 test("buyGear charges coins once and equips; sellGear refunds half", () => {
