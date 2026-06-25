@@ -1246,10 +1246,12 @@ export class Renderer {
     // contact shadow
     ctx.fillStyle = "rgba(0,0,0,0.16)";
     ctx.beginPath(); ctx.moveTo(N.x, N.y); ctx.lineTo(Ec.x, Ec.y); ctx.lineTo(S.x, S.y); ctx.lineTo(Wc.x, Wc.y); ctx.closePath(); ctx.fill();
-    // walls (two camera-facing faces) + a stone base course
-    ctx.fillStyle = th.wall;  this._quad(Wc, S, up(S, wallH), up(Wc, wallH));
-    ctx.fillStyle = th.wallR; this._quad(S, Ec, up(Ec, wallH), up(S, wallH));
-    ctx.fillStyle = th.base;  this._quad(Wc, S, up(S, 7), up(Wc, 7)); this._quad(S, Ec, up(Ec, 7), up(S, 7));
+    // walls (two camera-facing faces) + a stone base course — vertical AO gradient (never flat-fill)
+    const aoFill = (hex, pts, bright, dark) => { const ys = pts.map((p) => p.y); const g = ctx.createLinearGradient(0, Math.min(...ys), 0, Math.max(...ys)); g.addColorStop(0, hexScale(hex, bright)); g.addColorStop(1, hexScale(hex, dark)); return g; };
+    const wL = [Wc, S, up(S, wallH), up(Wc, wallH)], wR = [S, Ec, up(Ec, wallH), up(S, wallH)];
+    ctx.fillStyle = aoFill(th.wall, wL, 1.12, 0.74);  this._quad(wL[0], wL[1], wL[2], wL[3]);
+    ctx.fillStyle = aoFill(th.wallR, wR, 1.04, 0.64); this._quad(wR[0], wR[1], wR[2], wR[3]);
+    ctx.fillStyle = aoFill(th.base, [Wc, S, up(S, 7), up(Wc, 7)], 1.08, 0.7); this._quad(Wc, S, up(S, 7), up(Wc, 7)); ctx.fillStyle = aoFill(th.base, [S, Ec, up(Ec, 7), up(S, 7)], 0.98, 0.6); this._quad(S, Ec, up(Ec, 7), up(S, 7));
     if (th.logs) { // horizontal log courses
       ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = Math.max(1, z);
       for (let kk = 1; kk <= 4; kk++) { const hh = (wallH / 5) * kk; ctx.beginPath(); ctx.moveTo(up(Wc, hh).x, up(Wc, hh).y); ctx.lineTo(up(S, hh).x, up(S, hh).y); ctx.lineTo(up(Ec, hh).x, up(Ec, hh).y); ctx.stroke(); }
@@ -1271,6 +1273,8 @@ export class Renderer {
       ctx.strokeStyle = th.door; ctx.lineWidth = Math.max(1, z);
       for (let c = 1; c < ws.cols; c++) { const u = c / ws.cols, m0 = lerp(w0, w1, u), m1 = lerp(t0, t1, u); ctx.beginPath(); ctx.moveTo(m0.x, m0.y); ctx.lineTo(m1.x, m1.y); ctx.stroke(); }
       for (let r = 1; r < ws.rows; r++) { const u = r / ws.rows, m0 = lerp(w0, t0, u), m1 = lerp(w1, t1, u); ctx.beginPath(); ctx.moveTo(m0.x, m0.y); ctx.lineTo(m1.x, m1.y); ctx.stroke(); }
+      const shutter = (o0, o1) => { const sa = onSW ? sp(cx2 + o0, cy2) : sp(cx2, cy2 + o0), sb = onSW ? sp(cx2 + o1, cy2) : sp(cx2, cy2 + o1); const s0 = up(sa, ws.base), s1 = up(sb, ws.base), u0 = up(sa, ws.base + ws.hgt), u1 = up(sb, ws.base + ws.hgt); ctx.fillStyle = th.door; this._quad(s0, s1, u1, u0); ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = Math.max(1, z * 0.7); ctx.beginPath(); ctx.moveTo(lerp(s0, s1, 0.5).x, lerp(s0, s1, 0.5).y); ctx.lineTo(lerp(u0, u1, 0.5).x, lerp(u0, u1, 0.5).y); ctx.stroke(); };
+      shutter(-ws.half * 1.64, -ws.half * 1.08); shutter(ws.half * 1.08, ws.half * 1.64); // wooden shutters flanking each window
     };
     for (let gx = x0; gx <= x1; gx++) if (se || gx !== door.x) win(gx, y1 + 0.5, true);   // SW wall: skip the door bay only when SW-facing
     for (let gy = y0; gy <= y1; gy++) if (!se || gy !== door.y) win(x1 + 0.5, gy, false); // SE wall: skip the door bay only when SE-facing
@@ -1288,7 +1292,7 @@ export class Renderer {
     const rW = up(sp(x0 - 0.5 - o, y1 + 0.5 + o), wallH), rS = up(sp(x1 + 0.5 + o, y1 + 0.5 + o), wallH), rE = up(sp(x1 + 0.5 + o, y0 - 0.5 - o), wallH), rN = up(sp(x0 - 0.5 - o, y0 - 0.5 - o), wallH);
     if (th.flat) {
       // FLAT roof: dark top plane + raised parapet on the camera-facing edges + a skylight & vent
-      ctx.fillStyle = th.roof; this._quad(rN, rE, rS, rW);
+      { const ys = [rN.y, rE.y, rS.y, rW.y]; const g = ctx.createLinearGradient(0, Math.min(...ys), 0, Math.max(...ys)); g.addColorStop(0, hexScale(th.roof, 1.07)); g.addColorStop(1, hexScale(th.roof, 0.88)); ctx.fillStyle = g; } this._quad(rN, rE, rS, rW);
       const ctr = { x: (rN.x + rS.x) / 2, y: (rN.y + rS.y) / 2 };
       const diamond = (cx2, cy2, rx, ry) => this._quad({ x: cx2 - rx, y: cy2 }, { x: cx2, y: cy2 - ry }, { x: cx2 + rx, y: cy2 }, { x: cx2, y: cy2 + ry });
       ctx.fillStyle = "#4a4e55"; diamond(ctr.x, ctr.y, 8 * z, 4.5 * z);   // skylight rim
@@ -1297,13 +1301,24 @@ export class Renderer {
       ctx.fillStyle = th.roofR; this._quad(rW, rS, up(rS, ph), up(rW, ph)); this._quad(rS, rE, up(rE, ph), up(rS, ph)); // parapet
       ctx.fillStyle = th.trim;  this._quad(up(rW, ph - 2), up(rS, ph - 2), up(rS, ph), up(rW, ph)); this._quad(up(rS, ph - 2), up(rE, ph - 2), up(rE, ph), up(rS, ph)); // parapet cap
     } else {
-      // HIP roof: four slopes to an apex + shingle lines + fascia
-      const apex = up(sp((x0 + x1) / 2, (y0 + y1) / 2), wallH + 22);
-      ctx.fillStyle = th.roof;  this._tri(rW, rS, apex);
-      ctx.fillStyle = th.roofR; this._tri(rS, rE, apex);
-      ctx.fillStyle = th.roofE; this._tri(rE, rN, apex); this._tri(rN, rW, apex);
-      ctx.strokeStyle = "rgba(0,0,0,0.13)"; ctx.lineWidth = Math.max(1, z);
-      for (let s = 1; s <= 3; s++) { const t = s / 4, a = lerp(rW, apex, t), m = lerp(rS, apex, t), e = lerp(rE, apex, t); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(m.x, m.y); ctx.lineTo(e.x, e.y); ctx.stroke(); }
+      // HIP roof: shingled courses per slope (AO eave->apex + per-course banding) + bright hip ridges + fascia
+      const apex = up(sp((x0 + x1) / 2, (y0 + y1) / 2), wallH + 24);
+      const slope = (eL, eR, hex, bands) => {
+        for (let k = 0; k < bands; k++) {
+          const t0 = k / bands, t1 = (k + 1) / bands;
+          const a0 = lerp(eL, apex, t0), b0 = lerp(eR, apex, t0), a1 = lerp(eL, apex, t1), b1 = lerp(eR, apex, t1);
+          ctx.fillStyle = hexScale(hex, 0.78 + 0.34 * t0 + (k % 2 ? 0.05 : 0)); // darker at eave, brighter near apex, alternate courses
+          this._quad(a0, b0, b1, a1);
+        }
+        ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = Math.max(1, z * 0.7); // course shadow lines
+        for (let k = 1; k < bands; k++) { const t = k / bands, p = lerp(eL, apex, t), q = lerp(eR, apex, t); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); }
+      };
+      const NB = 8;
+      slope(rW, rS, th.roof, NB);   // front-left slope (lightest)
+      slope(rS, rE, th.roofR, NB);  // front-right slope
+      slope(rE, rN, th.roofE, NB); slope(rN, rW, th.roofE, NB); // back slopes (darkest)
+      ctx.strokeStyle = rgbScale(face(th.roof, "top"), 1.2); ctx.lineWidth = Math.max(1.4, 1.8 * z); // bright hip ridges from the apex
+      ctx.beginPath(); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rS.x, rS.y); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rW.x, rW.y); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
       ctx.strokeStyle = th.trim; ctx.lineWidth = Math.max(1.5, 1.6 * z); ctx.beginPath(); ctx.moveTo(rW.x, rW.y); ctx.lineTo(rS.x, rS.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
     }
     // decorative corner finials (capped posts at the front roof corners; sit on the parapet if flat)
