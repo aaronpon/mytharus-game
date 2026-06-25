@@ -2845,7 +2845,7 @@ function drawSkillIcon(c, id) {
   }
 }
 function buildSkillIcons() {
-  for (const s of SKILLS) { const cv = document.createElement("canvas"); cv.width = 24; cv.height = 24; drawSkillIcon(cv.getContext("2d"), s.id); SKILL_ICONS[s.id] = cv.toDataURL(); }
+  for (const s of SKILLS) SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=65"; // AI-generated (Imagen) icons; drawSkillIcon kept as fallback
 }
 // drawn 24x24 hotbar tool icons (so each label matches its picture on every device)
 function drawToolIcon(c, id) {
@@ -2894,7 +2894,7 @@ function renderSkills() {
     const pct = l >= SKILL_CAP ? 100 : Math.max(3, Math.round(((xp - cur) / (next - cur)) * 100));
     const toNext = l >= SKILL_CAP ? "MAX level" : `${(next - xp).toLocaleString()} XP to level ${l + 1}`;
     return `<div title="${s.name} · Level ${l}/${SKILL_CAP}&#10;${xp.toLocaleString()} XP&#10;${toNext}" style="display:flex;align-items:center;gap:7px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:7px 8px;cursor:default">
-      <img src="${SKILL_ICONS[s.id] || ""}" width="24" height="24" alt="${s.name}" style="image-rendering:pixelated;flex:0 0 auto;filter:drop-shadow(0 1px 1px #000)">
+      <img src="${SKILL_ICONS[s.id] || ""}" width="30" height="30" alt="${s.name}" style="flex:0 0 auto;border-radius:6px;filter:drop-shadow(0 1px 2px #000)">
       <span style="display:flex;flex-direction:column;line-height:1.1;flex:1;min-width:0">
         <span style="color:#e8dcc0;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 0 #000">${s.name}</span>
         <span style="color:#ffd24a;font-weight:700;font-size:15px;text-shadow:0 1px 0 #000;margin-top:1px">${l}<span style="color:#9a8048;font-size:11px;font-weight:600">/${SKILL_CAP}</span></span>
