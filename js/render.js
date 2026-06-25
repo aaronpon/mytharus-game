@@ -1395,7 +1395,7 @@ export class Renderer {
       const prog = 1 - pl.swingT / pl.swingMax;
       const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0; // wind-up -> strike
       if (pl.swingTool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * ang);
-      else this._heldTool(hx, hy, z, pl.swingTool, side * ang);
+      else if (pl.swingTool !== "hand") this._heldTool(hx, hy, z, pl.swingTool, side * ang); // bare fist: punch only, no phantom tool/handle
     } else if (pl.equip) {
       if (pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
       else if (pl.equip.tool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * 0.5);
