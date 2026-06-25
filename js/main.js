@@ -1764,7 +1764,7 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="image-rendering:pixelated">` : ""; // empty slot = blank (tap still selects fists)
+    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // empty slot = blank (tap still selects fists)
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
@@ -2418,7 +2418,7 @@ function renderInventory() {
   const stacks = []; // {key, html}
   // owned tools — draggable to the hotbar AND reorderable within the pack
   for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
-    stacks.push({ key: "tool:" + id, html: `<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-key="tool:${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="image-rendering:pixelated"></div></div>` });
+    stacks.push({ key: "tool:" + id, html: `<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-key="tool:${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="border-radius:5px"></div></div>` });
   // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
   const eqSlot = (kind, label, tier, arr, emoji) => {
     const g = tier > 0 && arr[tier - 1];
@@ -2881,7 +2881,7 @@ function drawToolIcon(c, id) {
   }
 }
 function buildToolIcons() {
-  for (const t of TOOLS) { const cv = document.createElement("canvas"); cv.width = 24; cv.height = 24; drawToolIcon(cv.getContext("2d"), t.id); TOOL_ICONS[t.id] = cv.toDataURL(); }
+  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=66"; // AI-generated (Imagen) icons; drawToolIcon kept as fallback
 }
 function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
