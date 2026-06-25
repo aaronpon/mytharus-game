@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <!-- defense-in-depth: block injected scripts/inline handlers (XSS), restrict where we can talk to -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://jailmine.co.uk https://jailmine.co.uk; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'" />
   <title>Jailmine</title>
@@ -152,6 +152,6 @@
 
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=68"></script>
+  <script type="module" src="js/main.js?v=69"></script>
 </body>
 </html>

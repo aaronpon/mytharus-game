@@ -128,9 +128,14 @@ export class Renderer {
   }
 
   resize(cam) {
-    const w = window.innerWidth, h = window.innerHeight;
-    this.canvas.width = w * this.dpr;
-    this.canvas.height = h * this.dpr;
+    // Size the backing buffer to the canvas's ACTUAL displayed box (clientWidth/Height),
+    // not window.inner* — so the buffer aspect always matches the CSS box and the view never
+    // stretches when the mobile URL bar shows/hides or on pinch-zoom (those shift innerHeight
+    // but not the position:fixed wrap the canvas fills).
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.canvas.width = Math.round(w * this.dpr);
+    this.canvas.height = Math.round(h * this.dpr);
     cam.vw = w; cam.vh = h;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
