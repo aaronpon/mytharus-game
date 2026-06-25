@@ -2396,11 +2396,12 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
-const CROP_ICO = {
-  turnip: "🥬", potato: "🥔", carrot: "🥕", tomato: "🍅", strawberry: "🍓", corn: "🌽", wheat: "🌾", pumpkin: "🎃",
-  parsnip: "🥕", cauliflower: "🥦", kale: "🥬", beet: "🟣", melon: "🍈", blueberry: "🫐", eggplant: "🍆",
-  grape: "🍇", sunflower: "🌻", hotpepper: "🌶️",
-};
+// AI-generated (Imagen) item icons rendered as <img> (consumers interpolate ico into HTML)
+const ITEM_IMG = (src, alt) => `<img src="${src}?v=68" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
+const CROP_ICO = {};
+for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
+const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
+const WEAPON_IMG = (t) => ITEM_IMG("img/weapons/sword" + t + ".png", (WEAPONS[t - 1] || {}).name || "weapon");
 const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" data-key="${kind}:${id}" role="button" draggable="true"` : "";
@@ -2422,14 +2423,14 @@ function renderInventory() {
   // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
   const eqSlot = (kind, label, tier, arr, emoji) => {
     const g = tier > 0 && arr[tier - 1];
-    return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="No ${label} equipped — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${g ? chip(emoji, tier) : `<span class="eq-ph">${emoji}</span>`}</div><div class="eq-lbl">${g ? arr[tier - 1].name : "No " + label}</div></div>`;
+    return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="No ${label} equipped — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${g ? (kind === "weapon" ? WEAPON_IMG(tier) : chip(emoji, tier)) : `<span class="eq-ph">${emoji}</span>`}</div><div class="eq-lbl">${g ? arr[tier - 1].name : "No " + label}</div></div>`;
   };
   const equipHtml = `<div class="inv-section-title">Armour Slots</div><div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("armor", "armor", player.armorTier, ARMORS, "🛡️")}</div>`;
   // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
-  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) stacks.push(cell(chip("🗡️", t), WEAPONS[t - 1].name, "", "weapon", t));
+  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) stacks.push(cell(WEAPON_IMG(t), WEAPONS[t - 1].name, "", "weapon", t));
   for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1] && player.armorTier !== t) stacks.push(cell(chip("🛡️", t), ARMORS[t - 1].name, "", "armor", t));
   for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) stacks.push(cell(chip("⛏️", t), PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), "", "pick", t));
-  for (const c of SEED_ORDER) if (inv.seeds[c] > 0) stacks.push(cell("🌱", CROPS[c].name + " seed", inv.seeds[c], "seed", c));
+  for (const c of SEED_ORDER) if (inv.seeds[c] > 0) stacks.push(cell(SEED_ICO, CROPS[c].name + " seed", inv.seeds[c], "seed", c));
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) stacks.push(cell(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
   for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) stacks.push(cell("🐟", FISH[f].name, inv.fish[f], "fish", f));
   if (inv.cookedFish) stacks.push(cell("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
@@ -2510,7 +2511,7 @@ function itemMeta(id) {
   id = String(id);
   if (id.startsWith("p_")) { const c = id.slice(2); return { ico: CROP_ICO[c] || "🌱", name: (CROPS[c] || {}).name || c }; }
   if (id.startsWith("f_")) { const f = id.slice(2); return { ico: "🐟", name: (FISH[f] || {}).name || f }; }
-  if (id.startsWith("s_")) { const c = id.slice(2); return { ico: "🌱", name: ((CROPS[c] || {}).name || c) + " seed" }; }
+  if (id.startsWith("s_")) { const c = id.slice(2); return { ico: SEED_ICO, name: ((CROPS[c] || {}).name || c) + " seed" }; }
   return MAT_META[id] || { ico: "📦", name: id };
 }
 function itemCount(id) {
@@ -2845,7 +2846,7 @@ function drawSkillIcon(c, id) {
   }
 }
 function buildSkillIcons() {
-  for (const s of SKILLS) SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=65"; // AI-generated (Imagen) icons; drawSkillIcon kept as fallback
+  for (const s of SKILLS) SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=68"; // AI-generated (Imagen) transparent icons; drawSkillIcon kept as fallback
 }
 // drawn 24x24 hotbar tool icons (so each label matches its picture on every device)
 function drawToolIcon(c, id) {
@@ -2881,7 +2882,7 @@ function drawToolIcon(c, id) {
   }
 }
 function buildToolIcons() {
-  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=66"; // AI-generated (Imagen) icons; drawToolIcon kept as fallback
+  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=68"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
 }
 function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
@@ -3167,7 +3168,7 @@ const equippedTier = (kind) => (kind === "weapon" ? player.weaponTier : kind ===
 const setEquipped = (kind, tier) => { if (kind === "weapon") player.weaponTier = tier; else if (kind === "pick") player.pickTier = tier; else player.armorTier = tier; };
 function gearCell(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1;
-  const ico = kind === "weapon" ? "🗡️" : kind === "pick" ? "⛏️" : "🛡️";
+  const ico = kind === "weapon" ? WEAPON_IMG(tier) : kind === "pick" ? "⛏️" : "🛡️";
   const stat = kind === "weapon" ? `${item.dmg} dmg` : kind === "pick" ? item.note : `-${Math.round(item.reduce * 100)}% dmg`;
   const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
   const state = !owned ? `<div class="ii-price">$${item.price}</div>`
