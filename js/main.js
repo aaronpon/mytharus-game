@@ -2399,7 +2399,7 @@ const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
 // AI-generated (Imagen) item icons rendered as <img> (consumers interpolate ico into HTML)
-const ITEM_IMG = (src, alt) => `<img src="${src}?v=69" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
+const ITEM_IMG = (src, alt) => `<img src="${src}?v=71" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
 const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
@@ -2848,7 +2848,7 @@ function drawSkillIcon(c, id) {
   }
 }
 function buildSkillIcons() {
-  for (const s of SKILLS) SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=69"; // AI-generated (Imagen) transparent icons; drawSkillIcon kept as fallback
+  for (const s of SKILLS) SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=71"; // AI-generated (Imagen) transparent icons; drawSkillIcon kept as fallback
 }
 // drawn 24x24 hotbar tool icons (so each label matches its picture on every device)
 function drawToolIcon(c, id) {
@@ -2884,7 +2884,7 @@ function drawToolIcon(c, id) {
   }
 }
 function buildToolIcons() {
-  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=69"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
+  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=71"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
 }
 function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
