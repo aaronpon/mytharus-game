@@ -1511,7 +1511,7 @@ export class Renderer {
     this.box(cx + ax + fx, by - 2 * z + rightBob, z, 10, armCol, 0.12, true);                          // right sleeve
     if (pl.bodyTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
-    this.box(cx, by - 16 * z, z, 7, skin, 0.34, true); // head
+    this.box(cx, by - 16 * z, z, 7, pl.helmetTier > 0 ? (GEAR_PAL[pl.helmetTier] || GEAR_PAL[2])[0] : skin, 0.34, true); // head — metal under a helmet so no skin shows around the dome
     if (!(pl.helmetTier > 0)) this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair); // a helmet covers the hair
 
     // face
@@ -1566,8 +1566,8 @@ export class Renderer {
   // `facing` lines the visor up with the front-facing quadrant where _face draws the eyes.
   _helmet(cx, by, z, tier, facing) {
     const pal = GEAR_PAL[tier] || GEAR_PAL[2], base = pal[0], dark = pal[1], lite = pal[2], ctx = this.ctx;
-    this.box(cx, by - 16 * z, z, 7.6, base, 0.34, true);       // helm shell enclosing the head (flat-topped great-helm — no stacked crown/crest on top)
-    this.box(cx, by - 16 * z, z, 1.3, dark, 0.42, false);      // slim flared neck guard at the base
+    this._dome(cx, by - 16.5 * z, z, 8.2, 8.8, base);          // the helm is ONE rounded dome over the whole head — NO box shell, so there is no flat top-plate at all
+    this.box(cx, by - 16 * z, z, 1.2, dark, 0.34, false);      // thin neck rim at the base
     if (facing === 1 || facing === 3) {                         // facing away -> back of the helm: a centre seam ridge
       ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1.2, z * 0.6); ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(cx, by - 23 * z); ctx.lineTo(cx, by - 16.5 * z); ctx.stroke();
@@ -1579,6 +1579,7 @@ export class Renderer {
       ctx.strokeStyle = hexScale(base, 0.42); ctx.lineWidth = Math.max(1.3, z * 0.7);             // breathing GRILL: vertical slits over the mouth/jaw
       for (let i = -2; i <= 2; i++) { const gx = fx + i * 1.55 * z; ctx.beginPath(); ctx.moveTo(gx, by - 16.4 * z); ctx.lineTo(gx, by - 18 * z); ctx.stroke(); }
     }
+    if (tier === 3) { ctx.fillStyle = lite; ctx.beginPath(); ctx.moveTo(cx, by - 27.5 * z); ctx.lineTo(cx + 1.7 * z, by - 24 * z); ctx.lineTo(cx - 1.7 * z, by - 24 * z); ctx.closePath(); ctx.fill(); } // steel crest on the dome
   }
 
   // wielded sword, unique per tier (bronze / iron / steel)
