@@ -964,7 +964,7 @@ function useToolAt(t) {
     if (activeWorld.till(t.x, t.y)) { econAct("econ_till", { x: t.x, y: t.y }); flash("Tilled soil"); playSfx("plant"); spawnParticles(t.x, t.y, "#6b4a2c", 5, 16); acted = true; }
   } else if (tool === "can") {
     swing("hoe");
-    if (activeWorld.water(t.x, t.y)) { flash("Watered"); playSfx("water"); spawnPour(t.x, t.y); acted = true; if (questHook) questHook("water"); }
+    if (activeWorld.water(t.x, t.y)) { econAct("econ_water", { x: t.x, y: t.y }); flash("Watered"); playSfx("water"); spawnPour(t.x, t.y); acted = true; if (questHook) questHook("water"); }
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
@@ -2684,7 +2684,7 @@ function applyEconSnapshot(s) {
   if (net.connected) {
     const nk = new Set(), til = s.tilled || {}, scr = s.crops || {};
     for (const k in til) { const i = keyToIdx(k); if (i >= 0) { if (world.ground[i] !== T.TILLED) world.ground[i] = T.TILLED; nk.add(i); } }
-    for (const k in scr) { const i = keyToIdx(k), c = scr[k]; if (i >= 0 && c && CROPS[c.crop]) { world.ground[i] = T.TILLED; world.crops.set(i, { crop: c.crop, plantAt: c.plantAt, ripeAt: c.ripeAt, stage: 0 }); nk.add(i); } }
+    for (const k in scr) { const i = keyToIdx(k), c = scr[k]; if (i >= 0 && c && CROPS[c.crop]) { world.ground[i] = T.TILLED; world.crops.set(i, { crop: c.crop, plantAt: c.plantAt, ripeAt: c.ripeAt, stage: 0, watered: !!c.watered }); nk.add(i); } }
     for (const i of serverFarmKeys) if (!nk.has(i)) { world.crops.delete(i); if (world.ground[i] === T.TILLED) world.ground[i] = T.DIRT; }
     serverFarmKeys = nk;
   }

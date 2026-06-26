@@ -583,6 +583,14 @@ class MytharusRoom extends Room {
       a.inv.tilled[key] = 1;
       return true;
     }));
+    // water a planted crop -> persisted watered flag (survives reloads + server restart)
+    this.onMessage("econ_water", this.onEcon((p, a, m) => {
+      const key = cropKey(p, m); if (!key) return false;
+      const c = a.inv.crops && a.inv.crops[key];
+      if (!c || c.watered) return false;                            // only an existing, not-yet-watered crop
+      c.watered = 1;
+      return true;
+    }));
     this.onMessage("econ_cook", this.onEcon((p, a, m) => { const id = String(m.id || ""); const ok = econ.cook(a, id); if (ok) econ.grantXp(a, "cooking", id === "meat" ? 14 : 12); return ok; }));
     this.onMessage("econ_fire", this.onEcon((p, a) => econ.makeFire(a, FIRE_FLINT, FIRE_WOOD)));
     this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
