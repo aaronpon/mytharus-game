@@ -19,6 +19,9 @@ const HOUSE_THEME = {
   hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#ffcf6a", post: "#8a7e64", winStyle: "wide" },
 };
 
+// per-crop visual FORM so each crop reads distinctly in-world (not just a recolor of its kind)
+const CROP_FORM = { carrot: "cone", parsnip: "cone", turnip: "bulb", beet: "bulb", potato: "tuber", corn: "cob", wheat: "grain", sunflower: "flower", pumpkin: "gourd", melon: "gourd", cauliflower: "head", kale: "frill", strawberry: "lowberry", grape: "cluster", blueberry: "cluster", eggplant: "pod", hotpepper: "pod", tomato: "fruitbush" };
+
 // offscreen canvas that works in a browser, a worker, or returns null where unsupported
 function makeCanvas(w, h) {
   if (typeof document !== "undefined" && document.createElement) {
@@ -1029,30 +1032,48 @@ export class Renderer {
     const ripe = c.stage >= def.stages - 1;
     const r1 = hash2(gx, gy, 31), r2 = hash2(gx, gy, 57);
     const X = cx + (r1 - 0.5) * 7 * z, Y = cy + (r2 - 0.5) * 4 * z;
-    const kind = def.kind || "bush", col = def.color, leaf = "#4ea53a", leaf2 = "#6fce58";
+    const col = def.color, leaf = "#4ea53a", leaf2 = "#6fce58", stem = "#5a7a30";
     if (frac < 0.12) { this.box(X, Y, z, 1.4, leaf2, 0.1, true); return; } // tiny sprout — same for everything
     const g = 0.4 + frac * 0.6; // growth scale
-    if (kind === "root") {                 // leafy frond cluster; ripe -> a colored root crown pushes up
-      const h = 2 + frac * 5 * g;
-      for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2]]) this.box(X + dx * z, Y + dy * z, z, h * (0.7 + 0.3 * hash2(gx + dx, gy + dy, 7)), leaf, 0.09, true);
-      if (ripe) { this.box(X, Y, z, 2.6, col, 0.17, true); this.box(X, Y - 2.6 * z, z, 1.4, leaf2, 0.12); }
-    } else if (kind === "leafy") {         // tight rounded head; ripe -> a pale/colored cabbage centre
-      const h = 2 + frac * 3.5 * g;
-      for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, 2], [0, -2]]) this.box(X + dx * z, Y + dy * z, z, h, leaf, 0.13, true);
-      if (ripe) this.box(X, Y, z, h + 1.6, col, 0.22, true);
-    } else if (kind === "stalk") {         // tall stalk; ripe -> colored head + side cobs/ears/flower
-      const h = 3 + frac * 11 * g;
-      this.box(X, Y, z, h, leaf, 0.085, true);
-      this.box(X, Y - h * z, z, 2, leaf2, 0.08);
-      if (ripe) { this.box(X, Y - h * z, z, 3.6, col, 0.17, true); this.box(X - 2 * z, Y - (h - 2) * z, z, 2.2, col, 0.07, true); this.box(X + 2 * z, Y - (h - 3) * z, z, 2.2, col, 0.07, true); }
-    } else if (kind === "gourd") {         // low sprawling vines; ripe -> a big colored gourd on the ground
-      const h = 1.5 + frac * 2 * g;
-      for (const [dx, dy] of [[-2, 1], [2, 1], [0, -2], [-2, -1]]) this.box(X + dx * z, Y + dy * z, z, h, leaf, 0.1, true);
-      if (ripe) { this.box(X + 2 * z, Y + z, z, 4.6, col, 0.32, true); this.box(X + 2 * z, Y + z - 4.6 * z, z, 1, "#5a7a30", 0.12); }
-    } else {                               // bush — leafy mound with colored fruits dotted through it
-      const h = 2 + frac * 5 * g;
-      for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2], [-2, -1], [2, -1]]) this.box(X + dx * z, Y + dy * z, z, h * (0.7 + 0.3 * hash2(gx + dx, gy + dy, 13)), leaf, 0.1, true);
-      if (ripe) for (const [dx, dy, fh] of [[-2, 0, 3], [2, 1, 4], [0, -1, 5], [1, 2, 2.5]]) this.box(X + dx * z, Y + dy * z, z, fh, col, 0.07, true);
+    const B = (dx, dy, h, color, fs = 0.1, e = true) => this.box(X + dx * z, Y + dy * z, z, h, color, fs, e);
+    const form = CROP_FORM[c.crop] || "fruitbush";
+    if (form === "cone") {                    // carrot / parsnip — feathery fronds + a colored root cone poking up
+      for (const [dx, dy] of [[-1.4, 0], [1.4, 0], [0, -1.4], [0, 1.4]]) B(dx, dy, 3 + frac * 4 * g, leaf, 0.05, true);
+      if (ripe) { B(0, 0, 2.4, col, 0.2, true); B(0, -2.4, 1.7, col, 0.13, false); B(0, -4.1, 1.1, col, 0.07, false); }
+    } else if (form === "bulb") {             // turnip / beet — a round bulb with a few leaves
+      for (const [dx, dy] of [[-2, 1], [2, 1], [0, -2]]) B(dx, dy, 2 + frac * 3 * g, leaf, 0.09, true);
+      if (ripe) { B(0, 0.4, 2.6, col, 0.36, true); B(0, -2.2, 1.5, col, 0.24, false); }
+    } else if (form === "tuber") {            // potato — low brown lumps + small leaves
+      for (const [dx, dy] of [[-1, -1], [1, 1]]) B(dx, dy, 2 + frac * 2 * g, leaf, 0.08, true);
+      if (ripe) for (const [dx, dy] of [[-2, 1], [2, 1], [0, 2]]) B(dx, dy, 1.7, col, 0.22, true);
+    } else if (form === "cob") {              // corn — tall stalk + two side cobs + tassel
+      const h = 4 + frac * 9 * g; B(0, 0, h, leaf, 0.08, true); B(0, -h, 2, leaf2, 0.07, false);
+      if (ripe) { B(-1.7, -h * 0.45, 3.4, col, 0.09, true); B(1.7, -h * 0.62, 3.4, col, 0.09, true); }
+    } else if (form === "grain") {            // wheat — a cluster of thin stalks, golden when ripe
+      for (const [dx, dy] of [[-1.5, 0], [0, 0.4], [1.5, 0], [-0.7, 1], [0.8, 1]]) B(dx, dy, 4 + frac * 6 * g, ripe ? col : leaf, 0.045, true);
+    } else if (form === "flower") {           // sunflower — tall stalk + a big disc head with a dark centre
+      const h = 4 + frac * 8 * g; B(0, 0, h, leaf, 0.07, true);
+      if (ripe) { B(0, -h, 1.4, col, 0.42, true); B(0, -h - 1.4, 1.0, "#5a3a16", 0.18, false); } else B(0, -h, 1.6, leaf2, 0.12, false);
+    } else if (form === "gourd") {            // pumpkin / melon — a big round gourd on the ground + stem + vines
+      for (const [dx, dy] of [[-3, 1], [3, 1], [0, -2]]) B(dx, dy, 1.6 + frac * 1.5, leaf, 0.1, true);
+      if (ripe) { B(0, 1, 3, col, 0.5, true); B(0, -2, 2, col, 0.34, false); B(0, -4, 0.7, stem, 0.08, false); }
+    } else if (form === "head") {             // cauliflower — green outer leaves + a bumpy pale dome
+      for (const [dx, dy] of [[-2.4, 0], [2.4, 0], [0, -2], [0, 2]]) B(dx, dy, 2 + frac * 2.5, leaf, 0.13, true);
+      if (ripe) { B(0, 0, 3, col, 0.3, true); B(-0.9, -2.6, 1, col, 0.1, false); B(0.9, -2.8, 1, col, 0.1, false); B(0, -3, 1, col, 0.1, false); }
+    } else if (form === "frill") {            // kale — tall ruffled leaves, no fruit
+      for (const [dx, dy, hh] of [[0, 0, 5], [-2, 1, 4], [2, 1, 4.5], [-1, -1, 3.5], [1.5, -1, 3.8]]) B(dx, dy, hh * (0.5 + 0.5 * frac), ripe ? "#3f8f33" : leaf, 0.1, true);
+    } else if (form === "lowberry") {         // strawberry — low leaves + tiny berries near the ground
+      for (const [dx, dy] of [[-1.5, 0], [1.5, 0], [0, 1.5], [0, -1.5]]) B(dx, dy, 1.6 + frac * 1.6, leaf, 0.1, true);
+      if (ripe) for (const [dx, dy] of [[-1.5, 1], [1.5, 1], [0, 0]]) B(dx, dy, 1.2, col, 0.13, true);
+    } else if (form === "cluster") {          // grape / blueberry — leaves + a hanging tapering cluster of berries
+      for (const [dx, dy] of [[-2, -1], [2, -1], [0, -2]]) B(dx, dy, 2 + frac * 2, leaf, 0.1, true);
+      if (ripe) for (const [dx, dy, s] of [[-1, 1, 0.16], [1, 1, 0.16], [0, 2, 0.14], [0, 1, 0.14], [-0.5, 2.5, 0.1], [0.5, 2.5, 0.1]]) B(dx, dy, 1.4, col, s, true);
+    } else if (form === "pod") {              // eggplant / hotpepper — bush + hanging elongated pods
+      for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2]]) B(dx, dy, 2 + frac * 3, leaf, 0.1, true);
+      if (ripe) { B(-1.6, 1.5, 3, col, 0.08, true); B(1.6, 1.2, 3.4, col, 0.08, true); B(0, 2, 2.6, col, 0.08, true); }
+    } else {                                  // fruitbush (tomato + fallback) — leafy mound + round fruits
+      for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2], [-2, -1], [2, -1]]) B(dx, dy, (2 + frac * 4) * (0.7 + 0.3 * hash2(gx + dx, gy + dy, 13)), leaf, 0.1, true);
+      if (ripe) for (const [dx, dy, fh] of [[-2, 0, 2.6], [2, 1, 2.6], [0, -1, 2.6], [1, 2, 2.4]]) B(dx, dy, fh, col, 0.18, true);
     }
     if (c.ripeAt) { // small real-time countdown above the crop (server-authoritative ripeAt)
       const rem = c.ripeAt - Date.now(), ctx = this.ctx, ly = cy - 20 * z;
