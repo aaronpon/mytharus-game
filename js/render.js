@@ -122,6 +122,34 @@ function looksFromName(name, L) {
   };
 }
 
+// ---------- Data-driven worn cosmetics ----------
+// One generic renderer (_cosmetic) draws any worn piece from a small data spec, so adding/tuning a
+// cosmetic = editing data, not writing a bespoke render fn. Iterate the look with preview-cosmetics.mjs.
+// Palette per tier: [base, dark, accent].
+const GEAR_PAL = {
+  1: ["#b87333", "#8a5526", "#e6b878"], // bronze (warm copper)
+  2: ["#c8ccd0", "#9aa0a6", "#eef1f4"], // iron (light grey)
+  3: ["#9aa6b4", "#71808e", "#e6eef4"], // steel (cool blue-grey)
+};
+// Parts are drawn relative to the player baseline `by` (feet); offsets dx/dy are in z-units.
+// shape: "box" (footprint w, height h) | "dome" (rounded cap rx wide, ry tall) | "plume" (thin crest).
+// c = palette index (0 base / 1 dark / 2 accent). Anchors are baked into dy (head crown ≈ -20, torso ≈ -9, legs ≈ 0).
+const COSMETICS = {
+  helmet: [
+    { shape: "box",  dx: -5.8, dy: -15.6, w: 0.07, h: 5.0, c: 1 },   // left cheek guard (thin vertical, frames the face — NOT a wide plate)
+    { shape: "box",  dx:  5.8, dy: -15.6, w: 0.07, h: 5.0, c: 1 },   // right cheek guard
+    { shape: "dome", dx: 0,    dy: -19.0, rx: 12.6, ry: 9.4, c: 0 }, // rounded crown dome (wide enough to cover the head's top corners; brow drawn as an arc in _helmet)
+  ],
+  body: [
+    { shape: "box", dx: 0,  dy: -9, w: 0.38, h: 7.4, c: 0 },   // chestplate over the shirt
+    { shape: "box", dx: -7, dy: -8, w: 0.14, h: 3.5, c: 1 },   // left shoulder pad
+    { shape: "box", dx:  7, dy: -8, w: 0.14, h: 3.5, c: 1 },   // right shoulder pad
+  ],
+  legs: [
+    { shape: "box", dx: 0, dy: 0, w: 0.36, h: 5, c: 0 },       // greaves over the trousers
+  ],
+};
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -1051,6 +1079,30 @@ export class Renderer {
     ctx.fillStyle = hexScale(color, 1.08); ctx.fillRect(X - s * 0.15, Y - s * 0.95, s * 0.3, s * 0.75); // stem nub
   }
 
+  // rounded cap / half-dome (flat base at Y, rounded top rising ~ry above) — for helmets, so they read ROUND not as a flat plate
+  _dome(X, Y, z, rxu, ryu, color) {
+    const ctx = this.ctx, rx = rxu * z, ry = ryu * z;
+    const cap = (fx, fy, up, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(X, Y - up * z, rx * fx, ry * fy, 0, Math.PI, 2 * Math.PI); ctx.closePath(); ctx.fill(); };
+    cap(1.0, 1.0, 0, hexScale(color, 0.74));        // full dome — shadow/base tone
+    cap(0.97, 0.99, 0.3, color);                     // body tone
+    cap(0.66, 0.82, 1.2, hexScale(color, 1.15));     // upper-left light band
+    cap(0.34, 0.56, 2.3, hexScale(color, 1.34));     // top highlight
+    ctx.strokeStyle = hexScale(color, 0.55); ctx.lineWidth = Math.max(1, z * 0.45); // crisp base rim
+    ctx.beginPath(); ctx.moveTo(X - rx, Y); ctx.lineTo(X + rx, Y); ctx.stroke();
+  }
+
+  // generic worn-cosmetic renderer: draw each part of a COSMETICS[slot] spec at the player baseline `by`
+  _cosmetic(cx, by, z, parts, tier) {
+    const pal = GEAR_PAL[tier] || GEAR_PAL[2];
+    for (const p of parts) {
+      const col = pal[p.c] || pal[0];
+      const px = cx + (p.dx || 0) * z, py = by + (p.dy || 0) * z;
+      if (p.shape === "dome") this._dome(px, py, z, p.rx || 8, p.ry || (p.rx || 8) * 0.8, col);
+      else if (p.shape === "plume") this.box(px, py, z, p.h || 4, col, p.w || 0.06, false);
+      else this.box(px, py, z, p.h || 3, col, p.w || 0.3, p.edge !== false); // box / band
+    }
+  }
+
   _crop(cx, cy, z, c, gx = 0, gy = 0) {
     const def = CROPS[c.crop];
     const frac = c.stage / (def.stages - 1);
@@ -1460,7 +1512,7 @@ export class Renderer {
     if (pl.bodyTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
     this.box(cx, by - 16 * z, z, 7, skin, 0.34, true); // head
-    this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair);
+    if (!(pl.helmetTier > 0)) this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair); // a helmet covers the hair
 
     // face
     this._face(cx, by, z, pl.facing);
@@ -1498,27 +1550,30 @@ export class Renderer {
   }
 
   // worn armour overlay on the torso, unique per tier (bronze / iron / steel)
+  // worn chestplate + leggings — now data-driven (COSMETICS.body / .legs), tier-coloured via _cosmetic
   _armor(cx, by, z, bodyTier, legsTier) {
-    const COL = ["#b87333", "#c8ccd0", "#9aa6b4"], DK = ["#8a5526", "#9aa0a6", "#71808e"];
-    if (legsTier > 0) this.box(cx, by, z, 5, COL[legsTier - 1] || "#c8ccd0", 0.36, true); // leggings/greaves over the trousers
+    if (legsTier > 0) this._cosmetic(cx, by, z, COSMETICS.legs, legsTier);
     if (bodyTier > 0) {
-      const col = COL[bodyTier - 1] || "#c8ccd0", dark = DK[bodyTier - 1] || "#9aa0a6";
-      this.box(cx, by - 9 * z, z, 7.4, col, 0.38, true);          // chestplate over the jacket
-      this.box(cx - 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true); // shoulder pads
-      this.box(cx + 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true);
-      const ctx = this.ctx;
-      ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, z);
-      ctx.beginPath(); ctx.moveTo(cx, by - 14 * z); ctx.lineTo(cx, by - 4 * z); ctx.stroke(); // centre seam
-      if (bodyTier === 3) { ctx.fillStyle = "#e6eef4"; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // steel rivet
+      this._cosmetic(cx, by, z, COSMETICS.body, bodyTier);
+      const ctx = this.ctx, pal = GEAR_PAL[bodyTier] || GEAR_PAL[2];
+      ctx.strokeStyle = pal[1]; ctx.lineWidth = Math.max(1, z);
+      ctx.beginPath(); ctx.moveTo(cx, by - 14 * z); ctx.lineTo(cx, by - 4 * z); ctx.stroke(); // centre seam detail
+      if (bodyTier === 3) { ctx.fillStyle = pal[2]; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // steel rivet
     }
   }
-  _helmet(cx, by, z, tier) { // drawn AFTER the head/face so it sits on top — a fitted, domed helmet (NOT a wide plate)
-    const col = ["#b87333", "#c8ccd0", "#9aa6b4"][tier - 1] || "#c8ccd0";
-    const dark = ["#8a5526", "#9aa0a6", "#71808e"][tier - 1] || "#9aa0a6";
-    this.box(cx, by - 20.2 * z, z, 3.4, col, 0.3, true);    // snug cap on the crown — SMALLER than the head (0.34) so it sits on top, not a wide plate
-    this.box(cx, by - 23 * z, z, 1.6, col, 0.2, false);     // rounded button on top (narrower -> a cap, not a slab)
-    this.box(cx, by - 17.8 * z, z, 1.2, dark, 0.32, false); // brow rim just above the face
-    if (tier === 3) this.box(cx, by - 24.6 * z, z, 1.4, "#e6eef4", 0.06, false); // steel crest tip
+  // worn helmet — data-driven (COSMETICS.helmet): a rounded metal DOME (not a flat plate) + cheek guards + brow band,
+  // with the face left visible. Steel (tier 3) gets a small crest.
+  _helmet(cx, by, z, tier) {
+    const pal = GEAR_PAL[tier] || GEAR_PAL[2];
+    this._cosmetic(cx, by, z, COSMETICS.helmet, tier);
+    const ctx = this.ctx;
+    // brow / visor band: a dark arc hugging the front-base of the dome (the rim above the face) — a stroke, not a wide plate
+    ctx.strokeStyle = pal[1]; ctx.lineWidth = Math.max(1.4, z * 0.95); ctx.lineCap = "round";
+    ctx.beginPath(); ctx.ellipse(cx, by - 18.4 * z, 10.4 * z, 3.0 * z, 0, 0.1 * Math.PI, 0.9 * Math.PI); ctx.stroke();
+    if (tier === 3) { // steel crest: a thin raised ridge above the dome
+      ctx.fillStyle = pal[2];
+      ctx.beginPath(); ctx.moveTo(cx, by - 29 * z); ctx.lineTo(cx + 1.5 * z, by - 22 * z); ctx.lineTo(cx - 1.5 * z, by - 22 * z); ctx.closePath(); ctx.fill();
+    }
   }
 
   // wielded sword, unique per tier (bronze / iron / steel)
