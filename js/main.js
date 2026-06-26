@@ -863,7 +863,8 @@ function handleTap(sx, sy) {
   }
   // tap another player OUTSIDE a PvP zone -> add them as a friend (in a PvP zone, a tap is an attack)
   if (!inside && net.connected && !inPvpZone(Math.round(player.gx), Math.round(player.gy))) {
-    const op = (env.remotePlayers || []).find((o) => o.name && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+    const zf = cam.zoom; // precise body hit-test (was a loose 1.4-tile radius that fired when tapping NEAR a player, not on them)
+    const op = (env.remotePlayers || []).find((o) => { if (!o.name) return false; const wp = gridToWorld(o.x, o.y), s = cam.worldToScreen(wp.x, wp.y); return sx >= s.x - 12 * zf && sx <= s.x + 12 * zf && sy >= s.y - 40 * zf && sy <= s.y + 5 * zf; });
     if (op) { net.sendFriend("add", op.name); flash(`Added ${op.name} as a friend ✓`); playSfx && playSfx("coin"); return; }
   }
   const tool = TOOLS[selectedTool].id;
@@ -1495,7 +1496,7 @@ function update(dt) {
     }
   }
   tickGather(dt); // advance the auto-mine timer (also works while standing still)
-  if (net.connected && world.crops.size) { const cn = Date.now(); for (const c of world.crops.values()) if (c.ripeAt && c.plantAt) { const st = CROPS[c.crop].stages; c.stage = Math.max(0, Math.min(st - 1, Math.floor((cn - c.plantAt) / (c.ripeAt - c.plantAt) * st))); } } // crops ripen on the server's real-time clock
+  if (net.connected && world.crops.size) { const cn = Date.now(); for (const c of world.crops.values()) if (c.ripeAt && c.plantAt) { const st = CROPS[c.crop].stages; c.stage = Math.max(0, Math.min(st - 1, Math.floor((cn - c.plantAt) / (c.ripeAt - c.plantAt) * (st - 1)))); } } // crops ripen on the server's real-time clock; *(st-1) so the FINAL/ripe stage lands exactly at ripeAt (looks-ripe == server-harvestable, no early "ready" look)
   if (attackCd > 0) attackCd -= dt;
   if (combatTarget != null && !inside) { // chase + auto-attack the targeted mob
     const mb = (net.connected ? env.mobs : mobs || []).find((m) => m.id === combatTarget);
