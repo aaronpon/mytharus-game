@@ -131,6 +131,11 @@ export class Net {
     room.onMessage("npcedit", (o) => { if (this.onNpcEdit) this.onNpcEdit(o); }); // live admin NPC delete
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
     room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
+    room.onMessage("ge", (m) => { if (this.onGeBook) this.onGeBook(m); });            // Grand Exchange order book for an item
+    room.onMessage("ge_mine", (m) => { if (this.onGeMine) this.onGeMine(m); });        // my open offers + collection box
+    room.onMessage("ge_box", (m) => { if (this.onGeMine) this.onGeMine(m); });         // a counterparty filled my offer -> box changed
+    room.onMessage("ge_note", (m) => { if (this.onGeNote) this.onGeNote(m); });
+    room.onMessage("ge_error", (m) => { if (this.onGeError) this.onGeError(m); });
     room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
     room.onMessage("hitsplat", (m) => { if (this.onHitSplat) this.onHitSplat(m); }); // server-rolled damage for the hit splat
     room.onMessage("mobattack", (m) => { if (this.onMobAttack) this.onMobAttack(m); });
@@ -205,6 +210,13 @@ export class Net {
   sendMarketQuery() {
     if (this.connected && this.room) this.room.send("market_query");
   }
+  // ---- Grand Exchange ----
+  sendGeOffer(side, item, qty, price) { if (this.connected && this.room) this.room.send("ge_offer", { side, item, qty, price }); }
+  sendGeCancel(id) { if (this.connected && this.room) this.room.send("ge_cancel", { id }); }
+  sendGeCollect() { if (this.connected && this.room) this.room.send("ge_collect", {}); }
+  sendGeQuery(item) { if (this.connected && this.room) this.room.send("ge_query", { item }); }
+  sendGeMine() { if (this.connected && this.room) this.room.send("ge_mine", {}); }
+  sendMintBond(account, qty) { if (this.connected && this.room) this.room.send("admin_mintbond", { account, qty }); } // admin-gated server-side
   sendAttackMob(id) {
     if (this.connected && this.room) this.room.send("attackmob", { id });
   }

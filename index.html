@@ -24,7 +24,7 @@
       <div id="hud-right">
         <div id="online" class="off">offline</div>
         <div id="cash">$500</div>
-        <button id="market-btn" title="Player Market (M)">🏪</button>
+        <button id="market-btn" title="Grand Exchange (M)">🏪</button>
         <button id="quests-btn" title="Quests (J)">📜</button>
         <button id="skills-btn" title="Skills (K)">📊</button>
         <button id="friends-btn" title="Friends (F)">👥</button>
@@ -64,11 +64,10 @@
     <!-- Player marketplace (online, server-authoritative) -->
     <div id="market" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Player Market</span><span id="market-coins">🪙 0</span><button id="market-close">✕</button></div>
+        <div class="inv-head"><span>Grand Exchange</span><span id="market-coins">🪙 0</span><button id="market-close">✕</button></div>
         <div id="market-tabs">
-          <button class="mk-tab sel" data-tab="browse">Browse</button>
-          <button class="mk-tab" data-tab="sell">Sell</button>
-          <button class="mk-tab" data-tab="mine">My Listings</button>
+          <button class="mk-tab sel" data-tab="ex">Exchange</button>
+          <button class="mk-tab" data-tab="mine">My Offers</button>
         </div>
         <div id="market-body"></div>
       </div>
@@ -152,6 +151,6 @@
 
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=110"></script>
+  <script type="module" src="js/main.js?v=111"></script>
 </body>
 </html>

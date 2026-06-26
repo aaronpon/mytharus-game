@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=64";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
-import { Net } from "./net.js?v=97";
+import { Net } from "./net.js?v=111";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
@@ -2051,7 +2051,7 @@ async function beginGame(name, token) {
   net.onReconnect = (silent) => { // re-sync authoritative state; `silent` = a deliberate map switch (not a recovery)
     net.sendAppearance(player.appearance);
     net.econQuery();
-    if (marketEl && !marketEl.classList.contains("hidden")) net.sendMarketQuery();
+    if (marketEl && !marketEl.classList.contains("hidden")) { net.sendGeQuery(geItem); net.sendGeMine(); }
     hideConnLost();
     if (!silent) flash("✓ Reconnected"); // only announce on an actual dropped-connection recovery
   };
@@ -2629,46 +2629,46 @@ function myTradeables() {
 const marketEl = document.getElementById("market");
 const marketBody = document.getElementById("market-body");
 const marketCoinsEl = document.getElementById("market-coins");
-let marketListings = [];
-let marketTab = "browse";
+// ---------------- Grand Exchange (order-matching; reuses the #market panel) ----------------
+let geItem = "bond", geBook = null, geMine = { orders: [], box: { coins: 0, items: {} } }, geTab = "ex";
 const myKey = () => (username || "").toLowerCase();
+const GE_ITEMS = ["bond", "wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", ...SEED_ORDER.map((c) => "p_" + c), ...Object.keys(FISH).map((f) => "f_" + f)];
 function refreshMarketCoins() {
   const c = net.selfCoins();
   marketCoinsEl.textContent = "🪙 " + (typeof c === "number" ? c : 0);
 }
-function renderMarket() {
+function geBoxHas() { const b = geMine.box || {}; return (b.coins | 0) > 0 || Object.keys(b.items || {}).some((k) => b.items[k] > 0); }
+function renderMarket() { // the Grand Exchange panel
   refreshMarketCoins();
-  if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">The player market is online only — you're offline.</div>`; return; }
-  if (marketTab === "browse") {
-    const rows = marketListings.filter((l) => l.seller !== myKey()).map((l) => {
-      const mt = itemMeta(l.item);
-      return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> ×${l.qty}<span class="mk-sub">by ${escapeHtml(l.name || l.seller)} · 🪙${l.price} ea</span></div><button class="mk-act" data-act="buy" data-id="${l.id}">Buy 1</button></div>`;
-    }).join("");
-    marketBody.innerHTML = rows || `<div class="inv-empty">No listings yet — be the first to sell!</div>`;
-  } else if (marketTab === "sell") {
-    const items = myTradeables();
-    const rows = items.map((id) => {
-      const mt = itemMeta(id), have = itemCount(id);
-      return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> <span class="mk-sub">you have ${have}</span></div>` +
-        `<input class="mk-qty" type="number" min="1" max="${have}" value="1" data-id="${id}"><input class="mk-price" type="number" min="1" value="50" data-id="${id}" title="price each">` +
-        `<button class="mk-act" data-act="list" data-id="${id}">List</button></div>`;
-    }).join("");
-    marketBody.innerHTML = `<div class="mk-note">Listing escrows the items from your backpack and pays you 🪙 coins when another player buys them.</div>` +
-      (rows || `<div class="inv-empty">Nothing tradeable in your backpack — grow crops, fish, or gather materials.</div>`);
+  if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">The Grand Exchange is online only — you're offline.</div>`; return; }
+  if (geTab === "ex") {
+    const opts = GE_ITEMS.map((id) => `<option value="${id}"${id === geItem ? " selected" : ""}>${itemMeta(id).name}</option>`).join("");
+    const b = geBook && geBook.item === geItem ? geBook : null;
+    const ln = (r) => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:1px 6px"><span>🪙${r.price}</span><span>×${r.qty}</span></div>`;
+    const asks = b && b.sells.length ? b.sells.map(ln).join("") : `<div class="mk-sub" style="padding:2px 6px">none</div>`;
+    const bids = b && b.buys.length ? b.buys.map(ln).join("") : `<div class="mk-sub" style="padding:2px 6px">none</div>`;
+    const trades = b && b.trades && b.trades.length ? b.trades.slice(0, 6).map((t) => `🪙${t.price}×${t.qty}`).join(" · ") : "—";
+    marketBody.innerHTML =
+      `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="ii-ico">${itemMeta(geItem).ico}</span><select id="ge-item" style="flex:1;padding:5px;background:#2a2418;color:#f0e6cf;border:1px solid #6a5a38;border-radius:5px">${opts}</select></div>` +
+      `<div style="text-align:center;color:#f3c63a;font-weight:700;margin-bottom:6px">Guide price: 🪙${(b && b.guide) || 0}</div>` +
+      `<div style="display:flex;gap:8px;margin-bottom:6px"><div style="flex:1;background:rgba(40,34,22,.5);border:1px solid #5a4a2c;border-radius:6px"><div class="mk-sub" style="text-align:center;padding:3px;border-bottom:1px solid #5a4a2c">Sells (asks)</div>${asks}</div><div style="flex:1;background:rgba(40,34,22,.5);border:1px solid #5a4a2c;border-radius:6px"><div class="mk-sub" style="text-align:center;padding:3px;border-bottom:1px solid #5a4a2c">Buys (bids)</div>${bids}</div></div>` +
+      `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Recent: ${trades}</div>` +
+      `<div style="display:flex;gap:4px;align-items:center"><input id="ge-qty" type="number" min="1" value="1" placeholder="qty" style="width:60px;padding:5px"><input id="ge-price" type="number" min="1" value="${(b && b.guide) || 50}" placeholder="price ea" style="width:80px;padding:5px"><button class="mk-act" data-act="buy">Buy offer</button><button class="mk-act" data-act="sell">Sell offer</button></div>` +
+      `<div class="mk-note">You hold ${itemCount(geItem)}× ${itemMeta(geItem).name}. A BUY escrows coins, a SELL escrows the item; fills + change land in your Collection box (My Offers tab).</div>`;
   } else {
-    const mine = marketListings.filter((l) => l.seller === myKey());
-    const rows = mine.map((l) => {
-      const mt = itemMeta(l.item);
-      return `<div class="mk-row"><div class="ii-ico">${mt.ico}</div><div class="mk-info"><b>${mt.name}</b> ×${l.qty}<span class="mk-sub">🪙${l.price} ea</span></div><button class="mk-act danger" data-act="cancel" data-id="${l.id}">Cancel</button></div>`;
-    }).join("");
-    marketBody.innerHTML = rows || `<div class="inv-empty">You have no active listings.</div>`;
+    const orders = geMine.orders || [];
+    const orows = orders.length ? orders.map((o) => `<div class="mk-row"><div class="ii-ico">${itemMeta(o.item).ico}</div><div class="mk-info"><b>${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name} ×${o.remaining}<span class="mk-sub">🪙${o.price} ea</span></div><button class="mk-act danger" data-act="cancel" data-id="${o.id}">Cancel</button></div>`).join("") : `<div class="inv-empty">No open offers.</div>`;
+    const box = geMine.box || { coins: 0, items: {} };
+    const its = Object.keys(box.items || {}).filter((k) => box.items[k] > 0).map((k) => `${box.items[k]}× ${itemMeta(k).name}`).join(", ");
+    const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? "🪙" + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
+    marketBody.innerHTML = `<div class="inv-section-title">My Offers</div>${orows}` +
+      `<div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${boxStr}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect</button>` : ""}</div>`;
   }
 }
 function openMarket() {
-  if (!net.connected) { toast("🏪 The player market is online only."); return; }
-  net.sendMarketQuery(); // pull the latest listings
-  marketTab = "browse";
-  document.querySelectorAll(".mk-tab").forEach((t) => t.classList.toggle("sel", t.dataset.tab === "browse"));
+  if (!net.connected) { toast("🏪 The Grand Exchange is online only."); return; }
+  geTab = "ex"; net.sendGeQuery(geItem); net.sendGeMine();
+  document.querySelectorAll(".mk-tab").forEach((t) => t.classList.toggle("sel", t.dataset.tab === "ex"));
   renderMarket(); marketEl.classList.remove("hidden");
 }
 function closeMarket() { marketEl.classList.add("hidden"); }
@@ -2676,27 +2676,27 @@ document.getElementById("market-btn").addEventListener("click", (e) => { e.stopP
 document.getElementById("market-close").addEventListener("click", closeMarket);
 marketEl.addEventListener("click", (e) => { if (e.target === marketEl) closeMarket(); });
 document.querySelectorAll(".mk-tab").forEach((t) => t.addEventListener("click", () => {
-  marketTab = t.dataset.tab;
+  geTab = t.dataset.tab;
   document.querySelectorAll(".mk-tab").forEach((x) => x.classList.toggle("sel", x === t));
+  if (geTab === "mine") net.sendGeMine(); else net.sendGeQuery(geItem);
   renderMarket();
 }));
+marketBody.addEventListener("change", (e) => { if (e.target && e.target.id === "ge-item") { geItem = e.target.value; net.sendGeQuery(geItem); renderMarket(); } });
 marketBody.addEventListener("click", (e) => {
   const btn = e.target.closest(".mk-act");
   if (!btn) return;
-  const act = btn.dataset.act, id = btn.dataset.id;
-  if (act === "buy") {
-    net.sendMarketBuy(Number(id), 1);
-  } else if (act === "cancel") {
-    net.sendMarketCancel(Number(id));
-  } else if (act === "list") {
-    const qtyEl = marketBody.querySelector(`.mk-qty[data-id="${id}"]`);
-    const priceEl = marketBody.querySelector(`.mk-price[data-id="${id}"]`);
-    const qty = Math.floor(Number(qtyEl && qtyEl.value) || 0);
-    const price = Math.floor(Number(priceEl && priceEl.value) || 0);
+  const act = btn.dataset.act;
+  if (act === "buy" || act === "sell") {
+    const qty = Math.floor(Number((marketBody.querySelector("#ge-qty") || {}).value) || 0);
+    const price = Math.floor(Number((marketBody.querySelector("#ge-price") || {}).value) || 0);
     if (qty < 1) { toast("Enter a quantity"); return; }
-    if (price < 1) { toast("Enter a price"); return; }
-    if (itemCount(id) < qty) { toast("You don't have that many"); return; } // UX precheck (server is authoritative)
-    net.sendMarketList(id, qty, price); // server escrows from your server inventory + replies with an econ snapshot
+    if (price < 1) { toast("Enter a price each"); return; }
+    if (act === "sell" && itemCount(geItem) < qty) { toast("You don't have that many to sell"); return; } // UX precheck (server is authoritative)
+    net.sendGeOffer(act, geItem, qty, price);
+  } else if (act === "cancel") {
+    net.sendGeCancel(Number(btn.dataset.id));
+  } else if (act === "collect") {
+    net.sendGeCollect();
   }
 });
 // market network events
@@ -2830,7 +2830,8 @@ net.onDm = (m) => {
   if (m.self) addChat(`→ ${m.to}`, m.text);                 // sent confirmation
   else { addChat(`✉ ${m.from}`, m.text); playSfx("open"); flash(`✉ DM from ${m.from}`); } // received
 };
-net.onMarket = (listings) => { marketListings = Array.isArray(listings) ? listings : []; if (!marketEl.classList.contains("hidden")) renderMarket(); };
+net.onGeBook = (m) => { if (m && m.item) { geBook = m; if (!marketEl.classList.contains("hidden") && geTab === "ex" && m.item === geItem) renderMarket(); } };
+net.onGeMine = (m) => { if (m) { geMine = { orders: m.orders || [], box: m.box || { coins: 0, items: {} } }; if (!marketEl.classList.contains("hidden") && geTab === "mine") renderMarket(); } };
 
 // ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
 let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editFace = "sw", moveCarry = null, editorBuilt = false;
@@ -2889,24 +2890,26 @@ function buildEditorUI() {
   const faceBtn = document.createElement("button"); faceBtn.className = "me-swatch"; faceBtn.textContent = "Door: S"; // building door orientation toggle (not a brush)
   faceBtn.onclick = () => { editFace = editFace === "se" ? "sw" : "se"; faceBtn.textContent = "Door: " + (editFace === "se" ? "E" : "S"); };
   bar.appendChild(faceBtn);
+  // admin Bond mint (the supply lever) — the server re-checks the admin gate + per-day cap + writes an append-only audit row
+  const mintBtn = document.createElement("button"); mintBtn.className = "me-swatch"; mintBtn.textContent = "💰 Mint Bonds";
+  mintBtn.onclick = () => { const acct = prompt("Mint Bonds to which account? (username)", myKey()); if (!acct) return; const qty = Math.floor(Number(prompt("How many Bonds to mint?", "100")) || 0); if (qty < 1) return; net.sendMintBond(acct.trim().toLowerCase(), qty); flash(`Minting ${qty}× Bond → ${acct}…`); };
+  bar.appendChild(mintBtn);
   bar.firstChild.classList.add("on"); document.body.appendChild(bar);
   const btn = document.createElement("button"); btn.id = "editor-btn"; btn.title = "Map Editor (admin)"; btn.textContent = "🛠️";
   btn.onclick = () => { editMode = !editMode; bar.classList.toggle("hidden", !editMode); btn.classList.toggle("on", editMode); flash(editMode ? "🛠️ Edit mode ON — tap a tile to paint" : "Edit mode off"); };
   const hud = document.getElementById("hud-right"); if (hud) hud.appendChild(btn);
 }
-net.onMarketNote = (m) => { // inventory already updated via the econ snapshot; just toast
+net.onGeNote = (m) => {
   if (!m) return;
-  const mt = m.item ? itemMeta(m.item) : null;
-  if (m.kind === "bought") flash(`Bought ${m.qty}× ${mt.name} for 🪙${m.cost}`);
-  else if (m.kind === "listed") flash(`Listed ${m.qty}× ${mt.name} at 🪙${m.price} ea`);
-  else if (m.kind === "returned") flash(`Listing cancelled — ${m.qty}× ${mt.name} returned`);
+  if (m.kind === "offer") flash(`Offer placed${m.filled ? ` — ${m.filled} filled now` : ""}`);
+  else if (m.kind === "collected") { const got = []; if (m.coins) got.push("🪙" + m.coins); for (const k in (m.items || {})) got.push(m.items[k] + "× " + itemMeta(k).name); flash(got.length ? "Collected " + got.join(", ") : "Collection box empty"); }
+  else if (m.kind === "minted") flash(`Minted ${m.qty}× Bond → ${m.target}`);
   if (!marketEl.classList.contains("hidden")) renderMarket();
 };
-net.onMarketError = (m) => {
+net.onGeError = (m) => {
   const err = (m && m.error) || "error";
-  const msg = { coins: "Not enough 🪙 coins", self: "That's your own listing", not_found: "Listing no longer available", too_many: "You have too many listings (max 12)", no_items: "You don't own that many to sell", auth: "Log in to trade", untradeable: "That can't be traded" }[err] || "Market action failed";
+  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers (max 20)", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell" }[err] || "Exchange action failed";
   toast("🏪 " + msg);
-  if (!marketEl.classList.contains("hidden")) renderMarket();
 };
 
 // ---------------- skills panel ----------------

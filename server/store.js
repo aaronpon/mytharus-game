@@ -32,6 +32,18 @@ function init() {
     id   INTEGER PRIMARY KEY CHECK (id = 1),
     data TEXT    NOT NULL DEFAULT '{}'
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS exchange (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),
+    data TEXT    NOT NULL DEFAULT '{}'
+  );`);
+  // append-only audit of admin Bond mints (the supply lever) — never updated/deleted
+  db.exec(`CREATE TABLE IF NOT EXISTS bond_mints (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    by     TEXT    NOT NULL,
+    target TEXT    NOT NULL,
+    qty    INTEGER NOT NULL,
+    at     INTEGER NOT NULL
+  );`);
   return db;
 }
 
@@ -85,8 +97,34 @@ export async function saveMarket(data) {
   ).run(JSON.stringify(data || {}));
 }
 
+// the single global Grand Exchange row (orders + collection boxes + trades + guide)
+export async function loadExchange() {
+  const row = init().prepare("SELECT data FROM exchange WHERE id = 1").get();
+  if (!row) return {};
+  try { return JSON.parse(row.data || "{}"); } catch { return {}; }
+}
+export async function saveExchange(data) {
+  init().prepare(
+    "INSERT INTO exchange(id, data) VALUES(1, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET data = excluded.data"
+  ).run(JSON.stringify(data || {}));
+}
+
+// ---- admin Bond mints: append-only audit (the supply lever). ----
+export async function logBondMint(by, target, qty, at) {
+  init().prepare("INSERT INTO bond_mints(by, target, qty, at) VALUES(?,?,?,?)")
+    .run(key(by), key(target), Math.max(0, Math.floor(qty || 0)), Math.floor(at || 0));
+}
+export async function bondMintedSince(ts) { // total Bonds minted at/after ts (for the per-period cap)
+  const row = init().prepare("SELECT COALESCE(SUM(qty),0) AS n FROM bond_mints WHERE at >= ?").get(Math.floor(ts || 0));
+  return row ? (row.n | 0) : 0;
+}
+export async function listBondMints(n) { // recent mints (audit view)
+  return init().prepare("SELECT by, target, qty, at FROM bond_mints ORDER BY id DESC LIMIT ?").all(Math.max(1, Math.min(200, n | 0)));
+}
+
 // test/maintenance helper
 export function _reset() {
   init();
-  db.exec("DELETE FROM accounts; DELETE FROM world; DELETE FROM market;");
+  db.exec("DELETE FROM accounts; DELETE FROM world; DELETE FROM market; DELETE FROM exchange; DELETE FROM bond_mints;");
 }

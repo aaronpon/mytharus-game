@@ -51,6 +51,7 @@ export function ensureEcon(acct) {
   if (!inv.__init) { inv.__init = true; inv.seeds = { ...STARTER_SEEDS }; acct.coins = STARTING_COINS; }
   inv.items = inv.items || {};
   for (const k of MATERIALS) inv.items[k] = inv.items[k] || 0;
+  inv.items.bond = inv.items.bond || 0; // Bond: a tradeable item (Grand Exchange + admin-minted); NOT in MATERIALS so sellAll/NPC-sell can never consume it
   inv.seeds = inv.seeds || {};
   inv.produce = inv.produce || {};
   inv.fish = inv.fish || {};

@@ -10,6 +10,7 @@ import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
 import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
+import * as ge from "./exchange.js";
 import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
 import * as econ from "./economy.js";
 
@@ -31,6 +32,10 @@ const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of 
 // ---- admin map editing: sparse TILE OVERRIDES applied on top of the generated surface WORLD, persisted
 // in store's `world` table (mutations JSON). Inert unless MYTHARUS_ADMINS lists an account (server-side gate). ----
 const ADMINS = new Set((process.env.MYTHARUS_ADMINS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
+// admin Bond mint (the supply lever) — env-tunable caps; per-call + per-rolling-window
+const BOND_MINT_MAX_PER_CALL = Math.max(1, Math.floor(Number(process.env.MYTHARUS_BOND_MINT_MAX) || 100000));
+const BOND_MINT_CAP = Math.max(1, Math.floor(Number(process.env.MYTHARUS_BOND_MINT_CAP) || 1000000));
+const BOND_MINT_WINDOW_MS = 24 * 3600_000; // per-day cap window
 const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump", "fence"]); // props an admin may place
 let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} (or null to clear the prop)
 let BUILD_OVERRIDES = []; // [{x,y,foot,model,face}] admin-placed buildings (Stage 2)
@@ -82,6 +87,32 @@ function scheduleMarketSync() {
   if (marketSyncTimer) return;
   marketSyncTimer = setTimeout(() => { marketSyncTimer = null; persistMarketG(); broadcastMarketG(); }, 250);
   if (marketSyncTimer.unref) marketSyncTimer.unref();
+}
+// ---- Grand Exchange: global order-matching book (replaces the direct-listing marketplace) ----
+const EXCHANGE = ge.createExchange(await store.loadExchange());
+const migratedN = ge.migrateMarket(EXCHANGE, MARKET, Date.now()); // one-time: fold old listings into GE sell offers
+if (migratedN > 0) { store.saveExchange(ge.serialize(EXCHANGE)).catch(() => {}); store.saveMarket(serializeMarket(MARKET)).catch(() => {}); }
+const persistExchangeG = () => { store.saveExchange(ge.serialize(EXCHANGE)).catch(() => {}); };
+let geSyncTimer = null;
+function scheduleExchangeSync() { // coalesce DB writes (anti-DoS); at most ~4/sec
+  if (geSyncTimer) return;
+  geSyncTimer = setTimeout(() => { geSyncTimer = null; persistExchangeG(); }, 250);
+  if (geSyncTimer.unref) geSyncTimer.unref();
+}
+// notify any ONLINE counterparties that their collection box changed (badge/refresh), without
+// a cross-account write — the proceeds already live in EXCHANGE.boxes, claimed via ge_collect.
+function notifyBoxes(keys) {
+  for (const key of keys || []) { const e = ONLINE.get(key); if (e && e.client) try { e.client.send("ge_box", ge.viewMine(EXCHANGE, key)); } catch {} }
+}
+// credit a Bond to a target account wherever it is (online any map, or offline) — used by the admin mint
+async function giveBondG(key, qty) {
+  const e = ONLINE.get(key);
+  if (e) { econ.give(e.acct, "bond", qty); e.acct.inv.items.bond = e.acct.inv.items.bond | 0; await persistAcct(key, e.acct); try { e.client.send("econ", econ.snapshot(e.acct)); } catch {} return; }
+  await withAccountLock(key, async () => {
+    const a = econ.ensureEcon(await store.getAccount(key));
+    econ.give(a, "bond", qty);
+    await store.saveAccount(key, a.coins, a.inv);
+  });
 }
 // is (x,y) at the water's edge? (fishing must happen beside real water/dock tiles)
 function nearWater(room, x, y) {
@@ -753,6 +784,62 @@ class MytharusRoom extends Room {
       await creditSellerG(r.seller, r.cost); // pay the seller (any map, or offline) — awaited so coins are conserved
       scheduleMarketSync();
       client.send("market_note", { kind: "bought", item: r.item, qty: r.qty, cost: r.cost });
+    });
+
+    // ---- GRAND EXCHANGE (order-matching) — server-authoritative; escrow + matching + collection boxes ----
+    this.onMessage("ge_offer", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
+      const r = ge.placeOffer(EXCHANGE, acct, key, p.name, m, Date.now()); // escrows from acct + matches into collection boxes
+      if (r.error) return client.send("ge_error", { error: r.error });
+      this.afterEcon(client, p, acct);             // escrow (coins/items) deducted from the placer
+      notifyBoxes(r.affected);                      // refresh online counterparties' collection-box view
+      scheduleExchangeSync();
+      client.send("ge_note", { kind: "offer", id: r.order.id, side: r.order.side, item: r.order.item, filled: r.filled });
+      client.send("ge_mine", ge.viewMine(EXCHANGE, key));
+      client.send("ge", ge.viewBook(EXCHANGE, r.order.item));
+    });
+    this.onMessage("ge_cancel", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
+      const r = ge.cancelOffer(EXCHANGE, acct, key, m.id | 0); // refunds the unmatched escrow to acct
+      if (r.error) return client.send("ge_error", { error: r.error });
+      this.afterEcon(client, p, acct);
+      scheduleExchangeSync();
+      client.send("ge_mine", ge.viewMine(EXCHANGE, key));
+    });
+    this.onMessage("ge_collect", (client) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct) return client.send("ge_error", { error: "auth" });
+      const r = ge.collect(EXCHANGE, acct, key); // moves the collection box onto the account
+      this.afterEcon(client, p, acct);
+      scheduleExchangeSync();
+      client.send("ge_note", { kind: "collected", coins: r.coins, items: r.items });
+      client.send("ge_mine", ge.viewMine(EXCHANGE, key));
+    });
+    this.onMessage("ge_query", (client, m) => { if (this._flood(client)) return; client.send("ge", ge.viewBook(EXCHANGE, String((m && m.item) || ""))); });
+    this.onMessage("ge_mine", (client) => {
+      if (this._flood(client)) return;
+      const key = this.acctKeys.get(client.sessionId); if (!key) return;
+      client.send("ge_mine", ge.viewMine(EXCHANGE, key));
+    });
+    // ---- SECURE admin Bond mint (the supply lever): admin-gated (same as admin_settile) + per-call/per-window cap + append-only audit ----
+    this.onMessage("admin_mintbond", async (client, m) => {
+      if (this._flood(client)) return;
+      const key = this.acctKeys.get(client.sessionId);
+      if (!key || !ADMINS.has(key)) return; // silent for non-admins (don't leak the capability) — server-authoritative gate
+      const target = String((m && m.account) || "").trim().toLowerCase();
+      let qty = Math.floor(Number(m && m.qty) || 0);
+      if (!target || !(qty >= 1)) return client.send("ge_error", { error: "bad_mint" });
+      qty = Math.min(qty, BOND_MINT_MAX_PER_CALL);                       // per-call cap
+      const already = await store.bondMintedSince(Date.now() - BOND_MINT_WINDOW_MS); // per-window cap from the audit log
+      if (already + qty > BOND_MINT_CAP) return client.send("ge_error", { error: "cap" });
+      await giveBondG(target, qty);                                      // credit the target (online any map, or offline)
+      await store.logBondMint(key, target, qty, Date.now());            // append-only audit row (never deleted)
+      client.send("ge_note", { kind: "minted", target, qty, mintedWindow: already + qty, cap: BOND_MINT_CAP });
     });
 
     const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : null;
