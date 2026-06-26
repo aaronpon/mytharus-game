@@ -319,6 +319,7 @@ model carries over directly.
 | Mass withdrawal / bank-run | Hot float + manual cold top-up, daily cap, circuit breaker |
 | Regulatory (money transmission/securities/gambling) | KYC/AML over thresholds, sanctions blocklist, legal review (external) |
 | Game-server compromise | Server can REQUEST but never SIGN; signer validates independently; least privilege |
+| Admin Bond-mint abuse/compromise (Bonds are admin-created) | Multi-approval + per-period cap on Bond creation, append-only audit ledger, supply-change monitoring/reconciliation (Bond supply ONLY moves via approved admin mints); treat the mint key like the treasury |
 
 ---
 
@@ -334,9 +335,11 @@ model carries over directly.
    real cash-out and carries the real risk — confirm you want it.
 4. **Peg:** RESOLVED → **FLOATING** (user 2026-06-26: "the bond should have a floating price
    between in-game gold and the token; we can limit the number of bonds"). Both sides are
-   order books; limited supply is the lever. Remaining sub-question: **issuance policy** —
-   how many Bonds exist and how they enter circulation (minted to treasury and sold for
-   token-credit? for gold? a fixed cap?).
+   order books; limited supply is the lever. **Issuance RESOLVED → Bonds are created by the
+   ADMIN in-game** (user 2026-06-26: "I create the bonds in the game") = operator-controlled
+   supply. ⚠️ admin Bond-mint is a **treasury-level** action (mint → sell for token-credit →
+   withdraw could drain the bridge) → gate behind multi-approval + a per-period cap + full
+   audit ledger + supply-reconciliation alerts; treat the mint capability like a treasury key.
 5. **Jurisdiction** for the legal review (drives KYC/AML obligations).
 6. **Token economics:** fixed supply vs mint-on-bridge (recommend fixed supply).
 
