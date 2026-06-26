@@ -1512,12 +1512,13 @@ export class Renderer {
       if (bodyTier === 3) { ctx.fillStyle = "#e6eef4"; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // steel rivet
     }
   }
-  _helmet(cx, by, z, tier) { // drawn AFTER the head/face so it sits on top
+  _helmet(cx, by, z, tier) { // drawn AFTER the head/face so it sits on top — a fitted, domed helmet (NOT a wide plate)
     const col = ["#b87333", "#c8ccd0", "#9aa6b4"][tier - 1] || "#c8ccd0";
     const dark = ["#8a5526", "#9aa0a6", "#71808e"][tier - 1] || "#9aa0a6";
-    this.box(cx, by - 18 * z, z, 5, col, 0.4, true);       // dome over the upper head (leaves the face area)
-    this.box(cx, by - 18 * z, z, 1.4, dark, 0.42, false);  // rim band
-    if (tier === 3) { const ctx = this.ctx; ctx.fillStyle = "#e6eef4"; ctx.fillRect(cx - 1 * z, by - 23 * z, 2 * z, 2.4 * z); } // steel crest
+    this.box(cx, by - 20.2 * z, z, 3.4, col, 0.3, true);    // snug cap on the crown — SMALLER than the head (0.34) so it sits on top, not a wide plate
+    this.box(cx, by - 23 * z, z, 1.6, col, 0.2, false);     // rounded button on top (narrower -> a cap, not a slab)
+    this.box(cx, by - 17.8 * z, z, 1.2, dark, 0.32, false); // brow rim just above the face
+    if (tier === 3) this.box(cx, by - 24.6 * z, z, 1.4, "#e6eef4", 0.06, false); // steel crest tip
   }
 
   // wielded sword, unique per tier (bronze / iron / steel)
