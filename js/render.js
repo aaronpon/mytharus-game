@@ -1026,13 +1026,15 @@ export class Renderer {
     }
   }
 
-  _ball(X, Y, z, r, color, ridged) { // low-poly ROUND produce (sphere read via a few flat tone layers + optional ridges)
-    const ctx = this.ctx, ry = r * 0.8;
-    ctx.fillStyle = hexScale(color, 0.62); ctx.beginPath(); ctx.ellipse(X, Y + ry * 0.22, r, ry, 0, 0, 7); ctx.fill();                 // lower / contact shade
-    ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(X, Y, r * 0.98, ry * 0.92, 0, 0, 7); ctx.fill();                                 // body
-    ctx.fillStyle = hexScale(color, 1.16); ctx.beginPath(); ctx.ellipse(X, Y - ry * 0.34, r * 0.72, ry * 0.5, 0, 0, 7); ctx.fill();      // upper light
-    ctx.fillStyle = hexScale(color, 1.34); ctx.beginPath(); ctx.ellipse(X - r * 0.22, Y - ry * 0.48, r * 0.34, ry * 0.26, 0, 0, 7); ctx.fill(); // highlight
-    if (ridged) { ctx.strokeStyle = hexScale(color, 0.66); ctx.lineWidth = Math.max(1, z * 0.55); for (const k of [-0.62, -0.22, 0.22, 0.62]) { ctx.beginPath(); ctx.ellipse(X + r * k, Y, Math.max(0.6, r * 0.1), ry * 0.94, 0, 0, 7); ctx.stroke(); } }
+  _ball(X, Y, z, r, color, ridged) { // RuneScape-style low-poly FACETED produce (angular polygon rings, flat-shaded tones)
+    const ctx = this.ctx, ry = r * 0.82, N = 9;
+    const ring = (rad, ryy, cy) => { const p = []; for (let i = 0; i < N; i++) { const a = (Math.PI * 2 * i) / N - Math.PI / 2; p.push([X + Math.cos(a) * rad, cy + Math.sin(a) * ryy]); } return p; };
+    const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.fill(); };
+    poly(ring(r, ry, Y + ry * 0.06), hexScale(color, 0.58));               // outer / contact-shadow facet
+    poly(ring(r * 0.95, ry * 0.9, Y - ry * 0.04), color);                  // body facet
+    poly(ring(r * 0.7, ry * 0.6, Y - ry * 0.3), hexScale(color, 1.13));    // upper-light facet
+    poly(ring(r * 0.4, ry * 0.33, Y - ry * 0.5), hexScale(color, 1.32));   // top highlight facet
+    if (ridged) { ctx.strokeStyle = hexScale(color, 0.6); ctx.lineWidth = Math.max(1, z * 0.5); for (const k of [-0.55, 0, 0.55]) { ctx.beginPath(); ctx.moveTo(X + r * k * 0.6, Y - ry * 0.72); ctx.lineTo(X + r * k, Y + ry * 0.5); ctx.stroke(); } }
   }
 
   _crop(cx, cy, z, c, gx = 0, gy = 0) {
@@ -1065,7 +1067,7 @@ export class Renderer {
       if (ripe) { B(0, -h, 1.4, col, 0.42, true); B(0, -h - 1.4, 1.0, "#5a3a16", 0.18, false); } else B(0, -h, 1.6, leaf2, 0.12, false);
     } else if (form === "gourd") {            // pumpkin / melon — a big ROUND low-poly gourd (sphere, not a cube)
       for (const [dx, dy] of [[-3.6, 1], [3.6, 1], [0, -2.6]]) B(dx, dy, 1.6 + frac * 1.5, leaf, 0.1, true);
-      if (ripe) { this._ball(X, Y - 6 * z, z, 9 * z, col, c.crop === "pumpkin"); this.box(X, Y - 13.5 * z, z, 1.8, stem, 0.1, false); }
+      if (ripe) { this._ball(X, Y - 6 * z, z, 9 * z, col, c.crop === "pumpkin"); this.box(X, Y - 13 * z, z, 1.1, stem, 0.055, false); } // small stem
     } else if (form === "head") {             // cauliflower — green outer leaves + a bumpy pale dome
       for (const [dx, dy] of [[-2.4, 0], [2.4, 0], [0, -2], [0, 2]]) B(dx, dy, 2 + frac * 2.5, leaf, 0.13, true);
       if (ripe) { B(0, 0, 3, col, 0.3, true); B(-0.9, -2.6, 1, col, 0.1, false); B(0.9, -2.8, 1, col, 0.1, false); B(0, -3, 1, col, 0.1, false); }
