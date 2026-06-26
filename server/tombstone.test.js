@@ -50,7 +50,7 @@ test("dying in the wilderness drops a tombstone; looting it returns the items", 
 });
 
 test("a death with an empty backpack drops NO tombstone", async () => {
-  store.saveAccount("Safe", 500, { __init: true, seeds: {}, items: {} }); // __init set -> no starter grant, so nothing to drop
+  store.saveAccount("Safe", 0, { __init: true, seeds: {}, items: {} }); // __init set -> no starter grant; 0 coins too, so there is genuinely nothing to drop (carried coins now drop on death)
   const r = await new Client(URL).joinOrCreate("mytharus", { name: "Safe", token: sign("Safe"), map: "1_1", x: 40, y: 40 });
   await wait(300);
   r.send("move", { x: 40, y: 40 }); await wait(120);

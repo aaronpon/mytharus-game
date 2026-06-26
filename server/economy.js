@@ -55,6 +55,7 @@ export function ensureEcon(acct) {
   inv.produce = inv.produce || {};
   inv.fish = inv.fish || {};
   inv.bank = inv.bank || {};
+  inv.bankCoins = typeof inv.bankCoins === "number" && inv.bankCoins >= 0 ? Math.floor(inv.bankCoins) : 0; // SAFE-storage coins (never dropped on death); acct.coins is the CARRIED purse
   inv.crops = inv.crops || {};   // "x,y" -> { crop, plantAt, ripeAt } — server-authoritative real-time growth
   inv.tilled = inv.tilled || {}; // "x,y" -> 1 — tilled soil, persisted so it survives reloads/map switches
   inv.weaponsOwned = inv.weaponsOwned || [];
@@ -124,6 +125,21 @@ export function withdraw(acct, id, qty) {
   if (n <= 0) return 0;
   if (banked - n <= 0) delete acct.inv.bank[id]; else acct.inv.bank[id] = banked - n; // free the slot when a stack empties
   const r = ref(acct.inv, id); r.set(r.get() + n); return n;
+}
+// ---- coins in the bank: SAFE storage (never dropped on death). Moves between acct.coins (carried) and inv.bankCoins. ----
+export function bankDepositCoins(acct, n) {
+  ensureEcon(acct);
+  if (!Number.isFinite(Number(n))) return 0;        // reject Infinity/NaN/garbage outright (clampInt would treat Infinity as "max")
+  const amt = clampInt(n, 0, acct.coins);           // clamp to what you actually carry — no minting, no negatives
+  if (amt <= 0) return 0;
+  acct.coins -= amt; acct.inv.bankCoins += amt; return amt;
+}
+export function bankWithdrawCoins(acct, n) {
+  ensureEcon(acct);
+  if (!Number.isFinite(Number(n))) return 0;        // reject Infinity/NaN/garbage outright
+  const amt = clampInt(n, 0, acct.inv.bankCoins || 0); // clamp to what's banked
+  if (amt <= 0) return 0;
+  acct.inv.bankCoins -= amt; acct.coins += amt; return amt;
 }
 export function buySeed(acct, crop) {
   const def = CROPS[String(crop)];
@@ -239,7 +255,7 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, pickTier: i.pickTier, helmetTier: i.helmetTier, bodyTier: i.bodyTier, legsTier: i.legsTier, weaponsOwned: i.weaponsOwned, picksOwned: i.picksOwned, helmetsOwned: i.helmetsOwned, bodiesOwned: i.bodiesOwned, legsOwned: i.legsOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {} };
+  return { coins: acct.coins, bankCoins: i.bankCoins || 0, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, pickTier: i.pickTier, helmetTier: i.helmetTier, bodyTier: i.bodyTier, legsTier: i.legsTier, weaponsOwned: i.weaponsOwned, picksOwned: i.picksOwned, helmetsOwned: i.helmetsOwned, bodiesOwned: i.bodiesOwned, legsOwned: i.legsOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {} };
 }
 
 // Backpack slot positions are COSMETIC ONLY: this records which display slot each stack sits in and

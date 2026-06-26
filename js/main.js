@@ -537,6 +537,7 @@ const SEED_ORDER = Object.keys(CROPS);
 const STARTER_SEEDS = {}; // server-authoritative now: Maren gifts the first turnip seed, the shop sells more
 const inv = {
   money: 500,
+  bankCoins: 0,
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
@@ -2519,7 +2520,8 @@ function renderInventory() {
   for (const st of overflow) { let f = slots.indexOf(null); if (f < 0) { f = slots.length; slots.push(null); } slots[f] = st; }
   invSlots = slots.map((st) => st ? st.key : null);
   const grid = slots.map((st, i) => st ? st.html.replace('class="inv-item', `data-slot="${i}" class="inv-item`) : `<div class="inv-item bag empty-cell" data-slot="${i}"></div>`).join("");
-  invBody.innerHTML = equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
+  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">🪙 ${(inv.money || 0).toLocaleString()}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${inv.bankCoins.toLocaleString()}</span>` : ""}</div>`;
+  invBody.innerHTML = coinHdr + equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
 function eat(amount, label) { // food now restores HEALTH (energy system removed)
@@ -2733,6 +2735,7 @@ function keyToIdx(k) { const [x, y] = String(k).split(",").map(Number); return (
 function applyEconSnapshot(s) {
   if (!s) return;
   inv.money = s.coins | 0;
+  inv.bankCoins = s.bankCoins | 0;
   if (s.skills) applyServerSkills(s.skills);
   for (const c in inv.seeds) inv.seeds[c] = (s.seeds && s.seeds[c]) || 0;
   for (const c in inv.produce) inv.produce[c] = (s.produce && s.produce[c]) || 0;
@@ -2777,6 +2780,7 @@ function applyEconSnapshot(s) {
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();
   if (traderEl && !traderEl.classList.contains("hidden")) renderTrader();
   if (marketEl && !marketEl.classList.contains("hidden")) renderMarket();
+  if (bankEl && !bankEl.classList.contains("hidden")) renderBank(); // refresh the vault + coin row on every snapshot
   saveGame(); // mirror the AUTHORITATIVE server inventory into localStorage every snapshot, so the lobby dashboard preview matches your in-game inventory (no stale items)
 }
 net.onEcon = (s) => applyEconSnapshot(s);
@@ -3344,6 +3348,18 @@ function withdraw(id, qty) {
   econAct("econ_withdraw", { id, qty }, () => { inv.bank[id] -= qty; if (inv.bank[id] <= 0) delete inv.bank[id]; addItem(id, qty); });
   updateHud(); renderBank();
 }
+function bankCoins(op, n) { // move coins between the carried purse (inv.money) and the safe bank (inv.bankCoins); server is authoritative
+  const carried = inv.money || 0, banked = inv.bankCoins || 0;
+  let amt = (n === "All") ? (op === "deposit" ? carried : banked) : (Math.floor(Number(n)) || 0);
+  amt = op === "deposit" ? Math.min(amt, carried) : Math.min(amt, banked);
+  if (amt <= 0) { flash(op === "deposit" ? "No coins to deposit" : "No coins banked"); return; }
+  econAct("econ_bankcoins", { op, n: amt }, () => {
+    if (op === "deposit") { inv.money = carried - amt; inv.bankCoins = banked + amt; }
+    else { inv.bankCoins = banked - amt; inv.money = carried + amt; }
+  });
+  flash(`${op === "deposit" ? "Banked" : "Withdrew"} ${amt.toLocaleString()} 🪙`);
+  updateHud(); renderBank();
+}
 function bankCell(id, qty, src) {
   const mt = itemMeta(id), nm = String(mt.name).replace(/"/g, "&quot;");
   return `<div class="inv-item bag clickable bank-cell" draggable="true" data-src="${src}" data-id="${id}" data-name="${nm}" title="${nm} ×${qty} — drag or tap to ${src === "bag" ? "deposit" : "withdraw"}"><div class="ii-ico">${mt.ico}</div><div class="ii-qty">${qty}</div></div>`;
@@ -3354,8 +3370,15 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
   let vault = vaultIds.map((id) => bankCell(id, inv.bank[id], "vault")).join("");
   for (let i = vaultIds.length; i < BANK_SLOTS; i++) vault += `<div class="inv-item bag bank-empty"></div>`; // empty slots so capacity is visible
   const bp = bankBackpackIds().map((id) => bankCell(id, itemCount(id), "bag")).join("");
+  const cc = inv.money || 0, bc = inv.bankCoins || 0;
+  const cbtn = (op, a) => `<button data-cop="${op}" data-cn="${a}" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">${a === "All" ? "All" : a >= 1000 ? a / 1000 + "k" : a}</button>`;
+  const coinRow =
+    `<div style="background:rgba(40,34,22,.6);border:1px solid #5a4a2c;border-radius:8px;padding:8px 10px;margin-bottom:8px;text-align:center">` +
+    `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">🪙 Carried <b>${cc.toLocaleString()}</b> &nbsp;·&nbsp; 🏦 Banked <b>${bc.toLocaleString()}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
+    `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span></div></div>`;
   bankBody.innerHTML =
     `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it.${net.connected ? " Saved server-side." : ""}</div>` +
+    coinRow +
     `<div class="inv-section-title">Vault — <b>${used} / ${BANK_SLOTS}</b></div><div class="inv-grid bank-zone" data-zone="vault">${vault}</div>` +
     `<div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div>`;
 }
@@ -3364,6 +3387,7 @@ function openBank() { renderBank(); bankEl.classList.remove("hidden"); bankOpene
 function closeBank() { bankEl.classList.add("hidden"); }
 document.getElementById("bank-close").addEventListener("click", closeBank);
 bankEl.addEventListener("click", (e) => { if (e.target === bankEl && performance.now() - bankOpenedAt > 300) closeBank(); });
+bankBody.addEventListener("click", (e) => { const cb = e.target.closest("[data-cop]"); if (cb) { e.stopPropagation(); bankCoins(cb.dataset.cop, cb.dataset.cn); } }); // coin deposit/withdraw buttons
 bankBody.addEventListener("click", (e) => { const c = e.target.closest("[data-id]"); if (!c || bankDragged) return; bankMove(c.dataset.src, c.dataset.id); }); // tap = move whole stack
 // desktop HTML5 drag-and-drop between the two zones
 bankBody.addEventListener("dragstart", (e) => { const c = e.target.closest("[data-id]"); if (!c) { e.preventDefault(); return; } try { e.dataTransfer.setData("text/plain", c.dataset.src + ":" + c.dataset.id); } catch {} c.classList.add("dragging"); });

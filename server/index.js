@@ -307,13 +307,14 @@ class MytharusRoom extends Room {
       };
       drain(inv.items, ""); drain(inv.produce, "p_"); drain(inv.fish, "f_"); drain(inv.seeds, "s_"); // seeds drop too (everything goes)
       const eq = econ.stripEquipment(acct); for (const k in eq) { loot[k] = 1; total++; } // armour/weapons/picks/tools drop too
+      const droppedCoins = acct.coins | 0; if (droppedCoins > 0) { acct.coins = 0; total += 1; } // CARRIED coins drop whole into the tomb (banked coins stay safe); this only runs in dangerous realms
       if (total <= 0) return;
       const id = String(this.tombSeq++);
       const ownerKey = this.acctKeys.get(client.sessionId) || p.name; // grace check by ACCOUNT, not spoofable display name
       const tomb = new Tombstone();
       const lp = livePos(p); tomb.x = Math.round(lp.x); tomb.y = Math.round(lp.y); tomb.owner = p.name; tomb.count = Math.min(65535, total);
       this.state.tombstones.set(id, tomb);
-      this.tombLoot.set(id, { loot, owner: ownerKey, at: Date.now() });
+      this.tombLoot.set(id, { loot, owner: ownerKey, at: Date.now(), coins: droppedCoins });
       const pl = this.state.players.get(client.sessionId);
       if (pl) this.afterEcon(client, pl, acct); // push the reduced inventory to the victim
     };
@@ -328,7 +329,7 @@ class MytharusRoom extends Room {
       const myKey = this.acctKeys.get(client.sessionId) || (p && p.name);
       if (data.owner !== myKey && Date.now() - data.at < 60000) return;  // owner-only (by account) for 60s, then anyone
       const acct = this.accts.get(client.sessionId);
-      if (acct) { for (const k in data.loot) { if (econ.isEquipKey(k)) econ.restoreEquipment(acct, k); else econ.give(acct, k, data.loot[k]); } this.afterEcon(client, p, acct); }
+      if (acct) { for (const k in data.loot) { if (econ.isEquipKey(k)) econ.restoreEquipment(acct, k); else econ.give(acct, k, data.loot[k]); } if (data.coins > 0) { econ.ensureEcon(acct); acct.coins += data.coins; data.coins = 0; } this.afterEcon(client, p, acct); } // give the dropped coins back (tomb is deleted next, so no double-credit)
       this.state.tombstones.delete(id); this.tombLoot.delete(id);
     });
     // expire tombstones after 3 minutes (loot lost)
@@ -611,6 +612,13 @@ class MytharusRoom extends Room {
     }));
     this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
+    this.onMessage("econ_bankcoins", this.onEcon((p, a, m) => { // move coins carried<->banked (server-authoritative; bank coins are death-safe)
+      const op = String(m.op || ""), n = Math.floor(Number(m.n) || 0);
+      if (n <= 0) return false;
+      if (op === "deposit") return econ.bankDepositCoins(a, n) > 0;
+      if (op === "withdraw") return econ.bankWithdrawCoins(a, n) > 0;
+      return false;
+    }));
     this.onMessage("econ_reorder", this.onEcon((p, a, m) => econ.reorder(a, m.order))); // cosmetic backpack slot positions (counts untouched)
     // (skills start FRESH server-side per user 1611 — no localStorage import handler)
     // TEST-ONLY skill grant — gated behind MYTHARUS_TEST_HOOKS so it NEVER exists on the live server.
