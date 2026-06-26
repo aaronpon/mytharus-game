@@ -1073,18 +1073,24 @@ export class Renderer {
       if (ripe) { B(0, 0, 3, col, 0.3, true); B(-0.9, -2.6, 1, col, 0.1, false); B(0.9, -2.8, 1, col, 0.1, false); B(0, -3, 1, col, 0.1, false); }
     } else if (form === "frill") {            // kale — tall ruffled leaves, no fruit
       for (const [dx, dy, hh] of [[0, 0, 5], [-2, 1, 4], [2, 1, 4.5], [-1, -1, 3.5], [1.5, -1, 3.8]]) B(dx, dy, hh * (0.5 + 0.5 * frac), ripe ? "#3f8f33" : leaf, 0.1, true);
-    } else if (form === "lowberry") {         // strawberry — small low leaves with berries sitting ON TOP
-      for (const [dx, dy] of [[-1.3, 0.6], [1.3, 0.6], [0, -0.4]]) B(dx, dy, 1.4 + frac, leaf, 0.09, true);
-      if (ripe) { this._ball(X, Y - 1.9 * z, z, 2.1 * z, col, false); this._ball(X - 1.7 * z, Y - 0.7 * z, z, 1.7 * z, col, false); this._ball(X + 1.7 * z, Y - 0.8 * z, z, 1.7 * z, col, false); }
+    } else if (form === "lowberry") {         // strawberry — berries, each with a tiny green leaf layered ON TOP
+      if (ripe) {
+        const fr = [[0, -0.4, 2.1], [-1.7, 0.5, 1.7], [1.7, 0.6, 1.7]];
+        for (const [dx, dy, rr] of fr) this._ball(X + dx * z, Y + dy * z, z, rr * z, col, false);             // berry first
+        for (const [dx, dy, rr] of fr) B(dx, dy - rr * 0.82, 0.9, "#3f8f33", 0.06, false);                   // green leaf on TOP (drawn after = in front)
+      } else for (const [dx, dy] of [[-1.2, 0.5], [1.2, 0.5], [0, -0.4]]) B(dx, dy, 1.4 + frac, leaf, 0.09, true);
     } else if (form === "cluster") {          // grape / blueberry — leaves + a hanging tapering cluster of berries
       for (const [dx, dy] of [[-2, -1], [2, -1], [0, -2]]) B(dx, dy, 2 + frac * 2, leaf, 0.1, true);
       if (ripe) for (const [dx, dy, rr] of [[-1, 1, 1.7], [1, 1, 1.7], [0, 2, 1.5], [0, 1, 1.5], [-0.5, 2.5, 1.2], [0.5, 2.5, 1.2]]) this._ball(X + dx * z, Y + dy * z, z, rr * z, col, false); // round berries
     } else if (form === "pod") {              // eggplant / hotpepper — bush + hanging elongated pods
       for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2]]) B(dx, dy, 2 + frac * 3, leaf, 0.1, true);
       if (ripe) { B(-1.6, 1.5, 3, col, 0.08, true); B(1.6, 1.2, 3.4, col, 0.08, true); B(0, 2, 2.6, col, 0.08, true); }
-    } else {                                  // fruitbush (tomato) — small green bush with the red fruits sitting ON TOP
-      for (const [dx, dy] of [[0, 0.5], [-1.7, 1], [1.7, 1]]) B(dx, dy, (2.2 + frac * 1.8) * (0.8 + 0.2 * hash2(gx + dx, gy + dy, 13)), leaf, 0.09, true);
-      if (ripe) { this._ball(X, Y - 4.4 * z, z, 3 * z, col, false); this._ball(X - 2.3 * z, Y - 2.8 * z, z, 2.3 * z, col, false); this._ball(X + 2.3 * z, Y - 2.6 * z, z, 2.3 * z, col, false); }
+    } else {                                  // tomato — round fruits, each with a small green calyx/stem layered ON TOP
+      if (ripe) {
+        const fr = [[0, -1, 3.2], [-2.4, 0.5, 2.4], [2.4, 0.7, 2.4]];
+        for (const [dx, dy, rr] of fr) this._ball(X + dx * z, Y + dy * z, z, rr * z, col, false);              // fruit first
+        for (const [dx, dy, rr] of fr) B(dx, dy - rr * 0.78, 1.2, "#3f8f33", 0.07, false);                    // green stem on TOP (drawn after = in front)
+      } else for (const [dx, dy] of [[0, 0.5], [-1.5, 1], [1.5, 1]]) B(dx, dy, 2 + frac * 2, leaf, 0.09, true); // growing bush
     }
     if (c.ripeAt) { // small real-time countdown above the crop (server-authoritative ripeAt)
       const rem = c.ripeAt - Date.now(), ctx = this.ctx, ly = cy - 20 * z;
