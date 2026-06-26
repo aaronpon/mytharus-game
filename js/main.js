@@ -2693,6 +2693,7 @@ function applyEconSnapshot(s) {
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();
   if (traderEl && !traderEl.classList.contains("hidden")) renderTrader();
   if (marketEl && !marketEl.classList.contains("hidden")) renderMarket();
+  saveGame(); // mirror the AUTHORITATIVE server inventory into localStorage every snapshot, so the lobby dashboard preview matches your in-game inventory (no stale items)
 }
 net.onEcon = (s) => applyEconSnapshot(s);
 net.onMobAttack = (m) => { // a mob struck a player: lunge it + spray blood (+ flash if it's me)
