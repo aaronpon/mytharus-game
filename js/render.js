@@ -377,8 +377,11 @@ export class Renderer {
       minGx = Math.min(minGx, gx); maxGx = Math.max(maxGx, gx);
       minGy = Math.min(minGy, gy); maxGy = Math.max(maxGy, gy);
     }
-    let x0 = Math.max(0, (minGx | 0) - 2), x1 = Math.min(world.w - 1, (maxGx | 0) + 2);
-    let y0 = Math.max(0, (minGy | 0) - 2), y1 = Math.min(world.h - 1, (maxGy | 0) + 8);
+    // tall props (trees have ~3 tiles of canopy reaching UP) sit on tiles below/right of the view but
+    // their tops poke into it — extend the scan there, MORE when zoomed out, so they don't pop in at the edge.
+    const tallM = Math.max(8, Math.ceil(10 / Math.max(0.4, z)));
+    let x0 = Math.max(0, (minGx | 0) - 2), x1 = Math.min(world.w - 1, (maxGx | 0) + tallM);
+    let y0 = Math.max(0, (minGy | 0) - 2), y1 = Math.min(world.h - 1, (maxGy | 0) + tallM);
     // map sharding: never draw tiles outside the current piece (beyond its edge = void)
     if (env.clip) {
       x0 = Math.max(x0, env.clip.x0); x1 = Math.min(x1, env.clip.x1);
