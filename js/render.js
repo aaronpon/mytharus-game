@@ -1037,6 +1037,16 @@ export class Renderer {
     if (ridged) { ctx.strokeStyle = hexScale(color, 0.6); ctx.lineWidth = Math.max(1, z * 0.5); for (const k of [-0.55, 0, 0.55]) { ctx.beginPath(); ctx.moveTo(X + r * k * 0.6, Y - ry * 0.72); ctx.lineTo(X + r * k, Y + ry * 0.5); ctx.stroke(); } }
   }
 
+  _calyx(X, Y, z, s, color) { // organic green stem/calyx (radiating leaflets + a stem nub), drawn on top of a fruit
+    const ctx = this.ctx, dk = hexScale(color, 0.72);
+    for (const [tipx, tipy] of [[-1.1, 0.35], [1.1, 0.35], [-0.65, 0.7], [0.65, 0.7], [0, 0.85]]) {
+      ctx.fillStyle = tipx < 0 ? dk : color;
+      ctx.beginPath(); ctx.moveTo(X - s * 0.16, Y - s * 0.1); ctx.lineTo(X + s * 0.16, Y - s * 0.1);
+      ctx.lineTo(X + tipx * s, Y + tipy * s); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = hexScale(color, 1.08); ctx.fillRect(X - s * 0.15, Y - s * 0.95, s * 0.3, s * 0.75); // stem nub
+  }
+
   _crop(cx, cy, z, c, gx = 0, gy = 0) {
     const def = CROPS[c.crop];
     const frac = c.stage / (def.stages - 1);
@@ -1077,7 +1087,7 @@ export class Renderer {
       if (ripe) {
         const fr = [[0, -0.4, 2.1], [-1.7, 0.5, 1.7], [1.7, 0.6, 1.7]];
         for (const [dx, dy, rr] of fr) this._ball(X + dx * z, Y + dy * z, z, rr * z, col, false);             // berry first
-        for (const [dx, dy, rr] of fr) B(dx, dy - rr * 0.82, 0.9, "#3f8f33", 0.06, false);                   // green leaf on TOP (drawn after = in front)
+        for (const [dx, dy, rr] of fr) this._calyx(X + dx * z, Y + (dy - rr * 0.85) * z, z, rr * z * 0.6, "#3f8f33"); // organic green leaf on TOP
       } else for (const [dx, dy] of [[-1.2, 0.5], [1.2, 0.5], [0, -0.4]]) B(dx, dy, 1.4 + frac, leaf, 0.09, true);
     } else if (form === "cluster") {          // grape / blueberry — leaves + a hanging tapering cluster of berries
       for (const [dx, dy] of [[-2, -1], [2, -1], [0, -2]]) B(dx, dy, 2 + frac * 2, leaf, 0.1, true);
@@ -1089,7 +1099,7 @@ export class Renderer {
       if (ripe) {
         const fr = [[0, -1, 3.2], [-2.4, 0.5, 2.4], [2.4, 0.7, 2.4]];
         for (const [dx, dy, rr] of fr) this._ball(X + dx * z, Y + dy * z, z, rr * z, col, false);              // fruit first
-        for (const [dx, dy, rr] of fr) B(dx, dy - rr * 0.78, 1.2, "#3f8f33", 0.07, false);                    // green stem on TOP (drawn after = in front)
+        for (const [dx, dy, rr] of fr) this._calyx(X + dx * z, Y + (dy - rr * 0.82) * z, z, rr * z * 0.62, "#3f8f33"); // organic green calyx on TOP
       } else for (const [dx, dy] of [[0, 0.5], [-1.5, 1], [1.5, 1]]) B(dx, dy, 2 + frac * 2, leaf, 0.09, true); // growing bush
     }
     if (c.ripeAt) { // small real-time countdown above the crop (server-authoritative ripeAt)
