@@ -777,6 +777,18 @@ function ensureSeedInHotbar(crop) { // drop a seed into the first free hotbar sl
   const e = hotbarSlots.indexOf(null); if (e < 0) return; // bar full -> leave it; selecting still sets the active seed
   hotbarSlots[e] = key; saveHotbarSlots(); buildHotbar();
 }
+function pruneSeedSlots() { // a seed slot whose stack is now empty leaves the hotbar entirely (no "0" stub)
+  let changed = false;
+  for (let i = 0; i < hotbarSlots.length; i++) {
+    const id = hotbarSlots[i];
+    if (typeof id === "string" && id.startsWith("seed:") && !(inv.seeds[id.slice(5)] > 0)) {
+      if (selectedSlot === i) { selectedSlot = -1; selectedTool = TOOLS.findIndex((x) => x.id === "hand"); player.equip = { kind: "tool", tool: "hand" }; } // active seed ran out -> bare fists
+      hotbarSlots[i] = null; changed = true;
+    }
+  }
+  if (changed) { saveHotbarSlots(); buildHotbar(); }
+  return changed;
+}
 // grant a tool from an NPC
 function giveTool(id) {
   if (player.tools[id]) return false;
@@ -982,7 +994,7 @@ function useToolAt(t) {
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s, x: t.x, y: t.y }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); updateHotbar(); acted = true; if (questHook) questHook("plant"); }
+    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s, x: t.x, y: t.y }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); pruneSeedSlots(); updateHotbar(); acted = true; if (questHook) questHook("plant"); } // offline: clear the slot if that was the last seed (online clears on the snapshot)
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
       swing("axe"); shakeProp(t.x, t.y); acted = true;
@@ -2713,7 +2725,7 @@ function applyEconSnapshot(s) {
     for (const i of serverFarmKeys) if (!nk.has(i)) { world.crops.delete(i); if (world.ground[i] === T.TILLED) world.ground[i] = T.DIRT; }
     serverFarmKeys = nk;
   }
-  updateHud(); updateHotbar();
+  updateHud(); pruneSeedSlots(); updateHotbar(); // a seed stack that hit 0 on the server clears its hotbar slot here (no "0" stub)
   if (!invEl.classList.contains("hidden")) renderInventory();
   if (shopEl && !shopEl.classList.contains("hidden")) renderShop();
   if (traderEl && !traderEl.classList.contains("hidden")) renderTrader();
