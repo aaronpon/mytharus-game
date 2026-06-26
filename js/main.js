@@ -31,7 +31,7 @@ const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "C
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
 const MAP_EDGE = 2;    // small render/camera margin past the piece edge
 let clientMap = null;  // the piece we're currently joined to / standing in
-let mapReadyMap = null, mapLoadDeadline = 0; // map-switch loading veil: the map whose state has synced + a safety cap
+let mapReadyMap = null, mapLoadDeadline = 0, worldEditMap = null; // map-switch loading veil: synced map + safety cap; worldEditMap = surface map whose persisted edits applied (so buildings don't flash in after the veil lifts)
 let _forceVeil = false; // test hook (e2e): force the loading veil on to verify it's opaque + blocks movement
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
@@ -1334,7 +1334,7 @@ function loop(now) {
   if ((net.connected || netSwitching) && started && curMap) {
     // mark a map "ready" only once the switch fully completed AND its state synced (selfHealth reads the OLD room
     // mid-switch, so gating on !netSwitching keeps the veil up until the new map actually loads)
-    if (!netSwitching && net.connected && net.selfHealth() !== null) { mapReadyMap = curMap; mapLoadDeadline = 0; }
+    if (!netSwitching && net.connected && net.selfHealth() !== null && (!/^\d_\d$/.test(curMap) || worldEditMap === curMap)) { mapReadyMap = curMap; mapLoadDeadline = 0; } // surface maps also wait for persisted edits (no building flash)
     else if (curMap !== mapReadyMap && !mapLoadDeadline) mapLoadDeadline = now + 3000;
     env.mapLoading = _forceVeil || (curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline));
   } else env.mapLoading = _forceVeil;
@@ -2774,7 +2774,7 @@ function paintTile(x, y) {
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); if (mapAdmin) buildEditorUI(); }; // tile paints applied LAST so they win over building aprons / door-path dirt (1518)
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); if (mapAdmin) buildEditorUI(); worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; record that this surface map's edits are applied (veil waits for it)
 net.onTileEdit = (o) => applyTileEdit(o);
 net.onBuildingEdit = (o) => applyBuildingEdit(o);
 net.onNpcEdit = (o) => applyNpcEdit(o);
@@ -3293,7 +3293,8 @@ bankBody.addEventListener("touchend", (e) => {
   if (td.moved) { const t = e.changedTouches[0], el = document.elementFromPoint(t.clientX, t.clientY), zone = el && el.closest("[data-zone]");
     if (zone && zone.dataset.zone === "vault" && td.src === "bag") deposit(td.id, itemCount(td.id));
     else if (zone && zone.dataset.zone === "bag" && td.src === "vault") withdraw(td.id, inv.bank[td.id] || 0); }
-  setTimeout(() => { bankDragged = false; }, 60); // let the suppressed click pass before re-enabling tap
+  else { bankMove(td.src, td.id); }  // a TAP (no drag) moves the whole stack — mobile can't rely on the synthetic click (touch-action:none)
+  bankDragged = true; setTimeout(() => { bankDragged = false; }, 60); // suppress the trailing synthetic click so a tap doesn't double-move
 });
 
 // on-screen mobile buttons
