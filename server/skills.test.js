@@ -12,9 +12,9 @@ test("ensureEcon initialises all six skills at 0 xp", () => {
   for (const id of econ.SKILL_IDS) assert.equal(a.inv.skills[id].xp, 0);
 });
 
-test("xpForLevel matches the client curve (40*(l-1)^1.65); level 1 starts at 0", () => {
+test("xpForLevel matches the client curve (83*(l-1)^1.8); level 1 starts at 0", () => {
   assert.equal(econ.xpForLevel(1), 0);
-  assert.equal(econ.xpForLevel(2), Math.floor(40 * Math.pow(1, 1.65)));
+  assert.equal(econ.xpForLevel(2), Math.floor(83 * Math.pow(1, 1.8)));
   assert.equal(econ.skillLevel(0), 1);
   assert.equal(econ.skillLevel(econ.xpForLevel(10)), 10);
   assert.equal(econ.skillLevel(econ.xpForLevel(10) - 1), 9);

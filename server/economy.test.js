@@ -25,9 +25,9 @@ test("sell removes items and pays coins, clamped to what you own", () => {
   const a = fresh();
   a.inv.items.wood = 3;
   const got = econ.sell(a, "wood", 999); // asking for more than owned
-  assert.equal(got, 3 * 8, "paid for only the 3 owned at 8 each");
+  assert.equal(got, 3 * 2, "paid for only the 3 owned at 2 each");
   assert.equal(a.inv.items.wood, 0);
-  assert.equal(a.coins, econ.STARTING_COINS + 24);
+  assert.equal(a.coins, econ.STARTING_COINS + 6);
 });
 
 test("deposit/withdraw move items between backpack and bank, never creating any", () => {

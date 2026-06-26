@@ -1106,8 +1106,9 @@ export class Renderer {
         for (const [dx, dy, rr] of fr) this._calyx(X + dx * z, Y + (dy - rr * 0.82) * z, z, rr * z * 0.62, "#3f8f33"); // organic green calyx on TOP
       } else for (const [dx, dy] of [[0, 0.5], [-1.5, 1], [1.5, 1]]) B(dx, dy, 2 + frac * 2, leaf, 0.09, true); // growing bush
     }
-    const ht = this.env && this.env.target;
-    if (c.ripeAt && ht && ht.x === gx && ht.y === gy) { // countdown shows ONLY on the hovered/aimed crop, not every crop
+    const e = this.env, ht = e && e.target;
+    const overCrop = e && e.mx != null && Math.abs(e.mx - cx) < 14 * z && e.my > cy - 30 * z && e.my < cy + 6 * z; // cursor over the plant's drawn BODY (tall crops' tile-pick misses the base, so this catches the leaves)
+    if (c.ripeAt && ((ht && ht.x === gx && ht.y === gy) || overCrop)) { // countdown on the hovered crop (tile aim OR body hover)
       const rem = c.ripeAt - Date.now(), ctx = this.ctx, ly = cy - 20 * z;
       const lbl = rem <= 0 ? "✓ Ready" : `${Math.floor(rem / 60000)}m ${Math.floor((rem % 60000) / 1000)}s`;
       ctx.font = `${Math.max(9, Math.round(8.5 * z))}px monospace`; ctx.textAlign = "center";

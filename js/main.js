@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=64";
 import { Camera, gridToWorld } from "./iso.js?v=64";
-import { Renderer } from "./render.js?v=93";
+import { Renderer } from "./render.js?v=96";
 import { Net } from "./net.js?v=64";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
@@ -1714,6 +1714,7 @@ function update(dt) {
   // targeting — only show the floor cursor for mouse input, not touch
   const tt = targetTile();
   env.target = tt;
+  env.mx = mouse.x; env.my = mouse.y; // raw cursor (CSS px) so the crop timer can hit-test the plant's drawn body, not just its base tile
   env.showTarget = !pointerTouch;
   const tool = TOOLS[selectedTool].id;
   env.targetValid = inRange(tt.x, tt.y) && activeWorld.inBounds(tt.x, tt.y) && validForTool(tool, tt);
