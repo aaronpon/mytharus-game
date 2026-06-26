@@ -831,9 +831,9 @@ export class Renderer {
       return;
     }
     if (p.type === "window") {
-      const ctx = this.ctx, H = 16;
-      this.box(cx, cy, z, H, "#cbb288", 1, true);             // wall around the window
-      const wy = cy - 11 * z, ww = 10 * z, wh = 9 * z;
+      const ctx = this.ctx, H = 7;
+      this.box(cx, cy, z, H, "#cbb288", 1, true);             // low wall around the window (matches the room border, not a tall block)
+      const wy = cy - 4.5 * z, ww = 8 * z, wh = 5 * z;
       const g = ctx.createLinearGradient(cx, wy - wh / 2, cx, wy + wh / 2);
       g.addColorStop(0, "#d4ecf6"); g.addColorStop(1, "#6fa6c4");
       ctx.fillStyle = g; ctx.fillRect(cx - ww / 2, wy - wh / 2, ww, wh);   // glass
@@ -845,8 +845,8 @@ export class Renderer {
     }
     if (p.type === "painting") {
       const ctx = this.ctx;
-      this.box(cx, cy, z, 16, "#d8c3a0", 1, true);            // wall
-      const py = cy - 9 * z, pw = 8 * z, ph = 7 * z;
+      this.box(cx, cy, z, 7, "#d8c3a0", 1, true);            // low wall (matches the room border)
+      const py = cy - 4.5 * z, pw = 6 * z, ph = 4.5 * z;
       ctx.fillStyle = "#8a6038"; ctx.fillRect(cx - pw / 2 - 1.5 * z, py - ph / 2 - 1.5 * z, pw + 3 * z, ph + 3 * z); // frame
       const g = ctx.createLinearGradient(cx, py - ph / 2, cx, py + ph / 2);
       g.addColorStop(0, "#7fb6e0"); g.addColorStop(0.6, "#a7d08a"); g.addColorStop(1, "#5a8a4a"); // little landscape
@@ -856,12 +856,12 @@ export class Renderer {
     }
     if (p.type === "lamp") {
       const ctx = this.ctx;
-      this.box(cx, cy, z, 16, "#cbb288", 1, true);            // wall
+      this.box(cx, cy, z, 7, "#cbb288", 1, true);            // low wall (matches the room border)
       const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 5);
-      const gy = cy - 9 * z, gl = ctx.createRadialGradient(cx, gy, 0, cx, gy, 12 * z);
+      const gy = cy - 4.5 * z, gl = ctx.createRadialGradient(cx, gy, 0, cx, gy, 12 * z);
       gl.addColorStop(0, `rgba(255,214,140,${0.5 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
       ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, gy, 12 * z, 0, 7); ctx.fill(); // warm glow
-      this.box(cx, cy - 6 * z, z, 2, "#5a4632", 0.3, true);   // bracket
+      this.box(cx, cy - 5 * z, z, 2, "#5a4632", 0.3, true);   // bracket
       ctx.fillStyle = "#ffe7a8"; ctx.beginPath(); ctx.arc(cx, gy, 2.4 * z, 0, 7); ctx.fill(); // flame/bulb
       return;
     }
