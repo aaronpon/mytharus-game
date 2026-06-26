@@ -150,6 +150,15 @@ const COSMETICS = {
   ],
 };
 
+// Tunable helmet config (the cosmetic-editor.html tool edits this live via r.helmetCfg).
+// These defaults reproduce the v=109 helmet EXACTLY when no helmetCfg is set.
+export const DEFAULT_HELMET_CFG = {
+  dome:  { on: true, rxu: 11, ryu: 8.5, baseY: 16 },           // rounded crown (rxu≈32*0.34=10.88 covers the head)
+  neck:  { on: true, y: 15, halfW: 5.5 },                       // iso "V" collar below the head
+  visor: { fxOff: 4.2, vw: 3.9, browY: 20, slitY: 19, slitH: 2.4, eyeY: 18.5, bars: 5 }, // grilled visor on the front
+  crest: { on: true },                                          // steel (tier 3) crest spike
+};
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -1566,20 +1575,22 @@ export class Renderer {
   // `facing` lines the visor up with the front-facing quadrant where _face draws the eyes.
   _helmet(cx, by, z, tier, facing) {
     const pal = GEAR_PAL[tier] || GEAR_PAL[2], base = pal[0], dark = pal[1], lite = pal[2], ctx = this.ctx;
-    this._dome(cx, by - 16 * z, z, 11, 8.5, base);             // rounded helm dome — rxu 11 ≈ the head's top half-width (32*0.34=10.88z) so it FULLY covers the head (no metal-top edge poking out as a plate)
-    { const ny = by - 15 * z; ctx.strokeStyle = dark; ctx.lineWidth = Math.max(2, z * 1.1); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(cx - 5.5 * z, ny - 1 * z); ctx.lineTo(cx, ny + 1.6 * z); ctx.lineTo(cx + 5.5 * z, ny - 1 * z); ctx.stroke(); } // neck guard: an iso collar "V" BELOW the head (a stroke, not a box -> no flat plate)
+    const C = this.helmetCfg || DEFAULT_HELMET_CFG;            // live-tunable via cosmetic-editor.html (r.helmetCfg)
+    if (C.dome && C.dome.on) this._dome(cx, by - C.dome.baseY * z, z, C.dome.rxu, C.dome.ryu, base); // rounded crown
+    if (C.neck && C.neck.on) { const ny = by - C.neck.y * z, hw = C.neck.halfW * z; ctx.strokeStyle = dark; ctx.lineWidth = Math.max(2, z * 1.1); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(cx - hw, ny - 1 * z); ctx.lineTo(cx, ny + 1.6 * z); ctx.lineTo(cx + hw, ny - 1 * z); ctx.stroke(); } // iso "V" collar below the head
     if (facing === 1 || facing === 3) {                         // facing away -> back of the helm: a centre seam ridge
       ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1.2, z * 0.6); ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(cx, by - 23 * z); ctx.lineTo(cx, by - 16.5 * z); ctx.stroke();
     } else {                                                    // facing the camera -> grilled visor over the face
-      const dir = facing === 2 ? 1 : -1, fx = cx + dir * 4.2 * z, vw = 3.9 * z;
-      ctx.fillStyle = lite;                 ctx.fillRect(fx - vw, by - 20 * z, vw * 2, 1.0 * z);   // bright brow ridge
-      ctx.fillStyle = hexScale(base, 0.22); ctx.fillRect(fx - vw, by - 19 * z, vw * 2, 2.4 * z);   // dark recessed EYE SLIT
-      ctx.fillStyle = "#e4eef4"; ctx.fillRect(fx - 2.4 * z, by - 18.5 * z, 1.7 * z, 1.3 * z); ctx.fillRect(fx + 0.7 * z, by - 18.5 * z, 1.7 * z, 1.3 * z); // eyes glinting in the slit
+      const V = C.visor, dir = facing === 2 ? 1 : -1, fx = cx + dir * V.fxOff * z, vw = V.vw * z;
+      ctx.fillStyle = lite;                 ctx.fillRect(fx - vw, by - V.browY * z, vw * 2, 1.0 * z);   // bright brow ridge
+      ctx.fillStyle = hexScale(base, 0.22); ctx.fillRect(fx - vw, by - V.slitY * z, vw * 2, V.slitH * z); // dark recessed EYE SLIT
+      ctx.fillStyle = "#e4eef4"; ctx.fillRect(fx - 2.4 * z, by - V.eyeY * z, 1.7 * z, 1.3 * z); ctx.fillRect(fx + 0.7 * z, by - V.eyeY * z, 1.7 * z, 1.3 * z); // eyes glinting in the slit
       ctx.strokeStyle = hexScale(base, 0.42); ctx.lineWidth = Math.max(1.3, z * 0.7);             // breathing GRILL: vertical slits over the mouth/jaw
-      for (let i = -2; i <= 2; i++) { const gx = fx + i * 1.55 * z; ctx.beginPath(); ctx.moveTo(gx, by - 16.4 * z); ctx.lineTo(gx, by - 18 * z); ctx.stroke(); }
+      const nb = Math.max(1, V.bars | 0), half = (nb - 1) / 2;
+      for (let i = 0; i < nb; i++) { const gx = fx + (i - half) * 1.55 * z; ctx.beginPath(); ctx.moveTo(gx, by - 16.4 * z); ctx.lineTo(gx, by - 18 * z); ctx.stroke(); }
     }
-    if (tier === 3) { ctx.fillStyle = lite; ctx.beginPath(); ctx.moveTo(cx, by - 27.5 * z); ctx.lineTo(cx + 1.7 * z, by - 24 * z); ctx.lineTo(cx - 1.7 * z, by - 24 * z); ctx.closePath(); ctx.fill(); } // steel crest on the dome
+    if (tier === 3 && C.crest && C.crest.on) { ctx.fillStyle = lite; ctx.beginPath(); ctx.moveTo(cx, by - 27.5 * z); ctx.lineTo(cx + 1.7 * z, by - 24 * z); ctx.lineTo(cx - 1.7 * z, by - 24 * z); ctx.closePath(); ctx.fill(); } // steel crest
   }
 
   // wielded sword, unique per tier (bronze / iron / steel)
