@@ -1474,7 +1474,7 @@ export class Renderer {
     const drawHeld = () => {
       if (pl.equip && pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
       else if ((!heldTool || heldTool === "hand") && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, ang); // sword stays out while swinging
-      else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, ang, pl.pickTier);              // tool stays in hand while using it; pick head tinted by tier
+      else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, ang, (pl.equip && pl.equip.tier) || pl.pickTier); // tool stays in hand; pick head tinted by the HELD tier
       // bare fist with no weapon -> nothing drawn (just the punch)
     };
     if (side === -1) { const c2 = this.ctx; c2.save(); c2.translate(hx, hy); c2.scale(-1, 1); c2.translate(-hx, -hy); drawHeld(); c2.restore(); } // held in the LEFT hand (facing west/up) -> mirror so the tool faces the right way

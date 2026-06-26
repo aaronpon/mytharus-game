@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=64";
 import { Camera, gridToWorld } from "./iso.js?v=64";
-import { Renderer } from "./render.js?v=97";
+import { Renderer } from "./render.js?v=100";
 import { Net } from "./net.js?v=97";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
@@ -407,12 +407,14 @@ function gatherDur(kind, prop) {
   let base = GATHER_BASE[kind] || 2.0;
   if (kind === "stone" && prop && prop.ore) base = GATHER_BASE[prop.ore] || base; // coal/iron/gold mine slower
   const skill = kind === "wood" ? "woodcutting" : kind === "stone" ? "mining" : "farming";
-  const speed = 1 + lvl(skill) * 0.018 + (player.pickTier || 0) * 0.25; // skill + (future) pickaxe tier
+  const heldPick = (player.equip && player.equip.tool === "pick") ? (player.equip.tier || player.pickTier || 0) : 0;
+  const ptier = kind === "stone" ? heldPick : (player.pickTier || 0); // mining speed follows the pickaxe you're HOLDING
+  const speed = 1 + lvl(skill) * 0.018 + ptier * 0.25;
   // Floor matches the server's 1s gather cap (GATHER_COOLDOWN_MS): a chop never finishes
   // faster than the server will credit it, so a fast high-level gatherer can't "chop but
   // get nothing". The server stays the hard authority; this just keeps the client honest.
   let dur = Math.max(1.0, base / speed);
-  if (kind === "stone" && (player.pickTier || 0) <= 1) dur *= 2; // base (bronze) pickaxe mines at HALF speed — upgrade to iron/steel for faster mining
+  if (kind === "stone" && ptier <= 1) dur *= 2; // bronze (or no pick) mines at HALF speed — hold iron/steel for faster mining
   return dur;
 }
 function startGather(x, y, kind) {
@@ -652,7 +654,7 @@ function hotbarDrop(data, slot) {
   if (typeof data !== "string") return;
   if (data.startsWith("tool:")) { const id = data.slice(5); hotbarSlots.forEach((s, i) => { if (s === id) hotbarSlots[i] = null; }); hotbarSlots[slot] = id; } // a tool lives in ONE slot
   else if (data.startsWith("seed:") || data.startsWith("s_")) { const crop = data.startsWith("seed:") ? data.slice(5) : data.slice(2); if (!CROPS[crop]) return; const key = "seed:" + crop; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a seed type lives in ONE slot
-  else if (data.startsWith("pick:")) { const t = +data.slice(5); if (!PICKS[t - 1]) return; econAct("econ_equipgear", { kind: "pick", idx: t - 1 }, () => setEquipped("pick", t)); player.tools.pick = true; hotbarSlots.forEach((s, i) => { if (s === "pick") hotbarSlots[i] = null; }); hotbarSlots[slot] = "pick"; } // pickaxe gear -> equip that tier + put the pick tool in the bar (the pick is both gear and a hotbar tool)
+  else if (data.startsWith("pick:")) { const t = +data.slice(5); if (!PICKS[t - 1]) return; player.tools.pick = true; const key = "pick:" + t; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // each pickaxe TIER is its own slot (bronze/iron/steel coexist); the one you HOLD gives the mining boost
   else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
   else return;
   saveHotbarSlots(); buildHotbar();
@@ -789,7 +791,7 @@ function selectSlot(slot) {
   selectedSlot = slot;
   if (t.id === "seed" && t.crop) inv.selectedSeed = t.crop; // a seed slot makes ITS crop the active one to plant
   selectedTool = TOOLS.findIndex((x) => x.id === t.id);
-  player.equip = { kind: "tool", tool: t.id };
+  player.equip = { kind: "tool", tool: t.id, tier: t.tier || 0 }; // tier carries the HELD pickaxe's mining boost (client-side; no gear-toggle round-trip)
   updateHotbar();
 }
 function ownedSlots() { return hotbarSlots.map((id, i) => i).filter((i) => !!slotTool(i)); } // slot indices that hold a usable tool/seed (for scroll-cycling)
@@ -1810,6 +1812,7 @@ const slotTool = (slot) => { // the usable tool/seed in a slot (null = empty/uno
     const crop = id.startsWith("seed:") ? id.slice(5) : inv.selectedSeed;
     return CROPS[crop] ? { id: "seed", crop, ico: "🌱", lbl: CROPS[crop].name + " seed" } : null;
   }
+  if (id.startsWith("pick:")) { const t = +id.slice(5); return (PICKS[t - 1] && (inv.picksOwned || []).includes(t)) ? { id: "pick", tier: t, lbl: PICKS[t - 1].name } : null; } // per-tier pickaxe slot — the held tier is the mining boost
   return (id === "hand" || player.tools[id]) ? TOOLS.find((t) => t.id === id) : null;
 };
 function buildHotbar() {
@@ -1821,7 +1824,7 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = tool ? `<img src="${tool.id === "seed" ? "img/items/seed.png" : (TOOL_ICONS[tool.id] || "")}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // seed slots show the POUCH icon (consistent with the inventory); the crop is read from the count + hover title; empty slot = blank
+    const ico = tool ? `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png") : (TOOL_ICONS[tool.id] || ""))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // seed=pouch, pick=its tier icon (pick/pick2/pick3); empty slot = blank
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
@@ -2482,13 +2485,13 @@ function renderInventory() {
   const cell = (ico, name, qty, kind, id) => ({ key: kind + ":" + id, html: invItem(ico, name, qty, kind, id) });
   const stacks = []; // {key, html}
   // owned tools — draggable to the hotbar AND reorderable within the pack
-  for (const id of ["axe", "pick", "rod", "hoe", "can"]) if (player.tools[id])
+  for (const id of ["axe", "rod", "hoe", "can"]) if (player.tools[id] && !hotbarSlots.includes(id)) // picks are per-tier (below); hide a tool that's already on the hotbar
     stacks.push({ key: "tool:" + id, html: `<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-key="tool:${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="border-radius:5px"></div></div>` });
   // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
   const eqSlot = (kind, label, tier, arr, emoji) => {
     const g = tier > 0 && arr[tier - 1];
     const eqIco = g ? gearIco(kind, tier) : `<span class="eq-ph">${emoji}</span>`;
-    return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="No ${label} equipped — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${eqIco}</div><div class="eq-lbl">${g ? arr[tier - 1].name : "No " + label}</div></div>`;
+    return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="Empty ${label} slot — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${eqIco}</div><div class="eq-lbl">${g ? arr[tier - 1].name : ""}</div></div>`;
   };
   const equipHtml = `<div class="inv-section-title">Worn</div><div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("helmet", "helmet", player.helmetTier, HELMETS, "⛑️")}${eqSlot("body", "chestplate", player.bodyTier, BODIES, "🛡️")}${eqSlot("legs", "leggings", player.legsTier, LEGS, "👖")}</div>`;
   // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
@@ -2496,8 +2499,8 @@ function renderInventory() {
   for (const t of (inv.helmetsOwned || [])) if (HELMETS[t - 1] && player.helmetTier !== t) stacks.push(cell(ARMOR_IMG("helmet", t), HELMETS[t - 1].name, "", "helmet", t));
   for (const t of (inv.bodiesOwned || [])) if (BODIES[t - 1] && player.bodyTier !== t) stacks.push(cell(ARMOR_IMG("body", t), BODIES[t - 1].name, "", "body", t));
   for (const t of (inv.legsOwned || [])) if (LEGS[t - 1] && player.legsTier !== t) stacks.push(cell(ARMOR_IMG("legs", t), LEGS[t - 1].name, "", "legs", t));
-  for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) stacks.push(cell(PICK_IMG(t), PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), "", "pick", t));
-  for (const c of SEED_ORDER) if (inv.seeds[c] > 0) stacks.push(cell(SEED_ICO, CROPS[c].name + " seed", inv.seeds[c], "seed", c));
+  for (const t of (inv.picksOwned || [])) if (PICKS[t - 1] && !hotbarSlots.includes("pick:" + t)) stacks.push(cell(PICK_IMG(t), PICKS[t - 1].name, "", "pick", t)); // hide a pickaxe that's already on the hotbar
+  for (const c of SEED_ORDER) if (inv.seeds[c] > 0 && !hotbarSlots.includes("seed:" + c)) stacks.push(cell(SEED_ICO, CROPS[c].name + " seed", inv.seeds[c], "seed", c)); // hide a seed that's already on the hotbar
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) stacks.push(cell(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
   for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) stacks.push(cell("🐟", FISH[f].name, inv.fish[f], "fish", f));
   if (inv.cookedFish) stacks.push(cell("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
@@ -2526,12 +2529,21 @@ function eat(amount, label) { // food now restores HEALTH (energy system removed
   return true;
 }
 function equipInventory(kind, id) {
+  if (kind === "pick") { // pickaxe: add THIS tier to the hotbar + HOLD it (held tier = the mining boost; picks are NOT gear-toggled)
+    const tier = +id; if (!PICKS[tier - 1]) return;
+    player.tools.pick = true;
+    const key = "pick:" + tier;
+    if (!hotbarSlots.includes(key)) { const fe = hotbarSlots.indexOf(null); if (fe >= 0) { hotbarSlots[fe] = key; saveHotbarSlots(); } }
+    buildHotbar();
+    const ps = hotbarSlots.indexOf(key);
+    if (ps >= 0) selectSlot(ps); else { player.equip = { kind: "tool", tool: "pick", tier }; updateHotbar(); } // bar full: still hold it
+    flash(`Holding ${PICKS[tier - 1].name}`); renderInventory(); toggleInventory(false); return;
+  }
   if (GEAR_KINDS[kind] || kind === "armor") { // tap gear in the backpack to equip/unequip (works on mobile)
     const tier = +id, cur = equippedTier(kind);
     const next = cur === tier ? 0 : tier;
     econAct("econ_equipgear", { kind, idx: tier - 1 }, () => setEquipped(kind, next));
     flash(next ? `Equipped ${gearTable(kind)[tier - 1].name}` : `Unequipped ${gearTable(kind)[tier - 1].name}`);
-    if (kind === "pick" && next) { player.tools.pick = true; ensureInHotbar("pick"); buildHotbar(); } // the pickaxe is also the "pick" hotbar tool — drop it on the bar so you can mine right away
     renderInventory(); return;
   }
   if (kind === "seed") { // tap a seed -> drop it on the hotbar (if room) and select it; that crop becomes the active plant
