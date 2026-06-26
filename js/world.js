@@ -507,7 +507,10 @@ export class World {
     const i = this.idx(x, y);
     if (this.ground[i] !== T.TILLED) return false;
     if (this.crops.has(i)) return false;
-    this.crops.set(i, { crop: cropKey, stage: 0, growth: 0, watered: false });
+    // optimistic plantAt/ripeAt so the growth timer shows INSTANTLY (server snapshot confirms/corrects);
+    // 300000ms per stage-day matches the live server (server/index.js GROW_UNIT)
+    const def = CROPS[cropKey], now = Date.now();
+    this.crops.set(i, { crop: cropKey, stage: 0, growth: 0, watered: false, plantAt: now, ripeAt: def ? now + (def.stages - 1) * def.daysPerStage * 300000 : now });
     return true;
   }
 
