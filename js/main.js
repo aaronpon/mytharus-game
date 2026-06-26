@@ -652,6 +652,7 @@ function hotbarDrop(data, slot) {
   if (typeof data !== "string") return;
   if (data.startsWith("tool:")) { const id = data.slice(5); hotbarSlots.forEach((s, i) => { if (s === id) hotbarSlots[i] = null; }); hotbarSlots[slot] = id; } // a tool lives in ONE slot
   else if (data.startsWith("seed:") || data.startsWith("s_")) { const crop = data.startsWith("seed:") ? data.slice(5) : data.slice(2); if (!CROPS[crop]) return; const key = "seed:" + crop; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a seed type lives in ONE slot
+  else if (data.startsWith("pick:")) { const t = +data.slice(5); if (!PICKS[t - 1]) return; econAct("econ_equipgear", { kind: "pick", idx: t - 1 }, () => setEquipped("pick", t)); player.tools.pick = true; hotbarSlots.forEach((s, i) => { if (s === "pick") hotbarSlots[i] = null; }); hotbarSlots[slot] = "pick"; } // pickaxe gear -> equip that tier + put the pick tool in the bar (the pick is both gear and a hotbar tool)
   else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
   else return;
   saveHotbarSlots(); buildHotbar();
@@ -2530,6 +2531,7 @@ function equipInventory(kind, id) {
     const next = cur === tier ? 0 : tier;
     econAct("econ_equipgear", { kind, idx: tier - 1 }, () => setEquipped(kind, next));
     flash(next ? `Equipped ${gearTable(kind)[tier - 1].name}` : `Unequipped ${gearTable(kind)[tier - 1].name}`);
+    if (kind === "pick" && next) { player.tools.pick = true; ensureInHotbar("pick"); buildHotbar(); } // the pickaxe is also the "pick" hotbar tool — drop it on the bar so you can mine right away
     renderInventory(); return;
   }
   if (kind === "seed") { // tap a seed -> drop it on the hotbar (if room) and select it; that crop becomes the active plant
