@@ -363,6 +363,7 @@ export class Renderer {
 
     const z = cam.zoom;
     this.world = world; // expose for _prop neighbour lookups (e.g. connecting fence rails)
+    this.env = env;     // expose for hover-gated UI (crop timers only show on the aimed/hovered tile)
     const wave = env.now || (env.timeMin || 0) * 0.05; // real-time seconds for water animation
     this._now = env.now || 0;
 
@@ -1105,7 +1106,8 @@ export class Renderer {
         for (const [dx, dy, rr] of fr) this._calyx(X + dx * z, Y + (dy - rr * 0.82) * z, z, rr * z * 0.62, "#3f8f33"); // organic green calyx on TOP
       } else for (const [dx, dy] of [[0, 0.5], [-1.5, 1], [1.5, 1]]) B(dx, dy, 2 + frac * 2, leaf, 0.09, true); // growing bush
     }
-    if (c.ripeAt) { // small real-time countdown above the crop (server-authoritative ripeAt)
+    const ht = this.env && this.env.target;
+    if (c.ripeAt && ht && ht.x === gx && ht.y === gy) { // countdown shows ONLY on the hovered/aimed crop, not every crop
       const rem = c.ripeAt - Date.now(), ctx = this.ctx, ly = cy - 20 * z;
       const lbl = rem <= 0 ? "✓ Ready" : `${Math.floor(rem / 60000)}m ${Math.floor((rem % 60000) / 1000)}s`;
       ctx.font = `${Math.max(9, Math.round(8.5 * z))}px monospace`; ctx.textAlign = "center";
@@ -1467,10 +1469,14 @@ export class Renderer {
     const hx = cx + side * (ax + handOut) + fx, hy = by - 2.5 * z + activeBob + handDrop;
     const ang = swinging ? (-1.1 + Math.sin((1 - pl.swingT / pl.swingMax) * Math.PI) * 2.0) : 0.5; // wind-up->strike, else resting
     const heldTool = pl.equip && pl.equip.kind !== "item" ? pl.equip.tool : null;
-    if (pl.equip && pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
-    else if ((!heldTool || heldTool === "hand") && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * ang); // sword stays out while swinging
-    else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, side * ang);                          // tool stays in hand while using it
-    // bare fist with no weapon -> nothing drawn (just the punch)
+    const drawHeld = () => {
+      if (pl.equip && pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
+      else if ((!heldTool || heldTool === "hand") && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, ang); // sword stays out while swinging
+      else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, ang);                          // tool stays in hand while using it
+      // bare fist with no weapon -> nothing drawn (just the punch)
+    };
+    if (side === -1) { const c2 = this.ctx; c2.save(); c2.translate(hx, hy); c2.scale(-1, 1); c2.translate(-hx, -hy); drawHeld(); c2.restore(); } // held in the LEFT hand (facing west/up) -> mirror so the tool faces the right way
+    else drawHeld();
   }
 
   // hairstyle on top of the head (head sits at by-16z, ~7 tall, crown near by-23z)
