@@ -1566,8 +1566,7 @@ export class Renderer {
   // `facing` lines the visor up with the front-facing quadrant where _face draws the eyes.
   _helmet(cx, by, z, tier, facing) {
     const pal = GEAR_PAL[tier] || GEAR_PAL[2], base = pal[0], dark = pal[1], lite = pal[2], ctx = this.ctx;
-    this.box(cx, by - 16 * z, z, 6.5, base, 0.34, true);       // snug helm shell over the head (~head width)
-    this._dome(cx, by - 22.5 * z, z, 6.6, 4.6, base);          // rounded crown (bascinet top) — domes the flat box-top so it reads as a helm, not a capped block
+    this.box(cx, by - 16 * z, z, 7.6, base, 0.34, true);       // helm shell enclosing the head (flat-topped great-helm — no stacked crown/crest on top)
     this.box(cx, by - 16 * z, z, 1.3, dark, 0.42, false);      // slim flared neck guard at the base
     if (facing === 1 || facing === 3) {                         // facing away -> back of the helm: a centre seam ridge
       ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1.2, z * 0.6); ctx.lineCap = "round";
@@ -1580,7 +1579,6 @@ export class Renderer {
       ctx.strokeStyle = hexScale(base, 0.42); ctx.lineWidth = Math.max(1.3, z * 0.7);             // breathing GRILL: vertical slits over the mouth/jaw
       for (let i = -2; i <= 2; i++) { const gx = fx + i * 1.55 * z; ctx.beginPath(); ctx.moveTo(gx, by - 16.4 * z); ctx.lineTo(gx, by - 18 * z); ctx.stroke(); }
     }
-    if (tier === 3) { ctx.fillStyle = lite; ctx.beginPath(); ctx.moveTo(cx, by - 27.5 * z); ctx.lineTo(cx + 1.7 * z, by - 24 * z); ctx.lineTo(cx - 1.7 * z, by - 24 * z); ctx.closePath(); ctx.fill(); } // steel crest
   }
 
   // wielded sword, unique per tier (bronze / iron / steel)
