@@ -466,7 +466,7 @@ export class Renderer {
         const p = world.props[i];
         if (p) ents.push({ d: gx + gy, gx, gy, kind: "prop", data: p });
         const cr = world.crops.get(i);
-        if (cr) ents.push({ d: gx + gy + 0.1, gx, gy, kind: "crop", data: cr });
+        if (cr) ents.push({ d: gx + gy + 0.015, gx, gy, kind: "crop", data: cr }); // below the player/mob/npc tie-break offsets so a character standing ON a crop draws OVER it (not under)
       }
     }
     if (world.bed) ents.push({ d: world.bed.x + world.bed.y, gx: world.bed.x, gy: world.bed.y, kind: "bed" });
@@ -1434,34 +1434,37 @@ export class Renderer {
     // facing side so they sit on the body when turned left/right.
     const walkSw = pl.moving ? Math.sin(pl.animT * 9) * 4 * z : 0;
     const fx = pl.facing === 2 ? 2 * z : pl.facing === 1 ? -2 * z : 0;
+    const side = (pl.facing === 1 || pl.facing === 3) ? -1 : 1; // facing left/up -> the active (item-holding) arm is on screen-left
     const ax = 8.5 * z;
     let rLift = -walkSw, swinging = false;
-    if (pl.swingT > 0 && pl.swingMax) { // mid-swing: right arm rises with the strike
+    if (pl.swingT > 0 && pl.swingMax) { // mid-swing: the active arm rises with the strike
       const p = 1 - pl.swingT / pl.swingMax;
       rLift = -Math.sin(p * Math.PI) * 7 * z - 2 * z;
       swinging = true;
     }
+    // the ACTIVE arm (on the facing side) carries the swing/walk bob the held item follows; the OTHER arm
+    // does the opposite-phase walk bob. This keeps the item glued to its hand in EVERY facing (incl. walking west).
+    const activeBob = rLift, leftBob = side === 1 ? walkSw : activeBob, rightBob = side === 1 ? activeBob : walkSw;
     // armour covers the arms too: armoured sleeves (tier colour); the hands stick out a bit
     // (lower + outward) so they read as hands, with a darker bracer at the wrist when armoured
     const armCol = pl.armorTier > 0 ? (["#b87333", "#c8ccd0", "#9aa6b4"][pl.armorTier - 1] || "#c8ccd0") : sleeve;
     const brac = pl.armorTier > 0 ? (["#8a5526", "#9aa0a6", "#71808e"][pl.armorTier - 1] || "#9aa0a6") : sleeve;
     const handOut = 1.7 * z, handDrop = 2.6 * z;
-    this.box(cx - ax + fx, by - 2 * z + walkSw, z, 10, armCol, 0.12, true);                          // left sleeve
-    if (pl.armorTier > 0) this.box(cx - ax + fx, by - 1 * z + walkSw, z, 2.4, brac, 0.12, true);     // left wrist bracer
-    this.box(cx - ax - handOut + fx, by - 2 * z + walkSw + handDrop, z, 3.4, skin, 0.12, true);      // left hand (sticks out)
-    this.box(cx + ax + fx, by - 2 * z + rLift, z, 10, armCol, 0.12, true);                           // right sleeve
-    if (pl.armorTier > 0) this.box(cx + ax + fx, by - 1 * z + rLift, z, 2.4, brac, 0.12, true);      // right wrist bracer
-    this.box(cx + ax + handOut + fx, by - 2 * z + rLift + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
+    this.box(cx - ax + fx, by - 2 * z + leftBob, z, 10, armCol, 0.12, true);                          // left sleeve
+    if (pl.armorTier > 0) this.box(cx - ax + fx, by - 1 * z + leftBob, z, 2.4, brac, 0.12, true);     // left wrist bracer
+    this.box(cx - ax - handOut + fx, by - 2 * z + leftBob + handDrop, z, 3.4, skin, 0.12, true);      // left hand (sticks out)
+    this.box(cx + ax + fx, by - 2 * z + rightBob, z, 10, armCol, 0.12, true);                          // right sleeve
+    if (pl.armorTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
+    this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
     this.box(cx, by - 16 * z, z, 7, skin, 0.34, true); // head
     this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair);
 
     // face
     this._face(cx, by, z, pl.facing);
 
-    // ---- held tool / item, anchored to the (right) hand. The SWING animates whatever is EQUIPPED
-    // (so the held item stays in hand while attacking), and `side` mirrors it for the facing dir. ----
-    const side = (pl.facing === 1 || pl.facing === 3) ? -1 : 1; // mirror to the correct hand side: left + up face away
-    const hx = cx + side * 8.5 * z + fx, hy = by - 2.5 * z + rLift + handDrop;
+    // ---- held tool / item, glued to the ACTIVE hand (the swing animates whatever is EQUIPPED, and the
+    // item rides that hand's bob in every facing so it never detaches while walking) ----
+    const hx = cx + side * (ax + handOut) + fx, hy = by - 2.5 * z + activeBob + handDrop;
     const ang = swinging ? (-1.1 + Math.sin((1 - pl.swingT / pl.swingMax) * Math.PI) * 2.0) : 0.5; // wind-up->strike, else resting
     const heldTool = pl.equip && pl.equip.kind !== "item" ? pl.equip.tool : null;
     if (pl.equip && pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
