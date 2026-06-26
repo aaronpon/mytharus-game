@@ -177,17 +177,24 @@ model carries over directly.
   (limits + cold reserve behind it)     |  -> risk checks/KYC -> sign+broadcast tx
 ```
 
-- **Bond is an in-game item** (server-authoritative, like any other), with a fixed peg:
-  `1 Bond = N tokens` (start FIXED to avoid an internal oracle; revisit later).
-- **Deposit (token → Bonds):** user sends tokens to a unique per-user deposit address (or
-  a shared address with a memo/tag); a **watcher** service confirms the tx after N
-  confirmations and **credits Bonds** to the account exactly once (keyed by tx hash =
-  idempotency; never re-credit). Credit = server economy `give(acct,'bond',qty)`.
-- **Withdraw (Bonds → token):** user burns Bonds in-game → a **withdrawal request** goes
-  to a queue. Risk checks run (limits, velocity, KYC threshold, manual review for large
-  amounts). A **signing service** (isolated, key in KMS/HSM) signs and broadcasts the
-  transfer from the hot wallet; the request is marked paid (idempotent by request id +
-  nonce so a retry can't double-pay).
+- **Bond = a LIMITED-SUPPLY in-game item, FLOATING price, NO fixed peg** (per user
+  2026-06-26). We control total Bond issuance — that scarcity is the economic lever AND a
+  hard cap on bridgeable value. The Bond floats on BOTH sides via two order books (the
+  markets self-discover price → **no oracle needed**):
+  - **Bond ↔ gold:** the Grand Exchange (in-game order book). Floating gold price.
+  - **Bond ↔ token-credit:** a parallel token-denominated order book. Floating token price.
+- **token-credit** = a 1:1, custody-backed, in-game balance representing the on-chain token.
+  This keeps the chain OUT of the hot path: only DEPOSIT/WITHDRAW touch the chain; all
+  trading (Bond↔gold, Bond↔token-credit) is fast/cheap off-chain order books. So the Bond is
+  the bridge ASSET; token-credit is the bridge's on-chain-backed unit.
+- **Deposit (token → token-credit):** user sends tokens to the bridge address; a **watcher**
+  confirms after N confirmations and credits token-credit exactly once (keyed by tx hash =
+  idempotency). They then BUY Bonds on the Bond↔token-credit book at the floating rate (or
+  hold token-credit).
+- **Withdraw (token-credit → token):** user sells Bonds for token-credit (floating), then
+  requests a withdrawal → queue → risk checks (limits, velocity, KYC threshold, manual
+  review) → the **signing service** (isolated, key in KMS/HSM) broadcasts the token transfer;
+  idempotent by request id + nonce so a retry can't double-pay.
 - **Custody:** **hot wallet** holds only a small operating float (covers expected daily
   withdrawals); the bulk sits in **cold/multisig** and is topped up manually. Caps the
   blast radius of a hot-key compromise.
@@ -232,10 +239,15 @@ model carries over directly.
   then cashing out via Bonds is a real attack — keep buy limits, self-trade rejection, and
   monitoring.
 
-**E. Value/oracle risk**
-- Start with a **fixed Bond↔token peg** (no internal oracle to manipulate). The market sets
-  the token's fiat value externally; we don't price it in-game. If we ever float
-  coins↔Bonds, that's a new oracle attack surface — defer.
+**E. Floating-market risk (peg → FLOATING, per product decision 2026-06-26)**
+- Both Bond prices are **market-discovered** (the two order books), so there is **no price
+  oracle to manipulate** — actually safer than a peg in the oracle dimension. The risk moves
+  to **manipulating a thin, limited-supply market**: cornering (buy up the limited Bond
+  supply), wash trading to move the price then cash out, pump-and-dump. Mitigations:
+  per-account Bond position + buy limits on BOTH books, self/linked-account trade rejection,
+  price-band circuit breakers, volume/velocity monitoring + audit log, and the **supply
+  lever** (issue more Bonds to break a squeeze). Bonus safety property: the limited Bond
+  supply also CAPS the maximum token drainable via the bridge at any moment.
 
 **F. Operational security & monitoring**
 - Separate signer host; allow-listed RPC (run our own node or a reputable provider with
@@ -320,7 +332,11 @@ model carries over directly.
 3. **Bridge direction:** one-way in (cash/token → Bonds → in-game value only, RS-style, far
    lower legal risk) vs **two-way** (also Bonds → token withdrawal). Two-way is what enables
    real cash-out and carries the real risk — confirm you want it.
-4. **Peg:** fixed `1 Bond = N tokens` (recommended start) vs floating.
+4. **Peg:** RESOLVED → **FLOATING** (user 2026-06-26: "the bond should have a floating price
+   between in-game gold and the token; we can limit the number of bonds"). Both sides are
+   order books; limited supply is the lever. Remaining sub-question: **issuance policy** —
+   how many Bonds exist and how they enter circulation (minted to treasury and sold for
+   token-credit? for gold? a fixed cap?).
 5. **Jurisdiction** for the legal review (drives KYC/AML obligations).
 6. **Token economics:** fixed supply vs mint-on-bridge (recommend fixed supply).
 
