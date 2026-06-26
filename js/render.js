@@ -2132,31 +2132,32 @@ export class Renderer {
     ctx.translate(ox, oy);
     ctx.rotate(angle);
     const len = 15 * z;
-    if (tool === "can") {
-      ctx.fillStyle = "#8aa0b2"; ctx.fillRect(-4 * z, -9 * z, 9 * z, 9 * z);
-      ctx.fillStyle = "#9fb3c4"; ctx.fillRect(4 * z, -8 * z, 6 * z, 2.2 * z);
-      ctx.strokeStyle = "rgba(20,40,40,0.3)"; ctx.lineWidth = 1; ctx.strokeRect(-4 * z, -9 * z, 9 * z, 9 * z);
+    const wood = "#7a4f2a", woodHi = "#9c6c3a", steel = "#b9c0c7", steelHi = "#e6eaee", steelLo = "#878e96";
+    const handle = (w = 2.2) => { ctx.fillStyle = wood; ctx.fillRect(-w * z, -len, 2 * w * z, len); ctx.fillStyle = woodHi; ctx.fillRect(-w * z, -len, w * 0.8 * z, len); }; // 2-tone shaft
+    if (tool === "can") { // watering can: lit body + shaded spout
+      ctx.fillStyle = steel; ctx.fillRect(-4 * z, -9 * z, 9 * z, 9 * z); ctx.fillStyle = steelHi; ctx.fillRect(-4 * z, -9 * z, 3.2 * z, 9 * z);
+      ctx.fillStyle = steelLo; ctx.fillRect(4 * z, -8 * z, 6 * z, 2.4 * z); ctx.restore(); return;
+    }
+    if (tool === "seed") { // seed pouch
+      ctx.fillStyle = "#8a6a3a"; ctx.beginPath(); ctx.arc(0, -4 * z, 4.6 * z, 0, 7); ctx.fill();
+      ctx.fillStyle = "#b58a4a"; ctx.beginPath(); ctx.arc(-1.6 * z, -5 * z, 2.3 * z, 0, 7); ctx.fill();
+      ctx.fillStyle = "#6fce58"; ctx.fillRect(-1.4 * z, -9 * z, 2.8 * z, 3 * z); ctx.restore(); return;
+    }
+    if (tool === "rod") { // fishing rod: tapered shaft + line
+      ctx.strokeStyle = wood; ctx.lineWidth = 2.6 * z; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(1.5 * z, -len - 4 * z); ctx.stroke();
+      ctx.strokeStyle = "rgba(235,235,235,0.65)"; ctx.lineWidth = Math.max(1, 0.8 * z); ctx.beginPath(); ctx.moveTo(1.5 * z, -len - 4 * z); ctx.lineTo(6 * z, -2 * z); ctx.stroke();
       ctx.restore(); return;
     }
-    if (tool === "seed") {
-      ctx.fillStyle = "#6e4a28"; ctx.beginPath(); ctx.arc(0, -4 * z, 4.6 * z, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#6fce58"; ctx.fillRect(-1.4 * z, -9 * z, 2.8 * z, 3 * z);
-      ctx.restore(); return;
-    }
-    ctx.strokeStyle = "#6e4a28"; ctx.lineWidth = 3 * z;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.stroke();
-    if (tool === "axe") {
-      ctx.fillStyle = "#cfd3d6";
-      ctx.beginPath();
-      ctx.moveTo(0, -len); ctx.lineTo(7 * z, -len + 1.5 * z); ctx.lineTo(7 * z, -len + 8 * z); ctx.lineTo(0, -len + 6.5 * z);
-      ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = "rgba(20,40,40,0.3)"; ctx.lineWidth = 1; ctx.stroke();
-    } else if (tool === "pick") {
-      ctx.strokeStyle = "#cfd3d6"; ctx.lineWidth = 3 * z;
-      ctx.beginPath(); ctx.moveTo(-7 * z, -len + 4 * z); ctx.quadraticCurveTo(0, -len - 1.5 * z, 7 * z, -len + 4 * z); ctx.stroke();
-    } else { // hoe / generic blade
-      ctx.fillStyle = "#cfd3d6";
-      ctx.fillRect(-1.4 * z, -len, 7 * z, 3.2 * z);
+    handle();
+    if (tool === "axe") { // faceted steel head (lit + base facet)
+      ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(0, -len + 1 * z); ctx.lineTo(8 * z, -len + 2 * z); ctx.lineTo(7 * z, -len + 9 * z); ctx.lineTo(0, -len + 6.5 * z); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = steelHi; ctx.beginPath(); ctx.moveTo(0, -len + 1 * z); ctx.lineTo(8 * z, -len + 2 * z); ctx.lineTo(5 * z, -len + 3.6 * z); ctx.lineTo(0, -len + 3 * z); ctx.closePath(); ctx.fill();
+    } else if (tool === "pick") { // faceted pick head
+      ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(-8 * z, -len + 5 * z); ctx.lineTo(0, -len - 1.5 * z); ctx.lineTo(8 * z, -len + 5 * z); ctx.lineTo(7 * z, -len + 3 * z); ctx.lineTo(0, -len + 1 * z); ctx.lineTo(-7 * z, -len + 3 * z); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = steelHi; ctx.beginPath(); ctx.moveTo(0, -len - 1.5 * z); ctx.lineTo(8 * z, -len + 5 * z); ctx.lineTo(7 * z, -len + 3 * z); ctx.lineTo(0, -len + 1 * z); ctx.closePath(); ctx.fill();
+    } else { // hoe / generic — L-shaped blade
+      ctx.fillStyle = steel; ctx.fillRect(-1.4 * z, -len, 7 * z, 3 * z); ctx.fillStyle = steelHi; ctx.fillRect(-1.4 * z, -len, 7 * z, 1.2 * z);
+      ctx.fillStyle = steelLo; ctx.fillRect(4.2 * z, -len, 2.6 * z, 5 * z);
     }
     ctx.restore();
   }
