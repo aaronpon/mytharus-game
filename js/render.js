@@ -1566,8 +1566,8 @@ export class Renderer {
   // `facing` lines the visor up with the front-facing quadrant where _face draws the eyes.
   _helmet(cx, by, z, tier, facing) {
     const pal = GEAR_PAL[tier] || GEAR_PAL[2], base = pal[0], dark = pal[1], lite = pal[2], ctx = this.ctx;
-    this._dome(cx, by - 16.5 * z, z, 8.2, 8.8, base);          // the helm is ONE rounded dome over the whole head — NO box shell, so there is no flat top-plate at all
-    this.box(cx, by - 16 * z, z, 1.2, dark, 0.34, false);      // thin neck rim at the base
+    this._dome(cx, by - 16 * z, z, 11, 8.5, base);             // rounded helm dome — rxu 11 ≈ the head's top half-width (32*0.34=10.88z) so it FULLY covers the head (no metal-top edge poking out as a plate)
+    { const ny = by - 15 * z; ctx.strokeStyle = dark; ctx.lineWidth = Math.max(2, z * 1.1); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(cx - 5.5 * z, ny - 1 * z); ctx.lineTo(cx, ny + 1.6 * z); ctx.lineTo(cx + 5.5 * z, ny - 1 * z); ctx.stroke(); } // neck guard: an iso collar "V" BELOW the head (a stroke, not a box -> no flat plate)
     if (facing === 1 || facing === 3) {                         // facing away -> back of the helm: a centre seam ridge
       ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1.2, z * 0.6); ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(cx, by - 23 * z); ctx.lineTo(cx, by - 16.5 * z); ctx.stroke();
