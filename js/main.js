@@ -395,7 +395,9 @@ function gatherDur(kind, prop) {
   // Floor matches the server's 1s gather cap (GATHER_COOLDOWN_MS): a chop never finishes
   // faster than the server will credit it, so a fast high-level gatherer can't "chop but
   // get nothing". The server stays the hard authority; this just keeps the client honest.
-  return Math.max(1.0, base / speed);
+  let dur = Math.max(1.0, base / speed);
+  if (kind === "stone" && (player.pickTier || 0) <= 1) dur *= 2; // base (bronze) pickaxe mines at HALF speed — upgrade to iron/steel for faster mining
+  return dur;
 }
 function startGather(x, y, kind) {
   const prop = activeWorld.props[activeWorld.idx(x, y)];
@@ -523,7 +525,7 @@ const inv = {
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
-const SELL = { wood: 8, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
+const SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
 
 // ---- quests (B): a tutorial chain + daily quests, driven by questHook() events ----
 // Onboarding chain: each skill is gated behind MEETING its teacher (who hands you the tool), so a new
