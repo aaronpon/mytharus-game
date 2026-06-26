@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=64";
 import { Camera, gridToWorld } from "./iso.js?v=64";
-import { Renderer } from "./render.js?v=96";
-import { Net } from "./net.js?v=64";
+import { Renderer } from "./render.js?v=97";
+import { Net } from "./net.js?v=97";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
@@ -69,7 +69,7 @@ const player = {
   equip: { kind: "tool", tool: "hand" }, // what's shown in the hand (start empty-handed; tools are earned)
   health: 100, maxHealth: 100,
   energy: 100, maxEnergy: 100,
-  weaponTier: 0, armorTier: 0, pickTier: 0,
+  weaponTier: 0, armorTier: 0, pickTier: 0, helmetTier: 0, bodyTier: 0, legsTier: 0,
   appearance: { ...DEFAULT_LOOK }, // customizable look (skin/hair/hairStyle/shirt/pants)
 };
 renderer.looks = LOOKS; // lets the renderer derive name-seeded looks for remote players
@@ -79,10 +79,26 @@ const WEAPONS = [
   { name: "Iron Sword",   price: 250, dmg: 28, color: "#c8ccd0" },
   { name: "Steel Sword",  price: 600, dmg: 44, color: "#9aa6b4" },
 ];
-const ARMORS = [
+const ARMORS = [ // legacy single-armor (kept for back-compat; armor is now 3 slots below)
   { name: "Bronze Armor", price: 100, reduce: 0.2, color: "#b87333" },
   { name: "Iron Armor",   price: 350, reduce: 0.4, color: "#c8ccd0" },
   { name: "Steel Armor",  price: 700, reduce: 0.6, color: "#9aa6b4" },
+];
+// armor split into 3 slots; per-piece reduce sums to 0.60 for a full tier-3 set (body is the bulk)
+const HELMETS = [
+  { name: "Bronze Helmet", price: 60,  reduce: 0.04, color: "#b87333" },
+  { name: "Iron Helmet",   price: 200, reduce: 0.08, color: "#c8ccd0" },
+  { name: "Steel Helmet",  price: 420, reduce: 0.12, color: "#9aa6b4" },
+];
+const BODIES = [
+  { name: "Bronze Chestplate", price: 100, reduce: 0.12, color: "#b87333" },
+  { name: "Iron Chestplate",   price: 350, reduce: 0.24, color: "#c8ccd0" },
+  { name: "Steel Chestplate",  price: 700, reduce: 0.36, color: "#9aa6b4" },
+];
+const LEGS = [
+  { name: "Bronze Leggings", price: 80,  reduce: 0.04, color: "#b87333" },
+  { name: "Iron Leggings",   price: 280, reduce: 0.08, color: "#c8ccd0" },
+  { name: "Steel Leggings",  price: 560, reduce: 0.12, color: "#9aa6b4" },
 ];
 const PICKS = [
   { name: "Bronze Pickaxe", price: 60,  color: "#b87333", note: "+25% mining speed" },
@@ -90,7 +106,7 @@ const PICKS = [
   { name: "Steel Pickaxe",  price: 500, color: "#9aa6b4", note: "+75% mining speed" },
 ];
 const weaponDmg = () => (player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].dmg : 0);
-const armorReduce = () => (player.armorTier > 0 ? ARMORS[player.armorTier - 1].reduce : 0);
+const armorReduce = () => Math.min(0.6, (player.helmetTier || 0) * 0.04 + (player.bodyTier || 0) * 0.12 + (player.legsTier || 0) * 0.04);
 
 // ---- skills & XP ----
 const SKILLS = [
@@ -445,8 +461,8 @@ function saveGame() {
       v: 1, gen: GEN_VERSION, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
       mount: player.mount, stats: player.stats, badges: player.badges, shackAt: player.shackAt, tools: player.tools,
-      weaponTier: player.weaponTier, armorTier: player.armorTier, pickTier: player.pickTier,
-      weaponsOwned: inv.weaponsOwned, armorsOwned: inv.armorsOwned, picksOwned: inv.picksOwned,
+      weaponTier: player.weaponTier, pickTier: player.pickTier, helmetTier: player.helmetTier, bodyTier: player.bodyTier, legsTier: player.legsTier,
+      weaponsOwned: inv.weaponsOwned, picksOwned: inv.picksOwned, helmetsOwned: inv.helmetsOwned, bodiesOwned: inv.bodiesOwned, legsOwned: inv.legsOwned,
       skills: player.skills, quests,
       day: env.day, time: env.timeMin,
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
@@ -487,10 +503,13 @@ function loadGame() {
     if (d.badges) player.badges = d.badges;
     player.shackAt = d.shackAt || null;
     if (d.tools) player.tools = d.tools;
-    player.weaponTier = d.weaponTier || 0; player.armorTier = d.armorTier || 0; player.pickTier = d.pickTier || 0;
+    player.weaponTier = d.weaponTier || 0; player.pickTier = d.pickTier || 0;
+    player.helmetTier = d.helmetTier || 0; player.bodyTier = d.bodyTier || 0; player.legsTier = d.legsTier || 0;
     inv.weaponsOwned = Array.isArray(d.weaponsOwned) ? d.weaponsOwned : [];
-    inv.armorsOwned = Array.isArray(d.armorsOwned) ? d.armorsOwned : [];
     inv.picksOwned = Array.isArray(d.picksOwned) ? d.picksOwned : [];
+    inv.helmetsOwned = Array.isArray(d.helmetsOwned) ? d.helmetsOwned : [];
+    inv.bodiesOwned = Array.isArray(d.bodiesOwned) ? d.bodiesOwned : [];
+    inv.legsOwned = Array.isArray(d.legsOwned) ? d.legsOwned : [];
     if (d.skills) for (const s of SKILLS) if (d.skills[s.id]) player.skills[s.id].xp = d.skills[s.id].xp || 0;
     if (d.quests) { quests.tutorialStep = d.quests.tutorialStep || 0; quests.daily = Array.isArray(d.quests.daily) ? d.quests.daily : []; quests.dailyDay = d.quests.dailyDay ?? -1; }
     if (d.bank && typeof d.bank === "object") inv.bank = d.bank;
@@ -521,7 +540,7 @@ const inv = {
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
   wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0,
   cookedFish: 0, cookedMeat: 0,
-  weaponsOwned: [], armorsOwned: [], picksOwned: [], // tiers owned (1..3); equipped tier is on player
+  weaponsOwned: [], armorsOwned: [], picksOwned: [], helmetsOwned: [], bodiesOwned: [], legsOwned: [], // tiers owned (1..3); equipped tier is on player
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
@@ -2040,7 +2059,7 @@ async function beginGame(name, token) {
     // death drops ALL gear + tools into the tombstone — mirror that on the client (the snapshot confirms; loot restores)
     player.tools = { hand: true }; player.weaponTier = 0; player.armorTier = 0; player.pickTier = 0;
     selectTool(TOOLS.findIndex((t) => t.id === "hand")); // un-hold the dropped tool (no longer owned) -> bare hands
-    inv.weaponsOwned = []; inv.armorsOwned = []; inv.picksOwned = [];
+    inv.weaponsOwned = []; inv.armorsOwned = []; inv.picksOwned = []; inv.helmetsOwned = []; inv.bodiesOwned = []; inv.legsOwned = [];
     buildHotbar(); updateHotbar();
     if (!invEl.classList.contains("hidden")) renderInventory(); // refresh an open backpack
     showDeath(by);
@@ -2440,6 +2459,8 @@ const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
 const WEAPON_IMG = (t) => ITEM_IMG("img/weapons/sword" + t + ".png", (WEAPONS[t - 1] || {}).name || "weapon");
+const ARMOR_TABLES = { helmet: HELMETS, body: BODIES, legs: LEGS };
+const ARMOR_IMG = (slot, t) => ITEM_IMG("img/armor/" + slot + t + ".png", ((ARMOR_TABLES[slot] || [])[t - 1] || {}).name || slot); // helmet1/body2/legs3 etc.
 // Ore icons: transparent RS low-poly PNG (rembg, 128px) — replaces emoji color-circles in inventory
 const ORE_ICO = { coal: ITEM_IMG("img/items/coal.png", "Coal"), iron: ITEM_IMG("img/items/iron.png", "Iron Ore"), gold: ITEM_IMG("img/items/gold.png", "Gold Ore"), stone: ITEM_IMG("img/items/stone.png", "Stone") };
 // Pickaxe icons: per-tier transparent PNG (bronze/iron/steel) — pick=tier1, pick2=tier2, pick3=tier3
@@ -2465,13 +2486,15 @@ function renderInventory() {
   // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
   const eqSlot = (kind, label, tier, arr, emoji) => {
     const g = tier > 0 && arr[tier - 1];
-    const eqIco = g ? (kind === "weapon" ? WEAPON_IMG(tier) : kind === "pick" ? PICK_IMG(tier) : chip(emoji, tier)) : `<span class="eq-ph">${emoji}</span>`;
+    const eqIco = g ? gearIco(kind, tier) : `<span class="eq-ph">${emoji}</span>`;
     return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="No ${label} equipped — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${eqIco}</div><div class="eq-lbl">${g ? arr[tier - 1].name : "No " + label}</div></div>`;
   };
-  const equipHtml = `<div class="inv-section-title">Armour Slots</div><div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("armor", "armor", player.armorTier, ARMORS, "🛡️")}</div>`;
+  const equipHtml = `<div class="inv-section-title">Worn</div><div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("helmet", "helmet", player.helmetTier, HELMETS, "⛑️")}${eqSlot("body", "chestplate", player.bodyTier, BODIES, "🛡️")}${eqSlot("legs", "leggings", player.legsTier, LEGS, "👖")}</div>`;
   // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
   for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) stacks.push(cell(WEAPON_IMG(t), WEAPONS[t - 1].name, "", "weapon", t));
-  for (const t of (inv.armorsOwned || [])) if (ARMORS[t - 1] && player.armorTier !== t) stacks.push(cell(chip("🛡️", t), ARMORS[t - 1].name, "", "armor", t));
+  for (const t of (inv.helmetsOwned || [])) if (HELMETS[t - 1] && player.helmetTier !== t) stacks.push(cell(ARMOR_IMG("helmet", t), HELMETS[t - 1].name, "", "helmet", t));
+  for (const t of (inv.bodiesOwned || [])) if (BODIES[t - 1] && player.bodyTier !== t) stacks.push(cell(ARMOR_IMG("body", t), BODIES[t - 1].name, "", "body", t));
+  for (const t of (inv.legsOwned || [])) if (LEGS[t - 1] && player.legsTier !== t) stacks.push(cell(ARMOR_IMG("legs", t), LEGS[t - 1].name, "", "legs", t));
   for (const t of (inv.picksOwned || [])) if (PICKS[t - 1]) stacks.push(cell(PICK_IMG(t), PICKS[t - 1].name + (player.pickTier === t ? " ✓" : ""), "", "pick", t));
   for (const c of SEED_ORDER) if (inv.seeds[c] > 0) stacks.push(cell(SEED_ICO, CROPS[c].name + " seed", inv.seeds[c], "seed", c));
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) stacks.push(cell(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
@@ -2502,8 +2525,8 @@ function eat(amount, label) { // food now restores HEALTH (energy system removed
   return true;
 }
 function equipInventory(kind, id) {
-  if (kind === "weapon" || kind === "armor" || kind === "pick") { // tap gear in the backpack to equip/unequip (works on mobile)
-    const tier = +id, cur = kind === "weapon" ? player.weaponTier : kind === "pick" ? player.pickTier : player.armorTier;
+  if (GEAR_KINDS[kind] || kind === "armor") { // tap gear in the backpack to equip/unequip (works on mobile)
+    const tier = +id, cur = equippedTier(kind);
     const next = cur === tier ? 0 : tier;
     econAct("econ_equipgear", { kind, idx: tier - 1 }, () => setEquipped(kind, next));
     flash(next ? `Equipped ${gearTable(kind)[tier - 1].name}` : `Unequipped ${gearTable(kind)[tier - 1].name}`);
@@ -2707,8 +2730,10 @@ function applyEconSnapshot(s) {
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bank = s.bank || {};
   inv.slotOrder = s.slotOrder || {}; // cosmetic backpack positions (server-stored)
-  inv.weaponsOwned = s.weaponsOwned || []; inv.armorsOwned = s.armorsOwned || []; inv.picksOwned = s.picksOwned || [];
-  player.weaponTier = s.weaponTier | 0; player.armorTier = s.armorTier | 0; player.pickTier = s.pickTier | 0;
+  inv.weaponsOwned = s.weaponsOwned || []; inv.picksOwned = s.picksOwned || [];
+  inv.helmetsOwned = s.helmetsOwned || []; inv.bodiesOwned = s.bodiesOwned || []; inv.legsOwned = s.legsOwned || [];
+  player.weaponTier = s.weaponTier | 0; player.pickTier = s.pickTier | 0;
+  player.helmetTier = s.helmetTier | 0; player.bodyTier = s.bodyTier | 0; player.legsTier = s.legsTier | 0;
   // tools are SERVER-authoritative. FIRST snapshot only: keep the player's localStorage tools and
   // migrate them onto the account (one-time). After that the server's set wins — so a death-strip
   // actually empties the hotbar/backpack (the old per-snapshot re-grant kept undoing death drops).
@@ -3210,13 +3235,22 @@ const traderCash = document.getElementById("trader-cash");
 let traderOpenedAt = 0;
 function openTrader() { renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); }
 function closeTrader() { traderEl.classList.add("hidden"); }
-const gearTable = (kind) => (kind === "weapon" ? WEAPONS : kind === "pick" ? PICKS : ARMORS);
-const ownedList = (kind) => (kind === "weapon" ? inv.weaponsOwned : kind === "pick" ? inv.picksOwned : inv.armorsOwned);
-const equippedTier = (kind) => (kind === "weapon" ? player.weaponTier : kind === "pick" ? player.pickTier : player.armorTier);
-const setEquipped = (kind, tier) => { if (kind === "weapon") player.weaponTier = tier; else if (kind === "pick") player.pickTier = tier; else player.armorTier = tier; };
+const GEAR_KINDS = {
+  weapon: { tbl: WEAPONS, owned: "weaponsOwned", tier: "weaponTier", ico: (t) => WEAPON_IMG(t) },
+  pick:   { tbl: PICKS,   owned: "picksOwned",   tier: "pickTier",   ico: (t) => PICK_IMG(t) },
+  helmet: { tbl: HELMETS, owned: "helmetsOwned", tier: "helmetTier", ico: (t) => ARMOR_IMG("helmet", t) },
+  body:   { tbl: BODIES,  owned: "bodiesOwned",  tier: "bodyTier",   ico: (t) => ARMOR_IMG("body", t) },
+  legs:   { tbl: LEGS,    owned: "legsOwned",    tier: "legsTier",   ico: (t) => ARMOR_IMG("legs", t) },
+};
+const gearKindOf = (kind) => GEAR_KINDS[kind] || GEAR_KINDS.body; // legacy "armor"/unknown -> body
+const gearTable = (kind) => gearKindOf(kind).tbl;
+const ownedList = (kind) => inv[gearKindOf(kind).owned];
+const equippedTier = (kind) => player[gearKindOf(kind).tier];
+const setEquipped = (kind, tier) => { player[gearKindOf(kind).tier] = tier; };
+const gearIco = (kind, t) => gearKindOf(kind).ico(t);
 function gearCell(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1;
-  const ico = kind === "weapon" ? WEAPON_IMG(tier) : kind === "pick" ? PICK_IMG(tier) : "🛡️";
+  const ico = gearIco(kind, tier);
   const stat = kind === "weapon" ? `${item.dmg} dmg` : kind === "pick" ? item.note : `-${Math.round(item.reduce * 100)}% dmg`;
   const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
   const state = !owned ? `<div class="ii-price">$${item.price}</div>`
@@ -3228,13 +3262,17 @@ function gearCell(kind, idx) {
 function renderTrader() {
   traderCash.textContent = "$" + inv.money;
   const weapons = WEAPONS.map((_, i) => gearCell("weapon", i)).join("");
-  const armor = ARMORS.map((_, i) => gearCell("armor", i)).join("");
   const picks = PICKS.map((_, i) => gearCell("pick", i)).join("");
+  const helmets = HELMETS.map((_, i) => gearCell("helmet", i)).join("");
+  const bodies = BODIES.map((_, i) => gearCell("body", i)).join("");
+  const legs = LEGS.map((_, i) => gearCell("legs", i)).join("");
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   traderBody.innerHTML =
     `<div class="inv-section-title">Pickaxes${dim("faster mining · buy · tap to equip")}</div><div class="inv-grid">${picks}</div>` +
     `<div class="inv-section-title">Weapons${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${weapons}</div>` +
-    `<div class="inv-section-title">Armor${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${armor}</div>`;
+    `<div class="inv-section-title">Helmets${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${helmets}</div>` +
+    `<div class="inv-section-title">Chestplates${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${bodies}</div>` +
+    `<div class="inv-section-title">Leggings${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${legs}</div>`;
 }
 function gearAction(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);

@@ -173,7 +173,7 @@ defineTypes(Player, {
   coins: "number",   // server-authoritative Mytharus Coins balance
   health: "number",  // server-authoritative health (for PvP)
   weaponTier: "uint8", // equipped gear (cosmetic sync so others see it)
-  armorTier: "uint8",
+  armorTier: "uint8", helmetTier: "uint8", bodyTier: "uint8", legsTier: "uint8", // armor split into 3 slots
   look: "string",      // JSON of the sanitized character appearance (cosmetic sync)
   connected: "boolean", // false during a reconnection grace window
 });
@@ -274,7 +274,7 @@ class MytharusRoom extends Room {
     this.afterEcon = (client, p, acct) => {
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
-      p.armorTier = acct.inv.armorTier | 0;
+      p.helmetTier = acct.inv.helmetTier | 0; p.bodyTier = acct.inv.bodyTier | 0; p.legsTier = acct.inv.legsTier | 0;
       persistAcct(acct.name, acct).catch(() => {}); // serialised write-behind; in-memory acct is the truth
       client.send("econ", econ.snapshot(acct));
     };
@@ -600,7 +600,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_sellall", this.onEcon((p, a) => econ.sellAll(a) >= 0));
     this.onMessage("econ_buyseed", this.onEcon((p, a, m) => econ.buySeed(a, String(m.crop || ""))));
-    const gearKind = (k) => (k === "weapon" || k === "pick" ? k : "armor"); // validate the kind (default armor)
+    const gearKind = (k) => (["weapon", "pick", "helmet", "body", "legs"].includes(k) ? k : "body"); // validate the kind (legacy "armor"/unknown -> body/chestplate)
     this.onMessage("econ_buygear", this.onEcon((p, a, m) => econ.buyGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_sellgear", this.onEcon((p, a, m) => econ.sellGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_equipgear", this.onEcon((p, a, m) => econ.equipGear(a, gearKind(m.kind), m.idx | 0)));
@@ -890,7 +890,7 @@ class MytharusRoom extends Room {
         if (nd > 1.0) { mvx = (near.x - m.x) / nd; mvy = (near.y - m.y) / nd; }
         if (nd < 1.6 && ai.at <= 0 && losClear(this.world, m.x, m.y, near.x, near.y)) { // 1.6 covers grid-diagonals (= screen-horizontal); LOS so the mob also can't bite through cover
           ai.at = def.attackCd;
-          const red = near.ref.armorTier > 0 ? ARMOR_REDUCE[near.ref.armorTier - 1] : 0;
+          const rr = near.ref, red = Math.min(0.6, (rr.helmetTier || 0) * 0.04 + (rr.bodyTier || 0) * 0.12 + (rr.legsTier || 0) * 0.04); // summed armor across helmet/body/legs
           const hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
           const dealt = Math.round(hit * (1 - red));
           near.ref.health = Math.max(0, near.ref.health - dealt); near.ref._combatAt = Date.now(); // victim in combat (anti-log)
@@ -964,7 +964,7 @@ class MytharusRoom extends Room {
       const acct = await loadAccount(authed); // account is keyed by the TOKEN, not the display name
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
-      p.armorTier = acct.inv.armorTier | 0;
+      p.helmetTier = acct.inv.helmetTier | 0; p.bodyTier = acct.inv.bodyTier | 0; p.legsTier = acct.inv.legsTier | 0;
       if (acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
       if (typeof acct.inv.health === "number" && acct.inv.health > 0) p.health = acct.inv.health; // restore saved health (no logout-to-heal)
       this.accts.set(client.sessionId, acct); // authed players get the authoritative account + persistence

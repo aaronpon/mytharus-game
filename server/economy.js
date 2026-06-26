@@ -13,7 +13,10 @@ const GATHER = {
   berry: { item: "berry", amt: 1 }, meat: { item: "meat", amt: 2 },
 };
 export const WEAPONS = [{ price: 80 }, { price: 250 }, { price: 600 }];
-export const ARMORS = [{ price: 100 }, { price: 350 }, { price: 700 }];
+export const ARMORS = [{ price: 100 }, { price: 350 }, { price: 700 }]; // legacy single-armor (migrates to BODIES)
+export const HELMETS = [{ price: 60 }, { price: 200 }, { price: 420 }];
+export const BODIES = [{ price: 100 }, { price: 350 }, { price: 700 }];  // chestplate (= old ARMORS)
+export const LEGS = [{ price: 80 }, { price: 280 }, { price: 560 }];
 export const PICKS = [{ price: 60 }, { price: 200 }, { price: 500 }]; // bronze/iron/steel -> pickTier 1/2/3 (faster mining)
 
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
@@ -60,6 +63,13 @@ export function ensureEcon(acct) {
   inv.weaponTier = inv.weaponTier || 0;
   inv.armorTier = inv.armorTier || 0;
   inv.pickTier = inv.pickTier || 0;
+  inv.helmetsOwned = inv.helmetsOwned || []; inv.bodiesOwned = inv.bodiesOwned || []; inv.legsOwned = inv.legsOwned || [];
+  inv.helmetTier = inv.helmetTier || 0; inv.bodyTier = inv.bodyTier || 0; inv.legsTier = inv.legsTier || 0;
+  if (!inv.__armorSplit) { // MIGRATION: the old single "armor" was the chestplate -> move it into the body slot (once)
+    inv.__armorSplit = true;
+    if (inv.armorTier && !inv.bodyTier) { inv.bodyTier = inv.armorTier; inv.armorTier = 0; }
+    if (inv.armorsOwned && inv.armorsOwned.length && !inv.bodiesOwned.length) { inv.bodiesOwned = inv.armorsOwned.slice(); inv.armorsOwned = []; }
+  }
   inv.tools = inv.tools || {}; // tools granted by NPC teachers (axe/pick/rod/…), persisted so they survive disconnects
   // skills/XP live under inv so saveAccount(coins, inv) persists them + snapshot() ships them to the client
   inv.skills = inv.skills && typeof inv.skills === "object" ? inv.skills : {};
@@ -81,9 +91,14 @@ function sellPrice(id) {
   if (id.startsWith("f_")) return (FISH[id.slice(2)] || {}).value || 0;
   return FLAT_SELL[id] || 0;
 }
-const equipField = (kind) => (kind === "weapon" ? "weaponTier" : kind === "pick" ? "pickTier" : "armorTier");
-const ownedField = (kind) => (kind === "weapon" ? "weaponsOwned" : kind === "pick" ? "picksOwned" : "armorsOwned");
-const gearTable = (kind) => (kind === "weapon" ? WEAPONS : kind === "pick" ? PICKS : ARMORS);
+const EQUIP_FIELD = { weapon: "weaponTier", pick: "pickTier", helmet: "helmetTier", body: "bodyTier", legs: "legsTier", armor: "bodyTier" };
+const OWNED_FIELD = { weapon: "weaponsOwned", pick: "picksOwned", helmet: "helmetsOwned", body: "bodiesOwned", legs: "legsOwned", armor: "bodiesOwned" };
+const GEAR_TABLE = { weapon: WEAPONS, pick: PICKS, helmet: HELMETS, body: BODIES, legs: LEGS, armor: BODIES };
+const equipField = (kind) => EQUIP_FIELD[kind] || "bodyTier";
+const ownedField = (kind) => OWNED_FIELD[kind] || "bodiesOwned";
+const gearTable = (kind) => GEAR_TABLE[kind] || BODIES;
+// summed damage reduction across the three armor slots; full tier-3 set = 0.60 (= the old single-armor max)
+export function armorReduce(inv) { return Math.min(0.6, (inv.helmetTier || 0) * 0.04 + (inv.bodyTier || 0) * 0.12 + (inv.legsTier || 0) * 0.04); }
 
 export function gather(acct, kind) {
   const g = GATHER[String(kind)];
@@ -147,18 +162,22 @@ export const isEquipKey = (k) => typeof k === "string" && k[0] === "@"; // tombs
 export function stripEquipment(acct) { // -> { lootKey: 1 }; also CLEARS the gear/tools from the account
   ensureEcon(acct); const inv = acct.inv, loot = {};
   for (const t of inv.weaponsOwned) loot["@w" + t] = 1;
-  for (const t of inv.armorsOwned) loot["@a" + t] = 1;
   for (const t of inv.picksOwned) loot["@k" + t] = 1;
+  for (const t of inv.helmetsOwned) loot["@h" + t] = 1;
+  for (const t of inv.bodiesOwned) loot["@b" + t] = 1;
+  for (const t of inv.legsOwned) loot["@l" + t] = 1;
   for (const id in inv.tools) if (inv.tools[id]) loot["@t" + id] = 1;
-  inv.weaponsOwned = []; inv.armorsOwned = []; inv.picksOwned = []; inv.tools = {};
-  inv.weaponTier = 0; inv.armorTier = 0; inv.pickTier = 0;
+  inv.weaponsOwned = []; inv.picksOwned = []; inv.helmetsOwned = []; inv.bodiesOwned = []; inv.legsOwned = []; inv.armorsOwned = []; inv.tools = {};
+  inv.weaponTier = 0; inv.pickTier = 0; inv.helmetTier = 0; inv.bodyTier = 0; inv.legsTier = 0; inv.armorTier = 0;
   return loot;
 }
 export function restoreEquipment(acct, key) { // looting one gear/tool item back onto the account (unequipped)
   ensureEcon(acct); const inv = acct.inv, c = key[1], rest = key.slice(2);
   if (c === "w") { const t = +rest; if (t && !inv.weaponsOwned.includes(t)) inv.weaponsOwned.push(t); }
-  else if (c === "a") { const t = +rest; if (t && !inv.armorsOwned.includes(t)) inv.armorsOwned.push(t); }
   else if (c === "k") { const t = +rest; if (t && !inv.picksOwned.includes(t)) inv.picksOwned.push(t); }
+  else if (c === "h") { const t = +rest; if (t && !inv.helmetsOwned.includes(t)) inv.helmetsOwned.push(t); }
+  else if (c === "b" || c === "a") { const t = +rest; if (t && !inv.bodiesOwned.includes(t)) inv.bodiesOwned.push(t); } // @a = legacy armor tombstone -> body slot
+  else if (c === "l") { const t = +rest; if (t && !inv.legsOwned.includes(t)) inv.legsOwned.push(t); }
   else if (c === "t" && TOOL_IDS.has(rest)) { inv.tools[rest] = true; }
 }
 
@@ -220,7 +239,7 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, armorTier: i.armorTier, pickTier: i.pickTier, weaponsOwned: i.weaponsOwned, armorsOwned: i.armorsOwned, picksOwned: i.picksOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {} };
+  return { coins: acct.coins, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, pickTier: i.pickTier, helmetTier: i.helmetTier, bodyTier: i.bodyTier, legsTier: i.legsTier, weaponsOwned: i.weaponsOwned, picksOwned: i.picksOwned, helmetsOwned: i.helmetsOwned, bodiesOwned: i.bodiesOwned, legsOwned: i.legsOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {} };
 }
 
 // Backpack slot positions are COSMETIC ONLY: this records which display slot each stack sits in and

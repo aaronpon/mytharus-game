@@ -1430,7 +1430,7 @@ export class Renderer {
     const by = cy - bob - mount;
     this.box(cx, by, z, 9, pants, 0.34, true);          // trousers
     this.box(cx, by - 9 * z, z, 7, shirt, 0.34, true);  // shirt
-    if (pl.armorTier > 0) this._armor(cx, by, z, pl.armorTier); // worn armour
+    this._armor(cx, by, z, pl.bodyTier || 0, pl.legsTier || 0); // worn chestplate + leggings (each by its tier; helmet drawn after the head)
 
     // voxel arms swing as opposite-phase pendulums while walking; the right arm
     // lifts and snaps forward during a tool/weapon swing. Arms nudge toward the
@@ -1450,20 +1450,21 @@ export class Renderer {
     const activeBob = rLift, leftBob = side === 1 ? walkSw : activeBob, rightBob = side === 1 ? activeBob : walkSw;
     // armour covers the arms too: armoured sleeves (tier colour); the hands stick out a bit
     // (lower + outward) so they read as hands, with a darker bracer at the wrist when armoured
-    const armCol = pl.armorTier > 0 ? (["#b87333", "#c8ccd0", "#9aa6b4"][pl.armorTier - 1] || "#c8ccd0") : sleeve;
-    const brac = pl.armorTier > 0 ? (["#8a5526", "#9aa0a6", "#71808e"][pl.armorTier - 1] || "#9aa0a6") : sleeve;
+    const armCol = pl.bodyTier > 0 ? (["#b87333", "#c8ccd0", "#9aa6b4"][pl.bodyTier - 1] || "#c8ccd0") : sleeve;
+    const brac = pl.bodyTier > 0 ? (["#8a5526", "#9aa0a6", "#71808e"][pl.bodyTier - 1] || "#9aa0a6") : sleeve;
     const handOut = 1.7 * z, handDrop = 2.6 * z;
     this.box(cx - ax + fx, by - 2 * z + leftBob, z, 10, armCol, 0.12, true);                          // left sleeve
-    if (pl.armorTier > 0) this.box(cx - ax + fx, by - 1 * z + leftBob, z, 2.4, brac, 0.12, true);     // left wrist bracer
+    if (pl.bodyTier > 0) this.box(cx - ax + fx, by - 1 * z + leftBob, z, 2.4, brac, 0.12, true);     // left wrist bracer
     this.box(cx - ax - handOut + fx, by - 2 * z + leftBob + handDrop, z, 3.4, skin, 0.12, true);      // left hand (sticks out)
     this.box(cx + ax + fx, by - 2 * z + rightBob, z, 10, armCol, 0.12, true);                          // right sleeve
-    if (pl.armorTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
+    if (pl.bodyTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
     this.box(cx, by - 16 * z, z, 7, skin, 0.34, true); // head
     this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair);
 
     // face
     this._face(cx, by, z, pl.facing);
+    if (pl.helmetTier > 0) this._helmet(cx, by, z, pl.helmetTier); // helmet on top of the head/hair
 
     // ---- held tool / item, glued to the ACTIVE hand (the swing animates whatever is EQUIPPED, and the
     // item rides that hand's bob in every facing so it never detaches while walking) ----
@@ -1497,16 +1498,26 @@ export class Renderer {
   }
 
   // worn armour overlay on the torso, unique per tier (bronze / iron / steel)
-  _armor(cx, by, z, tier) {
+  _armor(cx, by, z, bodyTier, legsTier) {
+    const COL = ["#b87333", "#c8ccd0", "#9aa6b4"], DK = ["#8a5526", "#9aa0a6", "#71808e"];
+    if (legsTier > 0) this.box(cx, by, z, 5, COL[legsTier - 1] || "#c8ccd0", 0.36, true); // leggings/greaves over the trousers
+    if (bodyTier > 0) {
+      const col = COL[bodyTier - 1] || "#c8ccd0", dark = DK[bodyTier - 1] || "#9aa0a6";
+      this.box(cx, by - 9 * z, z, 7.4, col, 0.38, true);          // chestplate over the jacket
+      this.box(cx - 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true); // shoulder pads
+      this.box(cx + 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true);
+      const ctx = this.ctx;
+      ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, z);
+      ctx.beginPath(); ctx.moveTo(cx, by - 14 * z); ctx.lineTo(cx, by - 4 * z); ctx.stroke(); // centre seam
+      if (bodyTier === 3) { ctx.fillStyle = "#e6eef4"; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // steel rivet
+    }
+  }
+  _helmet(cx, by, z, tier) { // drawn AFTER the head/face so it sits on top
     const col = ["#b87333", "#c8ccd0", "#9aa6b4"][tier - 1] || "#c8ccd0";
     const dark = ["#8a5526", "#9aa0a6", "#71808e"][tier - 1] || "#9aa0a6";
-    this.box(cx, by - 9 * z, z, 7.4, col, 0.38, true);          // chestplate over the jacket
-    this.box(cx - 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true); // shoulder pads
-    this.box(cx + 7 * z, by - 8 * z, z, 3.5, dark, 0.14, true);
-    const ctx = this.ctx;
-    ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, z);
-    ctx.beginPath(); ctx.moveTo(cx, by - 14 * z); ctx.lineTo(cx, by - 4 * z); ctx.stroke(); // centre seam
-    if (tier === 3) { ctx.fillStyle = "#e6eef4"; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // steel rivet
+    this.box(cx, by - 18 * z, z, 5, col, 0.4, true);       // dome over the upper head (leaves the face area)
+    this.box(cx, by - 18 * z, z, 1.4, dark, 0.42, false);  // rim band
+    if (tier === 3) { const ctx = this.ctx; ctx.fillStyle = "#e6eef4"; ctx.fillRect(cx - 1 * z, by - 23 * z, 2 * z, 2.4 * z); } // steel crest
   }
 
   // wielded sword, unique per tier (bronze / iron / steel)
@@ -1773,7 +1784,7 @@ export class Renderer {
       gx: o.x, gy: o.y, facing: o.facing, moving: o.moving, animT: (env.now || 0) + (o.x + o.y),
       swingT: o.swingT || 0, swingMax: o.swingMax || 0.3, swingTool: o.swingTool || null,
       equip: o.equip === "item" ? { kind: "item", color: "#cdbd8a" } : { kind: "tool", tool: o.equip || "hand" },
-      weaponTier: o.weaponTier || 0, armorTier: o.armorTier || 0,
+      weaponTier: o.weaponTier || 0, helmetTier: o.helmetTier || 0, bodyTier: o.bodyTier || 0, legsTier: o.legsTier || 0,
       // until the server syncs appearance, derive a distinct look from the name
       appearance: o.appearance || (this.looks ? looksFromName(o.name || "farmer", this.looks) : DEFAULT_LOOK),
     };

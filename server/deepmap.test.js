@@ -18,9 +18,9 @@ before(async () => { gs = createServer(); await gs.listen(PORT); });
 after(async () => { await gs.gracefullyShutdown(false); });
 
 // Level an account's Combat via the authoritative server path (econ_testxp -> grantXp -> persisted),
-// then disconnect so the next join reads the persisted, leveled account. 20000 combat XP ≈ Combat 33,
-// which clears every wild gate (II=10 / III=15 / IV=20).
-async function levelCombat(name, xp = 20000) {
+// then disconnect so the next join reads the persisted, leveled account. ~50000 combat XP clears every
+// wild gate (II=10 / III=15 / IV=20) under the 83*(l-1)^1.8 xp curve (combatLevel = 0.75*combat + 0.25*support).
+async function levelCombat(name, xp = 50000) {
   const token = sign(name);
   const surf = await new Client(URL).joinOrCreate("mytharus", { name, token, map: "1_1" }); // surface: no gate
   surf.send("econ_testxp", { id: "combat", xp });

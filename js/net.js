@@ -28,7 +28,7 @@ export class Net {
     const out = [];
     this.room.state.players.forEach((p, id) => {
       if (id === this.self) return;
-      out.push({ id, x: p.x, y: p.y, vx: p.vx || 0, vy: p.vy || 0, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health, weaponTier: p.weaponTier, armorTier: p.armorTier, appearance: parseLook(p.look) });
+      out.push({ id, x: p.x, y: p.y, vx: p.vx || 0, vy: p.vy || 0, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health, weaponTier: p.weaponTier, helmetTier: p.helmetTier, bodyTier: p.bodyTier, legsTier: p.legsTier, appearance: parseLook(p.look) });
     });
     return out;
   }
