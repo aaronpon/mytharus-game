@@ -141,7 +141,7 @@ const COSMETICS = {
     { shape: "dome", dx: 0,    dy: -19.0, rx: 12.6, ry: 9.4, c: 0 }, // rounded crown dome (wide enough to cover the head's top corners; brow drawn as an arc in _helmet)
   ],
   body: [
-    { shape: "box", dx: 0,  dy: -9, w: 0.38, h: 7.4, c: 0 },   // chestplate over the shirt
+    { shape: "box", dx: 0,  dy: -5, w: 0.38, h: 11, c: 0 },    // chestplate over the shirt — extends down to OVERLAP the leggings' top (drawn after legs, so it stacks on top)
     { shape: "box", dx: -7, dy: -8, w: 0.14, h: 3.5, c: 1 },   // left shoulder pad
     { shape: "box", dx:  7, dy: -8, w: 0.14, h: 3.5, c: 1 },   // right shoulder pad
   ],
@@ -1516,7 +1516,7 @@ export class Renderer {
 
     // face
     this._face(cx, by, z, pl.facing);
-    if (pl.helmetTier > 0) this._helmet(cx, by, z, pl.helmetTier); // helmet on top of the head/hair
+    if (pl.helmetTier > 0) this._helmet(cx, by, z, pl.helmetTier, pl.facing); // helmet on top of the head/hair (facing aligns the visor)
 
     // ---- held tool / item, glued to the ACTIVE hand (the swing animates whatever is EQUIPPED, and the
     // item rides that hand's bob in every facing so it never detaches while walking) ----
@@ -1561,19 +1561,26 @@ export class Renderer {
       if (bodyTier === 3) { ctx.fillStyle = pal[2]; ctx.fillRect(cx - 1.4 * z, by - 11 * z, 2.8 * z, 2.8 * z); } // steel rivet
     }
   }
-  // worn helmet — data-driven (COSMETICS.helmet): a rounded metal DOME (not a flat plate) + cheek guards + brow band,
-  // with the face left visible. Steel (tier 3) gets a small crest.
-  _helmet(cx, by, z, tier) {
-    const pal = GEAR_PAL[tier] || GEAR_PAL[2];
-    this._cosmetic(cx, by, z, COSMETICS.helmet, tier);
-    const ctx = this.ctx;
-    // brow / visor band: a dark arc hugging the front-base of the dome (the rim above the face) — a stroke, not a wide plate
-    ctx.strokeStyle = pal[1]; ctx.lineWidth = Math.max(1.4, z * 0.95); ctx.lineCap = "round";
-    ctx.beginPath(); ctx.ellipse(cx, by - 18.4 * z, 10.4 * z, 3.0 * z, 0, 0.1 * Math.PI, 0.9 * Math.PI); ctx.stroke();
-    if (tier === 3) { // steel crest: a thin raised ridge above the dome
-      ctx.fillStyle = pal[2];
-      ctx.beginPath(); ctx.moveTo(cx, by - 29 * z); ctx.lineTo(cx + 1.5 * z, by - 22 * z); ctx.lineTo(cx - 1.5 * z, by - 22 * z); ctx.closePath(); ctx.fill();
+  // worn helmet — a knight's great-helm: an enclosing metal shell over the head with a GRILLED
+  // visor (a dark opening crossed by vertical bars, the eyes glinting through). Steel gets a crest.
+  // `facing` lines the visor up with the front-facing quadrant where _face draws the eyes.
+  _helmet(cx, by, z, tier, facing) {
+    const pal = GEAR_PAL[tier] || GEAR_PAL[2], base = pal[0], dark = pal[1], lite = pal[2], ctx = this.ctx;
+    this.box(cx, by - 16 * z, z, 6.5, base, 0.34, true);       // snug helm shell over the head (~head width)
+    this._dome(cx, by - 22.5 * z, z, 6.6, 4.6, base);          // rounded crown (bascinet top) — domes the flat box-top so it reads as a helm, not a capped block
+    this.box(cx, by - 16 * z, z, 1.3, dark, 0.42, false);      // slim flared neck guard at the base
+    if (facing === 1 || facing === 3) {                         // facing away -> back of the helm: a centre seam ridge
+      ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1.2, z * 0.6); ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(cx, by - 23 * z); ctx.lineTo(cx, by - 16.5 * z); ctx.stroke();
+    } else {                                                    // facing the camera -> grilled visor over the face
+      const dir = facing === 2 ? 1 : -1, fx = cx + dir * 4.2 * z, vw = 3.9 * z;
+      ctx.fillStyle = lite;                 ctx.fillRect(fx - vw, by - 20 * z, vw * 2, 1.0 * z);   // bright brow ridge
+      ctx.fillStyle = hexScale(base, 0.22); ctx.fillRect(fx - vw, by - 19 * z, vw * 2, 2.4 * z);   // dark recessed EYE SLIT
+      ctx.fillStyle = "#e4eef4"; ctx.fillRect(fx - 2.4 * z, by - 18.5 * z, 1.7 * z, 1.3 * z); ctx.fillRect(fx + 0.7 * z, by - 18.5 * z, 1.7 * z, 1.3 * z); // eyes glinting in the slit
+      ctx.strokeStyle = hexScale(base, 0.42); ctx.lineWidth = Math.max(1.3, z * 0.7);             // breathing GRILL: vertical slits over the mouth/jaw
+      for (let i = -2; i <= 2; i++) { const gx = fx + i * 1.55 * z; ctx.beginPath(); ctx.moveTo(gx, by - 16.4 * z); ctx.lineTo(gx, by - 18 * z); ctx.stroke(); }
     }
+    if (tier === 3) { ctx.fillStyle = lite; ctx.beginPath(); ctx.moveTo(cx, by - 27.5 * z); ctx.lineTo(cx + 1.7 * z, by - 24 * z); ctx.lineTo(cx - 1.7 * z, by - 24 * z); ctx.closePath(); ctx.fill(); } // steel crest
   }
 
   // wielded sword, unique per tier (bronze / iron / steel)
