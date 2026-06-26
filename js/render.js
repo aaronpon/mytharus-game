@@ -465,7 +465,7 @@ export class Renderer {
       for (let gx = x0; gx <= x1; gx++) {
         const i = world.idx(gx, gy);
         const p = world.props[i];
-        if (p) ents.push({ d: gx + gy, gx, gy, kind: "prop", data: p });
+        if (p && !world.isWater(gx, gy)) ents.push({ d: gx + gy, gx, gy, kind: "prop", data: p }); // never draw a prop sitting on water (admin water-paint / edge cases)
         const cr = world.crops.get(i);
         if (cr) ents.push({ d: gx + gy + 0.015, gx, gy, kind: "crop", data: cr }); // below the player/mob/npc tie-break offsets so a character standing ON a crop draws OVER it (not under)
       }

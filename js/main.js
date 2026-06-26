@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=64";
 import { Camera, gridToWorld } from "./iso.js?v=64";
-import { Renderer } from "./render.js?v=100";
+import { Renderer } from "./render.js?v=101";
 import { Net } from "./net.js?v=97";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
@@ -2833,7 +2833,7 @@ let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS
 function applyTileEdit(o) { // apply one override to the SURFACE world (the renderer reads world.ground/props each frame)
   if (!world.inBounds(o.x, o.y)) return;
   const i = world.idx(o.x, o.y);
-  if (o.g != null) world.ground[i] = o.g | 0;
+  if (o.g != null) { world.ground[i] = o.g | 0; if (world.ground[i] === T.WATER) world.props[i] = null; } // painting water removes any prop on the tile (no trees/rocks on water)
   if (o.p !== undefined) world.props[i] = (o.p && o.p.type) ? { type: o.p.type, variant: (o.p.variant | 0), hp: 3 } : null;
 }
 function applyBuildingEdit(o) { // surface world only (deep-map worlds have no addBuilding); idempotent re-apply on resync
