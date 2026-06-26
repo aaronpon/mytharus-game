@@ -614,6 +614,7 @@ const TOOLS = [
 ];
 const TOOL_ICONS = {}; // drawn pixel-art hotbar icons (emoji rendered wrong/inconsistently per device)
 let selectedTool = 5; // start on Hand (the only tool you own until a teacher gives the rest)
+let selectedSlot = -1; // the ACTIVE hotbar slot (-1 = fists/none); the source of truth for which slot glows + which seed is active
 // the hotbar is 8 slots you fill by dragging tools in from the backpack. hotbarSlots[slot] = a tool id
 // (or null). Persisted. A slot is usable only while you own that tool (so death-strip empties it).
 const HOTBAR_SLOTS = 8;
@@ -629,6 +630,7 @@ function ownedHotbar() { return hotbarSlots.map((id, i) => ({ id, i })).filter((
 function hotbarDrop(data, slot) {
   if (typeof data !== "string") return;
   if (data.startsWith("tool:")) { const id = data.slice(5); hotbarSlots.forEach((s, i) => { if (s === id) hotbarSlots[i] = null; }); hotbarSlots[slot] = id; } // a tool lives in ONE slot
+  else if (data.startsWith("seed:") || data.startsWith("s_")) { const crop = data.startsWith("seed:") ? data.slice(5) : data.slice(2); if (!CROPS[crop]) return; const key = "seed:" + crop; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a seed type lives in ONE slot
   else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
   else return;
   saveHotbarSlots(); buildHotbar();
@@ -696,10 +698,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Enter") { chatInputEl.focus(); e.preventDefault(); return; } // Enter opens the chat box (Enter again sends)
   const k = e.key.toLowerCase();
   keys.add(k);
-  if (k >= "1" && k <= "8") {
-    const tool = slotTool(+k - 1); // number key 1-8 selects that hotbar slot's tool (if filled + owned)
-    if (tool) { const idx = TOOLS.indexOf(tool); if (idx === selectedTool && tool.id === "seed") cycleSeed(); selectTool(idx); }
-  }
+  if (k >= "1" && k <= "8") selectSlot(+k - 1); // number key 1-8 selects that hotbar slot (tool / specific seed / fists)
   if (k === "e") interact();
   if (k === "b") buySeed();
   if (k === "c") makeFire();
@@ -718,8 +717,8 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
-// drag the map with the RIGHT mouse button to look around (RuneScape-style); a right-CLICK
-// (no drag) still cycles the selected seed. camPanWorld is a world-space camera offset.
+// drag the map with the RIGHT mouse button to look around (RuneScape-style).
+// camPanWorld is a world-space camera offset.
 let camPanWorld = { x: 0, y: 0 };
 let panning = false, panLast = null, panMoved = 0;
 canvas.addEventListener("mousemove", (e) => {
@@ -735,15 +734,15 @@ canvas.addEventListener("mousedown", (e) => {
   if (e.button === 2) { panning = true; panLast = { x: e.clientX, y: e.clientY }; panMoved = 0; return; }
   if (started && !connLost && !dialogOpen && e.button === 0) handleTap(e.clientX, e.clientY);
 });
-addEventListener("mouseup", (e) => { if (e.button === 2 && panning) { panning = false; if (panMoved < 6) cycleSeed(); } });
-canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); }); // right-drag pans; right-click (no drag) cycles seed (handled on mouseup)
+addEventListener("mouseup", (e) => { if (e.button === 2 && panning) panning = false; });
+canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); }); // right-drag pans the camera
 canvas.addEventListener("wheel", (e) => {
   if (!started || connLost) return;
   e.preventDefault();
   if (e.shiftKey) {
     // shift+wheel cycles the hotbar tool (also: number keys 1–9, or click the hotbar)
-    const owned = ownedHotbar(); // scroll cycles the usable tools currently in the bar
-    if (owned.length) { const curSlot = Math.max(0, owned.indexOf(selectedTool)); selectTool(owned[(curSlot + (e.deltaY > 0 ? 1 : -1) + owned.length) % owned.length]); }
+    const owned = ownedSlots(); // scroll cycles the usable SLOTS currently in the bar (so multiple seed slots are distinct)
+    if (owned.length) { const cur = owned.indexOf(selectedSlot); selectSlot(owned[((cur < 0 ? 0 : cur) + (e.deltaY > 0 ? 1 : -1) + owned.length) % owned.length]); }
   } else {
     // plain wheel zooms the camera
     const factor = e.deltaY > 0 ? 0.95 : 1.05; // gentler zoom step
@@ -755,8 +754,28 @@ canvas.addEventListener("wheel", (e) => {
 // own simply does nothing — the action, not the hotbar, is gated)
 function selectTool(i) {
   selectedTool = i;
-  player.equip = { kind: "tool", tool: TOOLS[i].id };
+  const id = TOOLS[i].id;
+  player.equip = { kind: "tool", tool: id };
+  selectedSlot = hotbarSlots.findIndex((s) => s === id); // glow the slot holding this tool (-1 if auto-fists / not on the bar)
   updateHotbar();
+}
+// select a hotbar SLOT (handles per-crop seed slots + empty=fists). This is the primary selector
+// (number keys / clicks / scroll go through here) so multiple seed slots stay distinguishable.
+function selectSlot(slot) {
+  const t = slotTool(slot);
+  if (!t) { selectedSlot = -1; selectedTool = TOOLS.findIndex((x) => x.id === "hand"); player.equip = { kind: "tool", tool: "hand" }; updateHotbar(); return; } // empty -> bare fists
+  selectedSlot = slot;
+  if (t.id === "seed" && t.crop) inv.selectedSeed = t.crop; // a seed slot makes ITS crop the active one to plant
+  selectedTool = TOOLS.findIndex((x) => x.id === t.id);
+  player.equip = { kind: "tool", tool: t.id };
+  updateHotbar();
+}
+function ownedSlots() { return hotbarSlots.map((id, i) => i).filter((i) => !!slotTool(i)); } // slot indices that hold a usable tool/seed (for scroll-cycling)
+function ensureSeedInHotbar(crop) { // drop a seed into the first free hotbar slot if it isn't already on the bar
+  const key = "seed:" + crop;
+  if (hotbarSlots.includes(key)) return;
+  const e = hotbarSlots.indexOf(null); if (e < 0) return; // bar full -> leave it; selecting still sets the active seed
+  hotbarSlots[e] = key; saveHotbarSlots(); buildHotbar();
 }
 // grant a tool from an NPC
 function giveTool(id) {
@@ -893,12 +912,6 @@ function handleTap(sx, sy) {
   }
 }
 
-function cycleSeed() {
-  const i = SEED_ORDER.indexOf(inv.selectedSeed);
-  inv.selectedSeed = SEED_ORDER[(i + 1) % SEED_ORDER.length];
-  selectTool(2); // seeds tool
-  flash(`Seeds: ${CROPS[inv.selectedSeed].name}`);
-}
 
 // ---------------- actions ----------------
 function tileAt(sx, sy) {
@@ -1754,7 +1767,15 @@ function updateHud() {
 }
 
 let invPick = null; // a tool tapped in the backpack, waiting to be placed in a hotbar slot (touch path)
-const slotTool = (slot) => { const id = hotbarSlots[slot]; return id && (id === "hand" || player.tools[id]) ? TOOLS.find((t) => t.id === id) : null; }; // the usable tool in a slot (null = empty/unowned)
+const slotTool = (slot) => { // the usable tool/seed in a slot (null = empty/unowned)
+  const id = hotbarSlots[slot];
+  if (!id) return null;
+  if (id === "seed" || id.startsWith("seed:")) { // a per-crop seed slot ("seed:carrot"); bare "seed" (legacy) falls back to the active seed
+    const crop = id.startsWith("seed:") ? id.slice(5) : inv.selectedSeed;
+    return CROPS[crop] ? { id: "seed", crop, ico: "🌱", lbl: CROPS[crop].name + " seed" } : null;
+  }
+  return (id === "hand" || player.tools[id]) ? TOOLS.find((t) => t.id === id) : null;
+};
 function buildHotbar() {
   if (!TOOL_ICONS.hoe) buildToolIcons();
   hotbarEl.innerHTML = "";
@@ -1764,13 +1785,12 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = tool ? `<img src="${TOOL_ICONS[tool.id] || ""}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // empty slot = blank (tap still selects fists)
+    const ico = tool ? `<img src="${tool.id === "seed" && tool.crop ? "img/crops/" + tool.crop + ".png" : (TOOL_ICONS[tool.id] || "")}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // seed slots show the crop they grow; empty slot = blank (tap still selects fists)
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
-      if (!tool) { if (player.weaponTier > 0) equipInventory("weapon", player.weaponTier); selectTool(TOOLS.findIndex((t) => t.id === "hand")); return; } // empty slot -> bare fists (silent; user asked for no "unequipped" flash)
-      const idx = TOOLS.indexOf(tool);
-      if (idx === selectedTool && tool.id === "seed") cycleSeed(); else selectTool(idx);
+      if (!tool) { if (player.weaponTier > 0) equipInventory("weapon", player.weaponTier); selectSlot(slot); return; } // empty slot -> bare fists (silent)
+      selectSlot(slot); // tool OR a specific seed (each seed slot is its own crop — no cycle toggle)
     });
     if (tool) d.addEventListener("dragstart", (e) => { try { e.dataTransfer.setData("text/plain", "slot:" + slot); } catch { /* ignore */ } d.classList.add("dragging"); });
     d.addEventListener("dragend", () => [...hotbarEl.children].forEach((c) => c.classList.remove("dragging", "dragover")));
@@ -1805,12 +1825,12 @@ function buildHotbar() {
 function updateHotbar() {
   [...hotbarEl.children].forEach((d, slot) => {
     const tool = slotTool(slot);
-    const fistsSel = TOOLS[selectedTool] && TOOLS[selectedTool].id === "hand";
-    d.classList.toggle("active", (!!tool && TOOLS.indexOf(tool) === selectedTool) || (!tool && fistsSel)); // empty slots glow when fists are equipped
+    const fistsSel = selectedSlot === -1 && TOOLS[selectedTool] && TOOLS[selectedTool].id === "hand";
+    d.classList.toggle("active", slot === selectedSlot || (!tool && fistsSel)); // the active slot glows; empty slots glow when fists are equipped
     const lbl = d.querySelector(".lbl"), qty = d.querySelector(".qty");
     lbl.textContent = ""; // no tool name in the hotbar
-    qty.textContent = tool && tool.id === "seed" ? inv.seeds[inv.selectedSeed] : ""; // keep only the seed count (a quantity, not a name)
-    d.title = tool ? (tool.id === "seed" ? CROPS[inv.selectedSeed].name + " seed" : tool.lbl) : ""; // name on hover only
+    qty.textContent = tool && tool.id === "seed" ? (inv.seeds[tool.crop] || 0) : ""; // per-crop seed count for THIS slot
+    d.title = tool ? (tool.id === "seed" ? CROPS[tool.crop].name + " seed" : tool.lbl) : ""; // name on hover only
   });
 }
 
@@ -2420,7 +2440,7 @@ function renderInventory() {
   const cell = (ico, name, qty, kind, id) => ({ key: kind + ":" + id, html: invItem(ico, name, qty, kind, id) });
   const stacks = []; // {key, html}
   // owned tools — draggable to the hotbar AND reorderable within the pack
-  for (const id of ["axe", "pick", "rod", "hoe", "can", "seed"]) if (player.tools[id])
+  for (const id of ["axe", "pick", "rod", "hoe", "can"]) if (player.tools[id])
     stacks.push({ key: "tool:" + id, html: `<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-key="tool:${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="border-radius:5px"></div></div>` });
   // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
   const eqSlot = (kind, label, tier, arr, emoji) => {
@@ -2468,8 +2488,12 @@ function equipInventory(kind, id) {
     flash(next ? `Equipped ${gearTable(kind)[tier - 1].name}` : `Unequipped ${gearTable(kind)[tier - 1].name}`);
     renderInventory(); return;
   }
-  if (kind === "seed") {
-    inv.selectedSeed = id; selectTool(2); // seeds tool, shows the seed pouch in hand
+  if (kind === "seed") { // tap a seed -> drop it on the hotbar (if room) and select it; that crop becomes the active plant
+    inv.selectedSeed = id;
+    ensureSeedInHotbar(id);
+    const slot = hotbarSlots.indexOf("seed:" + id);
+    if (slot >= 0) selectSlot(slot);
+    else { selectedSlot = -1; selectedTool = TOOLS.findIndex((t) => t.id === "seed"); player.equip = { kind: "tool", tool: "seed" }; updateHotbar(); } // bar full: still set the active seed
     flash(`Equipped ${CROPS[id].name} seeds`);
     toggleInventory(false); return;
   }
