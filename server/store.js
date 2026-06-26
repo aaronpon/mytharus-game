@@ -18,6 +18,7 @@ function init() {
   if (db) return db;
   mkdirSync(dirname(DB_PATH), { recursive: true });
   db = new DatabaseSync(DB_PATH);
+  if (!DB_PATH.startsWith("/tmp/")) { try { db.exec("PRAGMA journal_mode = WAL"); db.exec("PRAGMA synchronous = NORMAL"); } catch {} } // prod durability/concurrency (skip for /tmp test DBs)
   db.exec(`CREATE TABLE IF NOT EXISTS accounts (
     name  TEXT PRIMARY KEY,
     coins INTEGER NOT NULL DEFAULT 0,
@@ -125,6 +126,7 @@ export async function listBondMints(n) { // recent mints (audit view)
 
 // test/maintenance helper
 export function _reset() {
+  if (!DB_PATH.startsWith("/tmp/")) throw new Error("store._reset() refused: not a /tmp test DB (prod-wipe safety)"); // a stray _reset must never wipe the live DB
   init();
   db.exec("DELETE FROM accounts; DELETE FROM world; DELETE FROM market; DELETE FROM exchange; DELETE FROM bond_mints;");
 }

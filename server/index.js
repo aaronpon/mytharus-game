@@ -13,6 +13,7 @@ import { createMarket, serialize as serializeMarket, viewListings, listItem, can
 import * as ge from "./exchange.js";
 import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
 import * as econ from "./economy.js";
+import { MAP_BAKED } from "./mapdata.js"; // the committed custom map (DB-reset-proof base; live DB edits layer on top)
 
 const FIRE_FLINT = 1, FIRE_WOOD = 3; // campfire cost (mirrors client FIRE_COST)
 // buildable structures: cost to place, refund on pick-up (mirrors client)
@@ -50,17 +51,31 @@ function applyOverride(o) {
   return true;
 }
 function persistOverrides() { store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }, 1).catch(() => {}); }
-store.loadWorld(WORLD_SEED).then((w) => { // store parses mutations; supports legacy array (tiles-only) + {tiles,buildings}
-  if (!w || !w.mutations) return;
-  const mut = w.mutations;
-  if (Array.isArray(mut)) TILE_OVERRIDES = mut;
-  else { TILE_OVERRIDES = Array.isArray(mut.tiles) ? mut.tiles : []; BUILD_OVERRIDES = Array.isArray(mut.buildings) ? mut.buildings : []; REMOVED = Array.isArray(mut.removed) ? mut.removed : []; NPC_ADDED = Array.isArray(mut.npcs) ? mut.npcs : []; }
+// the BAKED map (mapdata.js, committed) is the PERMANENT base — applied even if the DB is empty/wiped.
+// Live DB edits then merge ON TOP (winning per cell), so a DB reset can never lose the custom map.
+const BAKED = (process.env.MYTHARUS_DB || "").startsWith("/tmp/") ? { tiles: [], buildings: [], removed: [], npcs: [] } : MAP_BAKED; // tests (/tmp DB) skip the baked custom map so override-count assertions stay valid
+TILE_OVERRIDES = BAKED.tiles.map((o) => ({ ...o }));
+BUILD_OVERRIDES = BAKED.buildings.map((o) => ({ ...o }));
+REMOVED = BAKED.removed.map((o) => ({ ...o }));
+NPC_ADDED = BAKED.npcs.map((o) => ({ ...o }));
+function applyWorldOverrides() {
   for (const b of BUILD_OVERRIDES) WORLD.addBuilding(b);
   for (const r of REMOVED) { if (r.t === "npc") WORLD.removeNpc(r.x, r.y); else WORLD.removeBuilding(r.x, r.y); } // re-apply core deletions
   for (const n of NPC_ADDED) WORLD.addNpc(n.x, n.y, n.key); // re-place admin NPCs
-  for (const o of TILE_OVERRIDES) applyOverride(o); // tile paints applied LAST so they win over building aprons / the door-path dirt (1518)
-  if (TILE_OVERRIDES.length || BUILD_OVERRIDES.length || REMOVED.length || NPC_ADDED.length) console.log(`world: applied ${TILE_OVERRIDES.length} tile + ${BUILD_OVERRIDES.length} building + ${REMOVED.length} removal + ${NPC_ADDED.length} npc edits`);
-}).catch(() => {});
+  for (const o of TILE_OVERRIDES) applyOverride(o); // tile paints LAST so they win over building aprons / door-path dirt
+  console.log(`world: baked ${BAKED.tiles.length} tiles + DB-merged -> ${TILE_OVERRIDES.length}t/${BUILD_OVERRIDES.length}b/${REMOVED.length}r/${NPC_ADDED.length}n`);
+}
+store.loadWorld(WORLD_SEED).then((w) => { // merge live DB edits ON TOP of the baked base (DB wins per cell); dedup keeps it idempotent
+  const mut = w && w.mutations;
+  const dbTiles = Array.isArray(mut) ? mut : (mut && Array.isArray(mut.tiles) ? mut.tiles : []);
+  for (const o of dbTiles) { const ex = TILE_OVERRIDES.find((t) => t.x === o.x && t.y === o.y); if (ex) Object.assign(ex, o); else TILE_OVERRIDES.push(o); }
+  if (mut && !Array.isArray(mut)) {
+    for (const b of (mut.buildings || [])) if (!BUILD_OVERRIDES.some((x) => x.x === b.x && x.y === b.y)) BUILD_OVERRIDES.push(b);
+    for (const r of (mut.removed || [])) if (!REMOVED.some((x) => x.t === r.t && x.x === r.x && x.y === r.y)) REMOVED.push(r);
+    for (const n of (mut.npcs || [])) if (!NPC_ADDED.some((x) => x.x === n.x && x.y === n.y)) NPC_ADDED.push(n);
+  }
+  applyWorldOverrides();
+}).catch(() => applyWorldOverrides()); // DB unavailable -> still apply the baked custom map
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits

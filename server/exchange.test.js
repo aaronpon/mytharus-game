@@ -1,10 +1,11 @@
 // Grand Exchange engine tests — matching, escrow, collection boxes, buy limits, self-trade
 // rejection, and the CONSERVATION invariant (a trade only moves value; never mints).
+process.env.MYTHARUS_DB = "/tmp/mytharus-exchange-test.db"; // MUST set before store loads — store._reset() wipes the DB at DB_PATH; this was MISSING and wiped the LIVE DB on every npm test run
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as ge from "./exchange.js";
 import * as econ from "./economy.js";
-import * as store from "./store.js";
+const store = await import("./store.js"); // dynamic import AFTER the env is set (static import would bind to the default/live DB path)
 
 // fresh account WITHOUT ensureEcon resetting coins to STARTING (set __init first, then coins)
 const acct = (coins = 100000, items = {}) => {
