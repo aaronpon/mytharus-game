@@ -1472,7 +1472,7 @@ export class Renderer {
     const drawHeld = () => {
       if (pl.equip && pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
       else if ((!heldTool || heldTool === "hand") && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, ang); // sword stays out while swinging
-      else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, ang);                          // tool stays in hand while using it
+      else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, ang, pl.pickTier);              // tool stays in hand while using it; pick head tinted by tier
       // bare fist with no weapon -> nothing drawn (just the punch)
     };
     if (side === -1) { const c2 = this.ctx; c2.save(); c2.translate(hx, hy); c2.scale(-1, 1); c2.translate(-hx, -hy); drawHeld(); c2.restore(); } // held in the LEFT hand (facing west/up) -> mirror so the tool faces the right way
@@ -2161,13 +2161,18 @@ export class Renderer {
     ctx.beginPath(); ctx.arc(fx + dir * 4.4 * z, fy + 3 * z, 1.4 * z, 0, Math.PI * 2); ctx.fill();
   }
 
-  _heldTool(ox, oy, z, tool, angle) {
+  _heldTool(ox, oy, z, tool, angle, tier) {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(ox, oy);
     ctx.rotate(angle);
     const len = 15 * z;
-    const wood = "#7a4f2a", woodHi = "#9c6c3a", steel = "#b9c0c7", steelHi = "#e6eaee", steelLo = "#878e96";
+    const wood = "#7a4f2a", woodHi = "#9c6c3a"; let steel = "#b9c0c7", steelHi = "#e6eaee", steelLo = "#878e96";
+    if (tool === "pick" && tier) { // pick head tinted by pickaxe tier: bronze / iron / steel (matches the sword palette)
+      steel = ["#c08040", "#cfd4d8", "#9fb0c0"][tier - 1] || steel;
+      steelHi = ["#e6b878", "#eef1f4", "#cdd8e2"][tier - 1] || steelHi;
+      steelLo = ["#8a5a2c", "#9aa0a6", "#74808e"][tier - 1] || steelLo;
+    }
     const handle = (w = 2.2) => { ctx.fillStyle = wood; ctx.fillRect(-w * z, -len, 2 * w * z, len); ctx.fillStyle = woodHi; ctx.fillRect(-w * z, -len, w * 0.8 * z, len); }; // 2-tone shaft
     if (tool === "can") { // watering can: lit body + shaded spout
       ctx.fillStyle = steel; ctx.fillRect(-4 * z, -9 * z, 9 * z, 9 * z); ctx.fillStyle = steelHi; ctx.fillRect(-4 * z, -9 * z, 3.2 * z, 9 * z);
