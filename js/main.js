@@ -105,7 +105,7 @@ const SKILL_CAP = 99; // RuneScape-style level cap
 player.skills = {};
 for (const s of SKILLS) player.skills[s.id] = { xp: 0 };
 // cumulative XP to REACH a level — early levels quick, later ones slow
-function xpForLevel(l) { return Math.floor(40 * Math.pow(Math.max(0, l - 1), 1.65)); }
+function xpForLevel(l) { return Math.floor(83 * Math.pow(Math.max(0, l - 1), 1.8)); } // RuneScape-flavoured (L2=83), ~3-4x slower than the old 40^1.65 curve
 function skillLevel(xp) { let l = 1; while (l < SKILL_CAP && xp >= xpForLevel(l + 1)) l++; return l; }
 function lvl(id) { return skillLevel(player.skills[id] ? player.skills[id].xp : 0); }
 // Combat level: a RuneScape-style combo. The Combat skill dominates (0.75 weight); the five
