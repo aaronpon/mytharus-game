@@ -14,7 +14,7 @@ import { isTradeable as mktTradeable } from "./market.js";
 export const GE_MAX_QTY = 100000;
 export const GE_MAX_PRICE = 100_000_000;
 export const GE_TRADE_LOG = 500;                 // keep the last N trades for history + the guide
-export const GE_MAX_OPEN_PER_ACCT = 20;          // open offers per account (anti-spam)
+export const GE_MAX_OPEN_PER_ACCT = 6;          // open offers per account (anti-spam)
 export const GE_BUY_WINDOW_MS = 4 * 3600_000;    // 4h rolling buy-limit window
 export const GE_BUY_LIMIT = Math.max(1, Math.floor(Number(process.env.MYTHARUS_GE_BUY_LIMIT) || 25000)); // per acct per item per window
 
