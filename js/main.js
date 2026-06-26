@@ -1798,7 +1798,7 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = tool ? `<img src="${tool.id === "seed" && tool.crop ? "img/crops/" + tool.crop + ".png" : (TOOL_ICONS[tool.id] || "")}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // seed slots show the crop they grow; empty slot = blank (tap still selects fists)
+    const ico = tool ? `<img src="${tool.id === "seed" ? "img/items/seed.png" : (TOOL_ICONS[tool.id] || "")}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // seed slots show the POUCH icon (consistent with the inventory); the crop is read from the count + hover title; empty slot = blank
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
