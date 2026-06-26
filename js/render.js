@@ -1026,6 +1026,15 @@ export class Renderer {
     }
   }
 
+  _ball(X, Y, z, r, color, ridged) { // low-poly ROUND produce (sphere read via a few flat tone layers + optional ridges)
+    const ctx = this.ctx, ry = r * 0.8;
+    ctx.fillStyle = hexScale(color, 0.62); ctx.beginPath(); ctx.ellipse(X, Y + ry * 0.22, r, ry, 0, 0, 7); ctx.fill();                 // lower / contact shade
+    ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(X, Y, r * 0.98, ry * 0.92, 0, 0, 7); ctx.fill();                                 // body
+    ctx.fillStyle = hexScale(color, 1.16); ctx.beginPath(); ctx.ellipse(X, Y - ry * 0.34, r * 0.72, ry * 0.5, 0, 0, 7); ctx.fill();      // upper light
+    ctx.fillStyle = hexScale(color, 1.34); ctx.beginPath(); ctx.ellipse(X - r * 0.22, Y - ry * 0.48, r * 0.34, ry * 0.26, 0, 0, 7); ctx.fill(); // highlight
+    if (ridged) { ctx.strokeStyle = hexScale(color, 0.66); ctx.lineWidth = Math.max(1, z * 0.55); for (const k of [-0.62, -0.22, 0.22, 0.62]) { ctx.beginPath(); ctx.ellipse(X + r * k, Y, Math.max(0.6, r * 0.1), ry * 0.94, 0, 0, 7); ctx.stroke(); } }
+  }
+
   _crop(cx, cy, z, c, gx = 0, gy = 0) {
     const def = CROPS[c.crop];
     const frac = c.stage / (def.stages - 1);
@@ -1040,9 +1049,9 @@ export class Renderer {
     if (form === "cone") {                    // carrot / parsnip — feathery fronds + a colored root cone poking up
       for (const [dx, dy] of [[-1.4, 0], [1.4, 0], [0, -1.4], [0, 1.4]]) B(dx, dy, 3 + frac * 4 * g, leaf, 0.05, true);
       if (ripe) { B(0, 0, 2.4, col, 0.2, true); B(0, -2.4, 1.7, col, 0.13, false); B(0, -4.1, 1.1, col, 0.07, false); }
-    } else if (form === "bulb") {             // turnip / beet — a chunky rounded bulb (tall, not flat)
-      for (const [dx, dy] of [[-2.2, 1], [2.2, 1], [0, -2]]) B(dx, dy, 2 + frac * 2.5 * g, leaf, 0.09, true);
-      if (ripe) { B(0, 0.4, 7, col, 0.34, true); B(0, 0.4 - 7, 3, col, 0.3, false); }
+    } else if (form === "bulb") {             // turnip / beet — a round low-poly bulb (sphere)
+      for (const [dx, dy] of [[-2.4, 1], [2.4, 1], [0, -2]]) B(dx, dy, 2 + frac * 2.5 * g, leaf, 0.09, true);
+      if (ripe) this._ball(X, Y - 3.6 * z, z, 5.6 * z, col, false);
     } else if (form === "tuber") {            // potato — low brown lumps + small leaves
       for (const [dx, dy] of [[-1, -1], [1, 1]]) B(dx, dy, 2 + frac * 2 * g, leaf, 0.08, true);
       if (ripe) for (const [dx, dy] of [[-2, 1], [2, 1], [0, 2]]) B(dx, dy, 1.7, col, 0.22, true);
@@ -1054,9 +1063,9 @@ export class Renderer {
     } else if (form === "flower") {           // sunflower — tall stalk + a big disc head with a dark centre
       const h = 4 + frac * 8 * g; B(0, 0, h, leaf, 0.07, true);
       if (ripe) { B(0, -h, 1.4, col, 0.42, true); B(0, -h - 1.4, 1.0, "#5a3a16", 0.18, false); } else B(0, -h, 1.6, leaf2, 0.12, false);
-    } else if (form === "gourd") {            // pumpkin / melon — a big CHUNKY rounded gourd (tall + wide, not a flat slab)
-      for (const [dx, dy] of [[-3.4, 1], [3.4, 1], [0, -2.4]]) B(dx, dy, 1.6 + frac * 1.5, leaf, 0.1, true);
-      if (ripe) { B(0, 1, 12, col, 0.46, true); B(0, 1 - 12, 4, col, 0.5, false); B(0, 1 - 16, 1.6, stem, 0.1, false); }
+    } else if (form === "gourd") {            // pumpkin / melon — a big ROUND low-poly gourd (sphere, not a cube)
+      for (const [dx, dy] of [[-3.6, 1], [3.6, 1], [0, -2.6]]) B(dx, dy, 1.6 + frac * 1.5, leaf, 0.1, true);
+      if (ripe) { this._ball(X, Y - 6 * z, z, 9 * z, col, c.crop === "pumpkin"); this.box(X, Y - 13.5 * z, z, 1.8, stem, 0.1, false); }
     } else if (form === "head") {             // cauliflower — green outer leaves + a bumpy pale dome
       for (const [dx, dy] of [[-2.4, 0], [2.4, 0], [0, -2], [0, 2]]) B(dx, dy, 2 + frac * 2.5, leaf, 0.13, true);
       if (ripe) { B(0, 0, 3, col, 0.3, true); B(-0.9, -2.6, 1, col, 0.1, false); B(0.9, -2.8, 1, col, 0.1, false); B(0, -3, 1, col, 0.1, false); }
@@ -1064,16 +1073,16 @@ export class Renderer {
       for (const [dx, dy, hh] of [[0, 0, 5], [-2, 1, 4], [2, 1, 4.5], [-1, -1, 3.5], [1.5, -1, 3.8]]) B(dx, dy, hh * (0.5 + 0.5 * frac), ripe ? "#3f8f33" : leaf, 0.1, true);
     } else if (form === "lowberry") {         // strawberry — low leaves + tiny berries near the ground
       for (const [dx, dy] of [[-1.5, 0], [1.5, 0], [0, 1.5], [0, -1.5]]) B(dx, dy, 1.6 + frac * 1.6, leaf, 0.1, true);
-      if (ripe) for (const [dx, dy] of [[-1.5, 1], [1.5, 1], [0, 0]]) B(dx, dy, 1.2, col, 0.13, true);
+      if (ripe) for (const [dx, dy] of [[-1.5, 1], [1.5, 1], [0, 0]]) this._ball(X + dx * z, Y + dy * z, z, 1.9 * z, col, false); // round berries
     } else if (form === "cluster") {          // grape / blueberry — leaves + a hanging tapering cluster of berries
       for (const [dx, dy] of [[-2, -1], [2, -1], [0, -2]]) B(dx, dy, 2 + frac * 2, leaf, 0.1, true);
-      if (ripe) for (const [dx, dy, s] of [[-1, 1, 0.16], [1, 1, 0.16], [0, 2, 0.14], [0, 1, 0.14], [-0.5, 2.5, 0.1], [0.5, 2.5, 0.1]]) B(dx, dy, 1.4, col, s, true);
+      if (ripe) for (const [dx, dy, rr] of [[-1, 1, 1.7], [1, 1, 1.7], [0, 2, 1.5], [0, 1, 1.5], [-0.5, 2.5, 1.2], [0.5, 2.5, 1.2]]) this._ball(X + dx * z, Y + dy * z, z, rr * z, col, false); // round berries
     } else if (form === "pod") {              // eggplant / hotpepper — bush + hanging elongated pods
       for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2]]) B(dx, dy, 2 + frac * 3, leaf, 0.1, true);
       if (ripe) { B(-1.6, 1.5, 3, col, 0.08, true); B(1.6, 1.2, 3.4, col, 0.08, true); B(0, 2, 2.6, col, 0.08, true); }
     } else {                                  // fruitbush (tomato + fallback) — leafy mound + round fruits
       for (const [dx, dy] of [[0, 0], [-2, 1], [2, 1], [0, -2], [-2, -1], [2, -1]]) B(dx, dy, (2 + frac * 4) * (0.7 + 0.3 * hash2(gx + dx, gy + dy, 13)), leaf, 0.1, true);
-      if (ripe) for (const [dx, dy, fh] of [[-2, 0, 2.6], [2, 1, 2.6], [0, -1, 2.6], [1, 2, 2.4]]) B(dx, dy, fh, col, 0.18, true);
+      if (ripe) for (const [dx, dy] of [[-2, 0], [2, 1], [0, -1], [1, 2]]) this._ball(X + dx * z, Y + dy * z - 2 * z, z, 2.5 * z, col, false); // round fruits
     }
     if (c.ripeAt) { // small real-time countdown above the crop (server-authoritative ripeAt)
       const rem = c.ripeAt - Date.now(), ctx = this.ctx, ly = cy - 20 * z;
@@ -1428,20 +1437,16 @@ export class Renderer {
     // face
     this._face(cx, by, z, pl.facing);
 
-    // ---- held tool / item, anchored to the (right) hand (follows the swing lift) ----
-    const side = pl.facing === 1 ? -1 : 1;
-    const hx = cx + side * 8.5 * z + fx, hy = by - 2.5 * z + rLift + handDrop; // matches the (sticking-out) right hand
-
-    if (swinging && pl.swingTool) {
-      const prog = 1 - pl.swingT / pl.swingMax;
-      const ang = -1.1 + Math.sin(prog * Math.PI) * 2.0; // wind-up -> strike
-      if (pl.swingTool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * ang);
-      else if (pl.swingTool !== "hand") this._heldTool(hx, hy, z, pl.swingTool, side * ang); // bare fist: punch only, no phantom tool/handle
-    } else if (pl.equip) {
-      if (pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
-      else if (pl.equip.tool === "hand" && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * 0.5);
-      else if (pl.equip.tool && pl.equip.tool !== "hand") this._heldTool(hx, hy, z, pl.equip.tool, side * 0.5);
-    }
+    // ---- held tool / item, anchored to the (right) hand. The SWING animates whatever is EQUIPPED
+    // (so the held item stays in hand while attacking), and `side` mirrors it for the facing dir. ----
+    const side = (pl.facing === 1 || pl.facing === 3) ? -1 : 1; // mirror to the correct hand side: left + up face away
+    const hx = cx + side * 8.5 * z + fx, hy = by - 2.5 * z + rLift + handDrop;
+    const ang = swinging ? (-1.1 + Math.sin((1 - pl.swingT / pl.swingMax) * Math.PI) * 2.0) : 0.5; // wind-up->strike, else resting
+    const heldTool = pl.equip && pl.equip.kind !== "item" ? pl.equip.tool : null;
+    if (pl.equip && pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
+    else if ((!heldTool || heldTool === "hand") && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, side * ang); // sword stays out while swinging
+    else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, side * ang);                          // tool stays in hand while using it
+    // bare fist with no weapon -> nothing drawn (just the punch)
   }
 
   // hairstyle on top of the head (head sits at by-16z, ~7 tall, crown near by-23z)
