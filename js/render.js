@@ -1040,9 +1040,9 @@ export class Renderer {
     if (form === "cone") {                    // carrot / parsnip — feathery fronds + a colored root cone poking up
       for (const [dx, dy] of [[-1.4, 0], [1.4, 0], [0, -1.4], [0, 1.4]]) B(dx, dy, 3 + frac * 4 * g, leaf, 0.05, true);
       if (ripe) { B(0, 0, 2.4, col, 0.2, true); B(0, -2.4, 1.7, col, 0.13, false); B(0, -4.1, 1.1, col, 0.07, false); }
-    } else if (form === "bulb") {             // turnip / beet — a round bulb with a few leaves
-      for (const [dx, dy] of [[-2, 1], [2, 1], [0, -2]]) B(dx, dy, 2 + frac * 3 * g, leaf, 0.09, true);
-      if (ripe) { B(0, 0.4, 2.6, col, 0.36, true); B(0, -2.2, 1.5, col, 0.24, false); }
+    } else if (form === "bulb") {             // turnip / beet — a chunky rounded bulb (tall, not flat)
+      for (const [dx, dy] of [[-2.2, 1], [2.2, 1], [0, -2]]) B(dx, dy, 2 + frac * 2.5 * g, leaf, 0.09, true);
+      if (ripe) { B(0, 0.4, 7, col, 0.34, true); B(0, 0.4 - 7, 3, col, 0.3, false); }
     } else if (form === "tuber") {            // potato — low brown lumps + small leaves
       for (const [dx, dy] of [[-1, -1], [1, 1]]) B(dx, dy, 2 + frac * 2 * g, leaf, 0.08, true);
       if (ripe) for (const [dx, dy] of [[-2, 1], [2, 1], [0, 2]]) B(dx, dy, 1.7, col, 0.22, true);
@@ -1054,9 +1054,9 @@ export class Renderer {
     } else if (form === "flower") {           // sunflower — tall stalk + a big disc head with a dark centre
       const h = 4 + frac * 8 * g; B(0, 0, h, leaf, 0.07, true);
       if (ripe) { B(0, -h, 1.4, col, 0.42, true); B(0, -h - 1.4, 1.0, "#5a3a16", 0.18, false); } else B(0, -h, 1.6, leaf2, 0.12, false);
-    } else if (form === "gourd") {            // pumpkin / melon — a big round gourd on the ground + stem + vines
-      for (const [dx, dy] of [[-3, 1], [3, 1], [0, -2]]) B(dx, dy, 1.6 + frac * 1.5, leaf, 0.1, true);
-      if (ripe) { B(0, 1, 3, col, 0.5, true); B(0, -2, 2, col, 0.34, false); B(0, -4, 0.7, stem, 0.08, false); }
+    } else if (form === "gourd") {            // pumpkin / melon — a big CHUNKY rounded gourd (tall + wide, not a flat slab)
+      for (const [dx, dy] of [[-3.4, 1], [3.4, 1], [0, -2.4]]) B(dx, dy, 1.6 + frac * 1.5, leaf, 0.1, true);
+      if (ripe) { B(0, 1, 12, col, 0.46, true); B(0, 1 - 12, 4, col, 0.5, false); B(0, 1 - 16, 1.6, stem, 0.1, false); }
     } else if (form === "head") {             // cauliflower — green outer leaves + a bumpy pale dome
       for (const [dx, dy] of [[-2.4, 0], [2.4, 0], [0, -2], [0, 2]]) B(dx, dy, 2 + frac * 2.5, leaf, 0.13, true);
       if (ripe) { B(0, 0, 3, col, 0.3, true); B(-0.9, -2.6, 1, col, 0.1, false); B(0.9, -2.8, 1, col, 0.1, false); B(0, -3, 1, col, 0.1, false); }
