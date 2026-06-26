@@ -3137,7 +3137,7 @@ function renderShop() {
   if (inv.cookedMeat) sell.push(shopCell("🍖", "Cooked Meat", inv.cookedMeat, SELL.cookedMeat, ` data-act="sell" data-kind="cooked" data-id="meat"`));
   for (const [id, ico] of [["wood", "🪵"], ["stone", "🪨"], ["flint", "🪨"], ["berry", "🫐"], ["meat", "🥩"]])
     if (inv[id] > 0) sell.push(shopCell(ico, id[0].toUpperCase() + id.slice(1), inv[id], SELL[id], ` data-act="sell" data-kind="mat" data-id="${id}"`));
-  const buy = SEED_ORDER.map((c) => shopCell("🌱", CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join("");
+  const buy = SEED_ORDER.map((c) => shopCell(CROP_ICO[c], CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join(""); // show the crop each seed grows (RS low-poly icon), not a generic emoji
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   shopBody.innerHTML =
     `<div class="inv-section-title">Sell${dim("tap an item to sell one")}</div>` +

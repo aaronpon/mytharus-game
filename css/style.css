@@ -257,7 +257,7 @@ canvas#game {
   font-size: 18px; cursor: pointer; font-family: inherit;
 }
 .inv-section-title { font-size: 11px; color: var(--ui-dim); letter-spacing: 2px; margin: 12px 0 6px; text-transform: uppercase; }
-.inv-grid { display: grid; grid-template-columns: repeat(auto-fill, 54px); gap: 5px; justify-content: start; } /* fixed 54px cells = same size as the hotbar slots */
+.inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; } /* responsive cells stretch to fill the panel width (mobile-friendly, not compressed) */
 .inv-item {
   background: #181510; border: 1px solid #3a3228; border-radius: 5px;
   padding: 8px 6px; text-align: center;
