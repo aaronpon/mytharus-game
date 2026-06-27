@@ -464,6 +464,15 @@ export class World {
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }
 
+  // Any tile inside a building's FULL footprint (INCLUDING the walkable door) — for spawn/placement
+  // blocking, so mobs don't spawn/sit on a house and campfires can't be dropped on one. (isSolid
+  // intentionally leaves the door walkable for players; this does NOT, since nothing should be placed there.)
+  onBuilding(x, y) {
+    if (this.house) { const h = this.house; if (x >= h.x && x <= h.x + h.w - 1 && y >= h.y && y <= h.y + h.h - 1) return true; }
+    if (this.houses) { for (const b of this.houses) if (x >= b.x && x < b.x + b.foot && y >= b.y && y < b.y + b.foot) return true; }
+    return false;
+  }
+
   // Solid = can't walk through
   isSolid(x, y) {
     if (!this.inBounds(x, y)) return true;

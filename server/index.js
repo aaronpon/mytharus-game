@@ -985,7 +985,7 @@ class MytharusRoom extends Room {
     for (let tries = 0; tries < 200; tries++) {
       const x = fx0 + Math.floor(Math.random() * Math.max(1, fx1 - fx0 + 1));
       const y = y0 + Math.floor(Math.random() * Math.max(1, y1 - y0 - 1));
-      if (this.world.isSolid(x, y)) continue;
+      if (this.world.isSolid(x, y) || (this.world.onBuilding && this.world.onBuilding(x, y))) continue; // never spawn ON a building (incl. its door tile)
       if (!penned && Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue; // penned animals may be near spawn
       const mob = new Mob();
       mob.type = type; mob.x = x; mob.y = y; mob.ax = x; mob.ay = y; mob.vx = 0; mob.vy = 0; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
@@ -1047,8 +1047,9 @@ class MytharusRoom extends Room {
       const nx = Math.max(this.bx0, Math.min(this.bx1 - 1, m.x + mvx * sp));
       const ny = Math.max(this.by0, Math.min(this.by1 - 1, m.y + mvy * sp));
       const ex = 0.45 * Math.sign(mvx), ey = 0.45 * Math.sign(mvy); // leading-edge margin so the mob's body never overlaps a solid tile (walk AROUND houses/trees, not onto them)
-      if (!this.world.isSolid(Math.round(nx + ex), Math.round(m.y))) m.x = nx;
-      if (!this.world.isSolid(Math.round(m.x), Math.round(ny + ey))) m.y = ny;
+      const ob = (xx, yy) => this.world.onBuilding && this.world.onBuilding(xx, yy); // mobs avoid the FULL building footprint (incl. the door), not just the solid body
+      if (!this.world.isSolid(Math.round(nx + ex), Math.round(m.y)) && !ob(Math.round(nx + ex), Math.round(m.y))) m.x = nx;
+      if (!this.world.isSolid(Math.round(m.x), Math.round(ny + ey)) && !ob(Math.round(m.x), Math.round(ny + ey))) m.y = ny;
       // dead-reckoning: publish the intent (anchor + velocity) only on a real change + a slow keepalive WHILE moving
       const avx = dt > 0 ? (m.x - px) / dt : 0, avy = dt > 0 ? (m.y - py) / dt : 0, nowMs = Date.now();
       if (Math.abs(avx - (ai.lvx || 0)) > 0.4 || Math.abs(avy - (ai.lvy || 0)) > 0.4 || ((Math.abs(avx) + Math.abs(avy) > 0.05) && nowMs - (ai.lmt || 0) > 900)) {
