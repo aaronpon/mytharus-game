@@ -455,13 +455,6 @@ function hasSave() { return !!lsGet(SAVE_KEY); }
 function saveGame() {
   if (!started || typeof localStorage === "undefined") return;
   try {
-    const props = [];
-    for (let i = 0; i < world.props.length; i++) {
-      const p = world.props[i];
-      if (p) props.push([i, p.type, p.variant | 0, p.hp | 0, p.berries ? 1 : 0]);
-    }
-    const crops = [];
-    for (const [i, c] of world.crops) crops.push([i, c.crop, c.stage, c.growth, c.watered ? 1 : 0]);
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, gen: GEN_VERSION, seed: world.seed, name: username,
       px: player.gx, py: player.gy, health: player.health, energy: player.energy,
@@ -476,8 +469,7 @@ function saveGame() {
       bank: inv.bank,
       selectedSeed: inv.selectedSeed,
       appearance: player.appearance,
-      ground: Array.from(world.ground), props, crops,
-    }));
+    })); // MAP (ground/props/crops) is NOT cached — always loaded fresh from the server on connect
   } catch { /* private mode / quota — ignore */ }
 }
 function loadGame() {
@@ -486,18 +478,9 @@ function loadGame() {
   try {
     const d = JSON.parse(raw);
     if (!d || d.seed !== world.seed) return false;
-    // Only restore saved terrain/props/crops if they came from the SAME map generation.
-    // After a map redesign (GEN_VERSION bump), keep the freshly-generated world instead.
-    if (d.gen === GEN_VERSION) {
-      if (Array.isArray(d.ground) && d.ground.length === world.ground.length) world.ground.set(d.ground);
-      world.props.fill(null);
-      for (const [i, t, v, hp, b] of d.props || []) {
-        world.props[i] = { type: t, variant: v, hp, berries: !!b };
-        if (t === "stump") world.props[i].regrowAt = performance.now() / 1000 + TREE_REGROW;
-      }
-      world.crops.clear();
-      for (const [i, c, s, g, w] of d.crops || []) if (CROPS[c]) world.crops.set(i, { crop: c, stage: s, growth: g, watered: !!w });
-    }
+    // MAP IS NEVER CACHED: terrain/props/crops are NOT restored from localStorage. The world is
+    // always the seed-deterministic base + the server's authoritative overrides sent on connect,
+    // so every client (and both URLs) shows the same live map — no stale per-origin snapshot.
     // restore saved position, but if the map changed under them (now water/lava/void), respawn home
     if (typeof d.px === "number" && !world.isSolid(Math.round(d.px), Math.round(d.py))) placePlayer(d.px, d.py);
     else placePlayer(world.spawn.x, world.spawn.y);
