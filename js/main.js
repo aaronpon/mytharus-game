@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=113";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=114";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
 import { Net } from "./net.js?v=111";
@@ -637,7 +637,7 @@ function loadHotbarSlots() {
 function saveHotbarSlots() { try { localStorage.setItem("mytharus_hotslots", JSON.stringify(hotbarSlots)); } catch { /* private mode */ } }
 // ---- food on the hotbar: drag a food item in, then TAP the slot or press its number key to eat one ----
 function foodDef(key) { // hotbar food key -> { count, heal, label, consume id, dec, display ico }. Heal amounts mirror eat() in the backpack.
-  const fimg = (id, alt) => `<img src="img/items/${id}.png?v=73" width="22" height="22" style="border-radius:4px" alt="${alt}">`; // same PNG as inventory/GE, sized for the hotbar
+  const fimg = (id, alt) => `<img src="img/items/${id}.png?v=74" width="22" height="22" style="border-radius:4px" alt="${alt}">`; // same PNG as inventory/GE, sized for the hotbar
   if (key === "food:cookedFish") return { count: () => inv.cookedFish || 0, heal: 42, label: "cooked fish", consume: "cookedFish", dec: () => { inv.cookedFish--; }, ico: fimg("cookedFish", "cooked fish") };
   if (key === "food:cookedMeat") return { count: () => inv.cookedMeat || 0, heal: 48, label: "cooked meat", consume: "cookedMeat", dec: () => { inv.cookedMeat--; }, ico: fimg("cookedMeat", "cooked meat") };
   if (key === "food:berry") return { count: () => inv.berry || 0, heal: 12, label: "berry", consume: "berry", dec: () => { inv.berry--; }, ico: fimg("berry", "berry") };
@@ -1096,7 +1096,7 @@ function makeFire() {
   }
   // otherwise place a new one
   if (inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood) { flash(`Need ${FIRE_COST.flint} flint + ${FIRE_COST.wood} wood (mine rocks for flint)`); return; }
-  if (world.props[i] || world.isSolid(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("No room for a fire there"); return; }
+  if (world.props[i] || world.isSolid(f.x, f.y) || world.onBuilding(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("Can't place a fire there"); return; }
   world.props[i] = { type: "campfire", placed: true };
   econAct("econ_build", { type: "fire" }, () => { inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood; });
   playSfx("fire"); flash("Made a campfire — cook here, or face it + press again to pick it up"); spawnParticles(f.x, f.y, "#e8902a", 12, 22);
@@ -2480,7 +2480,7 @@ const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
 // AI-generated (Imagen) item icons rendered as <img> (consumers interpolate ico into HTML)
-const ITEM_IMG = (src, alt) => `<img src="${src}?v=73" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
+const ITEM_IMG = (src, alt) => `<img src="${src}?v=74" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
 const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
@@ -3003,7 +3003,7 @@ function drawSkillIcon(c, id) {
   }
 }
 function buildSkillIcons() {
-  for (const s of SKILLS) if (s.id !== "prayer") SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=71"; // AI-generated (Imagen) icons; prayer has no PNG -> emoji fallback in renderSkills
+  for (const s of SKILLS) if (s.id !== "prayer") SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=72"; // AI-generated (Imagen) icons; prayer has no PNG -> emoji fallback in renderSkills
 }
 // drawn 24x24 hotbar tool icons (so each label matches its picture on every device)
 function drawToolIcon(c, id) {
@@ -3039,7 +3039,7 @@ function drawToolIcon(c, id) {
   }
 }
 function buildToolIcons() {
-  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=71"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
+  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=72"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
 }
 function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
