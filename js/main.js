@@ -654,7 +654,7 @@ function loadHotbarSlots() {
 function saveHotbarSlots() { try { localStorage.setItem("mytharus_hotslots", JSON.stringify(hotbarSlots)); } catch { /* private mode */ } }
 // ---- food on the hotbar: drag a food item in, then TAP the slot or press its number key to eat one ----
 function foodDef(key) { // hotbar food key -> { count, heal, label, consume id, dec, display ico }. Heal amounts mirror eat() in the backpack.
-  const fimg = (id, alt) => `<img src="img/items/${id}.png?v=72" width="22" height="22" style="border-radius:4px" alt="${alt}">`; // same PNG as inventory/GE, sized for the hotbar
+  const fimg = (id, alt) => `<img src="img/items/${id}.png?v=73" width="22" height="22" style="border-radius:4px" alt="${alt}">`; // same PNG as inventory/GE, sized for the hotbar
   if (key === "food:cookedFish") return { count: () => inv.cookedFish || 0, heal: 42, label: "cooked fish", consume: "cookedFish", dec: () => { inv.cookedFish--; }, ico: fimg("cookedFish", "cooked fish") };
   if (key === "food:cookedMeat") return { count: () => inv.cookedMeat || 0, heal: 48, label: "cooked meat", consume: "cookedMeat", dec: () => { inv.cookedMeat--; }, ico: fimg("cookedMeat", "cooked meat") };
   if (key === "food:berry") return { count: () => inv.berry || 0, heal: 12, label: "berry", consume: "berry", dec: () => { inv.berry--; }, ico: fimg("berry", "berry") };
@@ -2497,7 +2497,7 @@ const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
 // AI-generated (Imagen) item icons rendered as <img> (consumers interpolate ico into HTML)
-const ITEM_IMG = (src, alt) => `<img src="${src}?v=72" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
+const ITEM_IMG = (src, alt) => `<img src="${src}?v=73" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
 const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
