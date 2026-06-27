@@ -2736,6 +2736,12 @@ function renderMarket() { // the Grand Exchange: 6-slot grid + a set-up-offer sc
     const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0;
     const sideBtn = (s, lbl, bg) => `<button class="mk-act" data-side="${s}" style="flex:1;${geSide === s ? "background:" + bg : "opacity:.5"}">${lbl}</button>`;
     const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}" style="padding:5px 8px;font-size:12px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:4px;cursor:pointer">${lbl}</button>`;
+    // live order book (server already sends buys/sells/trades in geBook) — tap a price to match it
+    const obRow = (label, list, col) => (list && list.length)
+      ? `<div class="mk-sub" style="margin:1px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="use 🪙${o.price}" style="padding:3px 6px;font-size:11px;margin:1px 1px 0 0">🪙${o.price}<span style="opacity:.55"> ×${o.qty}</span></button>`).join("")}</div>`
+      : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
+    const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => "🪙" + t.price).join(", ")}</div>` : "";
+    const bookHtml = `<div style="background:rgba(20,18,10,.5);border:1px solid #4a4026;border-radius:6px;padding:6px 7px;margin-bottom:8px"><div class="mk-sub" style="color:#f3c63a;margin-bottom:2px">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
     marketBody.innerHTML =
       `<div style="display:flex;gap:6px;margin-bottom:8px">${sideBtn("buy", "Buy", "#2c6c38")}${sideBtn("sell", "Sell", "#8a3a2a")}</div>` +
       `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span class="ii-ico">${itemMeta(geItem).ico}</span><select id="ge-item" style="flex:1;padding:6px;background:#2a2418;color:#f0e6cf;border:1px solid #6a5a38;border-radius:5px">${opts}</select></div>` +
@@ -2743,6 +2749,7 @@ function renderMarket() { // the Grand Exchange: 6-slot grid + a set-up-offer sc
       `<div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><input id="ge-qty" type="number" min="1" value="1" style="width:74px;padding:6px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>` +
       `<div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide 🪙${guide}</span></div>` +
       `<div style="display:flex;gap:4px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px;padding:6px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>` +
+      bookHtml +
       `<div id="ge-total" style="text-align:center;font-weight:700;color:#f3c63a;margin:8px 0">Total: 🪙${(guide || 50).toLocaleString()}</div>` +
       `<button class="mk-act" data-act="confirm" style="width:100%;padding:10px;background:${geSide === "buy" ? "#2c6c38" : "#8a3a2a"};font-weight:700">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>`;
     geSyncTotal();
@@ -2785,7 +2792,7 @@ marketBody.addEventListener("click", (e) => {
   const st = e.target.closest(".ge-step"); if (st) {
     const qi = marketBody.querySelector("#ge-qty"), pi = marketBody.querySelector("#ge-price");
     if (st.dataset.q != null) { let v = st.dataset.q; if (v === "max") { const pr = Math.floor(Number(pi && pi.value) || 1); v = geSide === "sell" ? itemCount(geItem) : Math.floor((net.selfCoins() || 0) / Math.max(1, pr)); } if (qi) qi.value = Math.max(1, v | 0); }
-    else if (st.dataset.p != null) { const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0, cur = Math.floor(Number(pi && pi.value) || 0); const np = st.dataset.p === "guide" ? (guide || cur || 1) : Math.round(cur * (st.dataset.p === "-5" ? 0.95 : 1.05)); if (pi) pi.value = Math.max(1, np | 0); }
+    else if (st.dataset.p != null) { const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0, cur = Math.floor(Number(pi && pi.value) || 0); const np = st.dataset.p === "guide" ? (guide || cur || 1) : /^\d+$/.test(st.dataset.p) ? (Number(st.dataset.p) | 0) : Math.round(cur * (st.dataset.p === "-5" ? 0.95 : 1.05)); if (pi) pi.value = Math.max(1, np | 0); }
     geSyncTotal(); return;
   }
   const btn = e.target.closest(".mk-act, .ge-slot.empty"); if (!btn) return;
