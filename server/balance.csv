@@ -1,0 +1,38 @@
+# Mytharus balance export (source = server/balance.js + js/mobtypes.js). Edit, then hand the values back to apply.
+# MOBS  (hp/dmg/meat are from js/mobtypes.js; xpPerKill is computed from balance.js)
+section,id,hp,dmg,meat,xpPerKill
+mob,wolf,30,7,1,12
+mob,boar,45,10,2,18
+mob,bear,75,17,3,30
+mob,chicken,8,0,1,3
+mob,cow,30,0,4,12
+mob,sheep,40,0,2,16
+mob,rabbit,6,0,1,2
+mob,slime,25,6,0,10
+mob,snake,18,9,1,7
+mob,skeleton,35,9,1,14
+mob,zombie,55,12,2,22
+mob,golem,160,26,2,64
+mob,giant,220,34,5,88
+mob,dragon,320,45,6,128
+mob,demon,180,38,4,72
+mob,scarab,22,6,0,9
+mob,scorpion,42,13,1,17
+mob,bandit,58,14,2,23
+mob,mummy,80,16,2,32
+
+# COMBAT KNOBS  (edit these in server/balance.js)
+section,key,value
+combat,xpPerHp,0.4
+combat,fistsBase,4
+combat,weaponBase1,8
+combat,weaponBase2,12
+combat,weaponBase3,16
+combat,levelBonus,12
+
+# FOOD HEALS
+section,key,value
+food,cookedFish,42
+food,cookedMeat,48
+food,produce,22
+food,berry,12

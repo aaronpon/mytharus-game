@@ -14,6 +14,7 @@ import * as ge from "./exchange.js";
 import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
 import * as econ from "./economy.js";
 import { MAP_BAKED } from "./mapdata.js"; // the committed custom map (DB-reset-proof base; live DB edits layer on top)
+import { BALANCE, mobKillXp, maxHit as balanceMaxHit } from "./balance.js"; // central tunables: mob XP, max-hit, food heals
 
 const FIRE_FLINT = 1, FIRE_WOOD = 3; // campfire cost (mirrors client FIRE_COST)
 // buildable structures: cost to place, refund on pick-up (mirrors client)
@@ -21,8 +22,7 @@ const BUILD_COST = { fire: { flint: 1, wood: 3 }, shack: { wood: 50, stone: 20 }
 const BUILD_REFUND = { fire: { wood: 1 }, shack: { wood: 25, stone: 10 } };
 
 const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (legacy; superseded by maxHitFor)
-const WEAPON_BASE = [8, 12, 16];      // max-hit base by weaponTier 1..3 (bronze/iron/steel); fists = 4. Gentle +4/tier; combat level adds the rest.
-function maxHitFor(combatLevel, weaponTier) { const base = weaponTier > 0 ? (WEAPON_BASE[weaponTier - 1] || 4) : 4; return base + Math.round((Math.max(1, Math.min(99, combatLevel | 0)) - 1) / 98 * 12); } // +0..+12 from the combat skill level (RS-style)
+const maxHitFor = balanceMaxHit; // max-hit table sourced from server/balance.js (BALANCE.maxHit: weaponBase + fistsBase + levelBonus)
 const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 
 const WORLD_SEED = 1337;
@@ -503,7 +503,7 @@ class MytharusRoom extends Room {
         if (acct) { // server-authoritative loot + Combat XP (scales with the mob's HP, like the client used to)
           if (meatN) econ.give(acct, "meat", meatN);
           econ.give(acct, "bones", 1); // every kill drops a Bone (bury it for Prayer XP)
-          econ.grantXp(acct, "combat", Math.round((def.hp || 30) * 0.4)); // ~0.4 XP/HP -> ~7 wolves to L2 (early earned; stronger/new mobs carry the late grind). Tunable in the coming balance config.
+          econ.grantXp(acct, "combat", mobKillXp(type, def.hp)); // XP per kill from server/balance.js (xpPerHp rate, or a per-mob override)
           this.afterEcon(client, p, acct); // snapshot carries the meat + new Combat XP
         }
         client.send("mobkill", { type, meat: meatN, bones: 1 });
