@@ -9,7 +9,7 @@ export const MOB_TYPES = {
   boar:    { speed: 2.0, aggro: 5.0, hp: 45, dmg: 10, attackCd: 1.3, meat: 2, label: "Boar",    blood: "#6b4a32" },
   bear:    { speed: 1.7, aggro: 5.5, hp: 75, dmg: 17, attackCd: 1.5, meat: 3, label: "Bear",    blood: "#5a3d28" },
   chicken: { speed: 2.7, aggro: 0,   hp: 8,  dmg: 0,  attackCd: 1,   meat: 1, label: "Chicken", blood: "#f2efe6", passive: true, fleeRange: 5 },
-  cow:     { speed: 1.3, aggro: 0,   hp: 60, dmg: 0,  attackCd: 1,   meat: 4, label: "Cow",     blood: "#efe9dd", passive: true, fleeRange: 3 },
+  cow:     { speed: 1.3, aggro: 0,   hp: 30, dmg: 0,  attackCd: 1,   meat: 4, label: "Cow",     blood: "#efe9dd", passive: true, fleeRange: 3 },
   sheep:   { speed: 1.5, aggro: 0,   hp: 40, dmg: 0,  attackCd: 1,   meat: 2, label: "Sheep",   blood: "#f1ede2", passive: true, fleeRange: 4 },
   rabbit:  { speed: 3.3, aggro: 0,   hp: 6,  dmg: 0,  attackCd: 1,   meat: 1, label: "Rabbit",  blood: "#a98a6a", passive: true, fleeRange: 7 },
   slime:   { speed: 1.4, aggro: 5.0, hp: 25, dmg: 6,  attackCd: 1.2, meat: 0, label: "Slime",   blood: "#5fb84a" },
