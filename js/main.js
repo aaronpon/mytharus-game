@@ -2038,10 +2038,31 @@ const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase,
 window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletPicker(); } });
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
 
+// If the wallet isn't on Base, prompt to switch — and if Base isn't added, add it (EIP-3326/3085).
+// Best-effort: login itself is chain-agnostic (personal_sign), so a decline still lets them in.
+async function ensureBase(provider) {
+  const BASE = "0x2105"; // 8453
+  try {
+    if ((await provider.request({ method: "eth_chainId" })) === BASE) return;
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE }] });
+  } catch (e) {
+    const code = e && (e.code || (e.data && e.data.originalError && e.data.originalError.code));
+    if (code === 4902) { // chain not in the wallet -> add it (adding also switches)
+      try {
+        await provider.request({ method: "wallet_addEthereumChain", params: [{
+          chainId: BASE, chainName: "Base",
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://mainnet.base.org"], blockExplorerUrls: ["https://basescan.org"],
+        }] });
+      } catch { /* declined adding — proceed (auth is chain-agnostic) */ }
+    } /* else declined switching — proceed */
+  }
+}
 async function siweLogin(provider) {
   const accounts = await provider.request({ method: "eth_requestAccounts" });
   const address = accounts && accounts[0];
   if (!address) throw new Error("No wallet account");
+  await ensureBase(provider); // help the user add/switch to Base if they're on another network
   const nr = await (await fetch(`${AUTH_BASE}/nonce`)).json();
   if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
   const issuedAt = new Date().toISOString(), exp = new Date(Date.now() + 600000).toISOString();
