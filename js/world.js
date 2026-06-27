@@ -106,6 +106,7 @@ export const NPC_ROSTER = {
   wren:     { name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],  look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
   pol:      { name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
   villager: { name: "Villager",             role: "villager",    look: { skin: "#c8a070", hair: "#6a4a2a", hairStyle: "short", shirt: "#7a6aa0", pants: "#4a4658" } },
+  potions:  { name: "Potions Master",        role: "shop_potions", look: { skin: "#c89878", hair: "#4a2a5a", hairStyle: "long", shirt: "#6a3a8a", pants: "#3a2a4a" }, beard: true },
 };
 
 export class World {
@@ -410,6 +411,12 @@ export class World {
       this.houses.push(b);
       this.doors.push({ x: dx, y: dy, model: t.model, face });
       this.npcs.push({ x: nx, y: ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
+    }
+    // Potions Master — a standalone apothecary NPC by the SE of the plaza (sells Strength/Regen potions)
+    {
+      const px = fpx + 5, py = fpy + 5;
+      for (let y = py - 1; y <= py + 1; y++) for (let x = px - 1; x <= px + 1; x++) { if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS; this.props[i] = null; }
+      this.npcs.push({ x: px, y: py, name: "Potions Master", role: "shop_potions", look: { skin: "#c89878", hair: "#4a2a5a", hairStyle: "long", shirt: "#6a3a8a", pants: "#3a2a4a" }, beard: true });
     }
 
     // ---- spawn map: clear all the scattered natural water, then carve ONE big central pond ----

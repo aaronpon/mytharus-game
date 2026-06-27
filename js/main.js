@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=115";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=116";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
 import { Net } from "./net.js?v=111";
@@ -2425,6 +2425,7 @@ function talkToNpc() {
   const npc = currentNpc(); if (!npc) return;
   if (npc.role === "shop_store") { openShop(); return; }    // Shopkeeper inside the Store -> sell goods + buy seeds
   if (npc.role === "shop_armory") { openTrader(); return; } // Armourer -> weapons / armor / pickaxes
+  if (npc.role === "shop_potions") { openPotions(); return; } // Potions Master -> apothecary (Strength / Regen)
   if (npc.role === "shop_bank") { openBank(); return; }     // Banker -> the vault
   if (npc.role === "tutor") {
     const step = TUTORIAL[quests.tutorialStep];
@@ -3285,7 +3286,10 @@ const shopEl = document.getElementById("shop");
 const shopBody = document.getElementById("shop-body");
 const shopCash = document.getElementById("shop-cash");
 let shopOpenedAt = 0;
-function openShop() { renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
+let shopMode = "general"; // "general" = Shopkeeper (sell backpack + buy seeds) · "potions" = Potions Master
+const shopTitleEl = shopEl.querySelector(".inv-head span");
+function openShop() { shopMode = "general"; if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
+function openPotions() { shopMode = "potions"; if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
 function closeShop() { shopEl.classList.add("hidden"); }
 function shopCell(ico, name, qty, price, attrs) {
   return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${price}</div></div>`;
@@ -3324,6 +3328,13 @@ function buyOne(crop) {
 }
 function renderShop() {
   shopCash.textContent = "$" + inv.money;
+  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
+  if (shopMode === "potions") { // Potions Master — apothecary only (potions moved here, out of the general store)
+    shopBody.innerHTML =
+      `<div class="inv-section-title">Potions${dim("tap to buy · drink from your backpack")}</div>` +
+      `<div class="inv-grid">${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}</div>`;
+    return;
+  }
   const sell = [];
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) sell.push(shopCell(CROP_ICO[c], CROPS[c].name, inv.produce[c], CROPS[c].sell, ` data-act="sell" data-kind="produce" data-id="${c}"`));
   for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) sell.push(shopCell("🐟", FISH[f].name, inv.fish[f], FISH[f].value, ` data-act="sell" data-kind="fish" data-id="${f}"`));
@@ -3332,15 +3343,12 @@ function renderShop() {
   for (const [id, ico] of [["wood", "🪵"], ["stone", "🪨"], ["flint", "🪨"], ["berry", "🫐"], ["meat", "🥩"]])
     if (inv[id] > 0) sell.push(shopCell(ico, id[0].toUpperCase() + id.slice(1), inv[id], SELL[id], ` data-act="sell" data-kind="mat" data-id="${id}"`));
   const buy = SEED_ORDER.map((c) => shopCell(CROP_ICO[c], CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join(""); // show the crop each seed grows (RS low-poly icon), not a generic emoji
-  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   shopBody.innerHTML =
-    `<div class="inv-section-title">Sell${dim("tap an item to sell one")}</div>` +
+    `<div class="inv-section-title">Your Backpack${dim("tap an item to sell one")}</div>` +
     `<div class="inv-grid">${sell.join("") || '<div class="inv-empty">— nothing to sell —</div>'}</div>` +
     (sell.length ? `<button class="shop-allbtn" data-act="sellall">Sell everything</button>` : "") +
     `<div class="inv-section-title">Buy seeds${dim("tap to buy one")}</div>` +
-    `<div class="inv-grid">${buy}</div>` +
-    `<div class="inv-section-title">Potions${dim("tap to buy · drink from your backpack")}</div>` +
-    `<div class="inv-grid">${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}</div>`;
+    `<div class="inv-grid">${buy}</div>`;
 }
 document.getElementById("shop-close").addEventListener("click", closeShop);
 shopEl.addEventListener("click", (e) => { if (e.target === shopEl && performance.now() - shopOpenedAt > 300) closeShop(); });
@@ -3383,13 +3391,13 @@ const gearIco = (kind, t) => gearKindOf(kind).ico(t);
 function gearCell(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1;
   const ico = gearIco(kind, tier);
-  const stat = kind === "weapon" ? `${item.dmg} dmg` : kind === "pick" ? item.note : `-${Math.round(item.reduce * 100)}% dmg`;
   const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
   const state = !owned ? `<div class="ii-price">$${item.price}</div>`
     : eq ? `<div class="ii-eq">Equipped ✓ <span style="color:var(--ui-dim)">(tap to unequip)</span></div>`
     : `<div class="ii-eq" style="color:var(--ui-dim)">tap to equip</div>`;
   const sell = owned ? `<button class="gear-sell" data-kind="${kind}" data-idx="${idx}">sell $${Math.floor(item.price * 0.5)}</button>` : "";
-  return `<div class="inv-item ${owned ? "owned" : "clickable"}" data-kind="${kind}" data-idx="${idx}"><div class="ii-ico">${ico}</div><div class="ii-name">${item.name}</div><div class="ii-price" style="color:var(--ui-dim)">${stat}</div>${state}${sell}</div>`;
+  // dmg/armour stat numbers intentionally hidden — show item + price only
+  return `<div class="inv-item ${owned ? "owned" : "clickable"}" data-kind="${kind}" data-idx="${idx}"><div class="ii-ico">${ico}</div><div class="ii-name">${item.name}</div>${state}${sell}</div>`;
 }
 function renderTrader() {
   traderCash.textContent = "$" + inv.money;
