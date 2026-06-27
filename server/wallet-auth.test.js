@@ -88,6 +88,11 @@ test("malformed verify (missing message/signature) -> not ok", async () => {
   assert.notEqual(r.ok, true);
 });
 
+test("/nonce works WITH a query string (client cache-busts ?t=...)", async () => {
+  const r = await (await fetch(base + "/nonce?t=123456")).json();
+  assert.ok(r.ok && r.nonce, "query string must not break path matching");
+});
+
 test("health check responds ok", async () => {
   assert.equal((await (await fetch(base + "/health")).json()).ok, true);
 });

@@ -58,7 +58,7 @@ function parseSiwe(message) {
 
 export function createAuthServer() {
   return http.createServer((req, res) => {
-    const path = (req.url || "").replace(/\/+$/, "") || "/";
+    const path = (req.url || "").split("?")[0].replace(/\/+$/, "") || "/"; // strip query (the client cache-busts /nonce?t=...)
     if (req.method === "OPTIONS") { cors(res); res.writeHead(204); res.end(); return; }
     if (path === "/health") return send(res, 200, { ok: true });
 
