@@ -503,7 +503,7 @@ class MytharusRoom extends Room {
         if (acct) { // server-authoritative loot + Combat XP (scales with the mob's HP, like the client used to)
           if (meatN) econ.give(acct, "meat", meatN);
           econ.give(acct, "bones", 1); // every kill drops a Bone (bury it for Prayer XP)
-          econ.grantXp(acct, "combat", (def.hp || 30) * 8); // ~8 XP per HP — RS-shaped curve makes 99 a real grind
+          econ.grantXp(acct, "combat", Math.round((def.hp || 30) * 0.4)); // ~0.4 XP/HP -> ~7 wolves to L2 (early earned; stronger/new mobs carry the late grind). Tunable in the coming balance config.
           this.afterEcon(client, p, acct); // snapshot carries the meat + new Combat XP
         }
         client.send("mobkill", { type, meat: meatN, bones: 1 });
