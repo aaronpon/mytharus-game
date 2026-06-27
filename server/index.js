@@ -486,10 +486,11 @@ class MytharusRoom extends Room {
         const meatN = def.meat > 0 ? (Math.random() < 0.3 ? 2 : 1) : 0; // 1-2 meat per kill (70/30)
         if (acct) { // server-authoritative loot + Combat XP (scales with the mob's HP, like the client used to)
           if (meatN) econ.give(acct, "meat", meatN);
+          econ.give(acct, "bones", 1); // every kill drops a Bone (bury it for Prayer XP)
           econ.grantXp(acct, "combat", Math.round((def.hp || 30) * 1.5));
           this.afterEcon(client, p, acct); // snapshot carries the meat + new Combat XP
         }
-        client.send("mobkill", { type, meat: meatN });
+        client.send("mobkill", { type, meat: meatN, bones: 1 });
         this.clock.setTimeout(() => this.spawnServerMob(type), 8000); // keep the population stable
       }
     });
@@ -643,6 +644,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
     this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
     this.onMessage("econ_consume", this.onEcon((p, a, m) => econ.take(a, String(m.id || ""), 1))); // eat one
+    this.onMessage("econ_bury", this.onEcon((p, a) => econ.bury(a) ? true : false)); // bury a Bone -> Prayer XP (server-authoritative)
     // trade with the NPC stall / blacksmith (uses the same server coins as the market)
     this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_sellall", this.onEcon((p, a) => econ.sellAll(a) >= 0));

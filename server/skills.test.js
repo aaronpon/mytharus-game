@@ -6,9 +6,9 @@ import * as econ from "./economy.js";
 
 const fresh = () => econ.ensureEcon({});
 
-test("ensureEcon initialises all six skills at 0 xp", () => {
+test("ensureEcon initialises all skills at 0 xp", () => {
   const a = fresh();
-  assert.deepEqual(econ.SKILL_IDS, ["combat", "mining", "woodcutting", "fishing", "cooking", "farming"]);
+  assert.deepEqual(econ.SKILL_IDS, ["combat", "mining", "woodcutting", "fishing", "cooking", "farming", "prayer"]);
   for (const id of econ.SKILL_IDS) assert.equal(a.inv.skills[id].xp, 0);
 });
 

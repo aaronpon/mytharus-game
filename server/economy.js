@@ -5,8 +5,8 @@ import { CROPS, FISH } from "../js/world.js";
 
 export const STARTING_COINS = 500;
 export const STARTER_SEEDS = {}; // new accounts start with NO seeds — Maren gifts the first turnip on her visit, the shop sells the rest
-const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
-const FLAT_SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60 };
+const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "bones"];
+const FLAT_SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60, bones: 4 };
 // fixed yields per gather action — the client can ask, but the server decides the amount
 const GATHER = {
   wood: { item: "wood", amt: 2 }, stone: { item: "stone", amt: 2 }, coal: { item: "coal", amt: 1 }, flint: { item: "flint", amt: 1 },
@@ -22,7 +22,7 @@ export const PICKS = [{ price: 60 }, { price: 200 }, { price: 500 }]; // bronze/
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
 
 // ---- Skills / XP (SERVER-AUTHORITATIVE — mirrors the client's formula EXACTLY so the gate agrees) ----
-export const SKILL_IDS = ["combat", "mining", "woodcutting", "fishing", "cooking", "farming"];
+export const SKILL_IDS = ["combat", "mining", "woodcutting", "fishing", "cooking", "farming", "prayer"];
 const SKILL_CAP = 99;
 export function xpForLevel(l) { return Math.floor(83 * Math.pow(Math.max(0, l - 1), 1.8)); } // RuneScape-flavoured (L2=83), ~3-4x slower than the old 40^1.65 curve (must match client main.js)
 export function skillLevel(xp) { let l = 1; while (l < SKILL_CAP && xp >= xpForLevel(l + 1)) l++; return l; }
@@ -33,6 +33,12 @@ export function grantXp(acct, id, amount) {
   if (!s || amt <= 0) return null;
   const before = skillLevel(s.xp); s.xp += amt; const after = skillLevel(s.xp);
   return { id, before, after };
+}
+// bury one Bone -> Prayer XP (RuneScape-style). Returns the grantXp result (level-up info) or null if no bones.
+export function bury(acct) {
+  if ((acct.inv.items.bones || 0) < 1) return null;
+  acct.inv.items.bones -= 1;
+  return grantXp(acct, "prayer", 15);
 }
 // Combat level: the Combat skill dominates (0.75); the 5 gathering skills contribute 0.25 of their AVERAGE.
 // IDENTICAL to the client's combatLevel() — a balanced player (every skill at N) is exactly Combat N.

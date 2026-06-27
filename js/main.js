@@ -116,6 +116,7 @@ const SKILLS = [
   { id: "fishing", name: "Fishing", ico: "🎣" },
   { id: "cooking", name: "Cooking", ico: "🍳" },
   { id: "farming", name: "Farming", ico: "🌾" },
+  { id: "prayer", name: "Prayer", ico: "🙏" },
 ];
 const SKILL_CAP = 99; // RuneScape-style level cap
 player.skills = {};
@@ -541,7 +542,7 @@ const inv = {
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
-  wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0,
+  wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0, bones: 0,
   cookedFish: 0, cookedMeat: 0,
   weaponsOwned: [], armorsOwned: [], picksOwned: [], helmetsOwned: [], bodiesOwned: [], legsOwned: [], // tiers owned (1..3); equipped tier is on player
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
@@ -2514,6 +2515,7 @@ function renderInventory() {
   if (inv.flint) stacks.push(cell("🪨", "Flint", inv.flint, "material", "flint"));
   if (inv.berry) stacks.push(cell("🫐", "Berry", inv.berry, "material", "berry"));
   if (inv.meat) stacks.push(cell("🥩", "Raw Meat", inv.meat, "material", "meat"));
+  if (inv.bones) stacks.push(cell("🦴", "Bones", inv.bones, "material", "bones"));
   // place each stack at its saved slot (server-stored, cosmetic positions); unplaced -> first free slot
   const order = inv.slotOrder || {}, slots = new Array(24).fill(null), overflow = [];
   for (const st of stacks) { const s = order[st.key]; if (Number.isInteger(s) && s >= 0 && s < 24 && slots[s] === null) slots[s] = st; else overflow.push(st); }
@@ -2573,6 +2575,7 @@ function equipInventory(kind, id) {
     else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) econAct("econ_consume", { id: "cookedMeat" }, () => { inv.cookedMeat--; }); }
   } else if (kind === "produce" && inv.produce[id] > 0) { if (eat(22, CROPS[id].name)) econAct("econ_consume", { id: "p_" + id }, () => { inv.produce[id]--; }); }
   else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) econAct("econ_consume", { id: "berry" }, () => { inv.berry--; }); }
+  else if (kind === "material" && id === "bones" && inv.bones > 0) { econAct("econ_bury", {}, () => { removeItem("bones", 1); gainXp("prayer", 15); }); flash("Buried bones · +15 Prayer XP 🙏"); playSfx("coin"); floatText(player.gx, player.gy, "+15 Prayer XP", "#cfe0ff"); }
   renderInventory();
 }
 let invOpenedAt = 0;
@@ -2592,6 +2595,7 @@ const MAT_META = {
   wood: { ico: "🪵", name: "Wood" }, stone: { ico: "🪨", name: "Stone" }, flint: { ico: "🪨", name: "Flint" },
   berry: { ico: "🫐", name: "Berry" }, meat: { ico: "🥩", name: "Raw Meat" },
   cookedFish: { ico: "🍢", name: "Cooked Fish" }, cookedMeat: { ico: "🍖", name: "Cooked Meat" },
+  bones: { ico: "🦴", name: "Bones" },
 };
 function itemMeta(id) {
   id = String(id);
@@ -2764,6 +2768,7 @@ function applyEconSnapshot(s) {
   inv.iron = it.iron || 0; inv.gold = it.gold || 0;
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
+  inv.bones = it.bones || 0;
   inv.bank = s.bank || {};
   inv.slotOrder = s.slotOrder || {}; // cosmetic backpack positions (server-stored)
   inv.weaponsOwned = s.weaponsOwned || []; inv.picksOwned = s.picksOwned || [];
@@ -2825,7 +2830,9 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arriv
   if (!m || !m.type) return;
   const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
   if (!net.connected && m.meat) { inv.meat = (inv.meat || 0) + m.meat; } // offline only
+  if (!net.connected && m.bones) { inv.bones = (inv.bones || 0) + m.bones; } // offline only
   if (m.meat) floatText(player.gx, player.gy, `+${m.meat} meat`, "#e09078");
+  if (m.bones) floatText(player.gx, player.gy, `+${m.bones} 🦴`, "#e8e0d0");
   playMobSfx(m.type); playSfx("coin");
   flash(`${def.label} defeated!`);
   gainXp("combat", Math.round((def.hp || 30) * 1.5)); // kill-only XP, scaled by the mob's HP
@@ -2959,7 +2966,7 @@ function drawSkillIcon(c, id) {
   }
 }
 function buildSkillIcons() {
-  for (const s of SKILLS) SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=71"; // AI-generated (Imagen) transparent icons; drawSkillIcon kept as fallback
+  for (const s of SKILLS) if (s.id !== "prayer") SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=71"; // AI-generated (Imagen) icons; prayer has no PNG -> emoji fallback in renderSkills
 }
 // drawn 24x24 hotbar tool icons (so each label matches its picture on every device)
 function drawToolIcon(c, id) {
@@ -3008,7 +3015,7 @@ function renderSkills() {
     const pct = l >= SKILL_CAP ? 100 : Math.max(3, Math.round(((xp - cur) / (next - cur)) * 100));
     const toNext = l >= SKILL_CAP ? "MAX level" : `${(next - xp).toLocaleString()} XP to level ${l + 1}`;
     return `<div title="${s.name} · Level ${l}/${SKILL_CAP}&#10;${xp.toLocaleString()} XP&#10;${toNext}" style="display:flex;align-items:center;gap:7px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:7px 8px;cursor:default">
-      <img src="${SKILL_ICONS[s.id] || ""}" width="30" height="30" alt="${s.name}" style="flex:0 0 auto;border-radius:6px;filter:drop-shadow(0 1px 2px #000)">
+      ${SKILL_ICONS[s.id] ? `<img src="${SKILL_ICONS[s.id]}" width="30" height="30" alt="${s.name}" style="flex:0 0 auto;border-radius:6px;filter:drop-shadow(0 1px 2px #000)">` : `<span style="flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:24px">${s.ico}</span>`}
       <span style="display:flex;flex-direction:column;line-height:1.1;flex:1;min-width:0">
         <span style="color:#e8dcc0;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 0 #000">${s.name}</span>
         <span style="color:#ffd24a;font-weight:700;font-size:15px;text-shadow:0 1px 0 #000;margin-top:1px">${l}<span style="color:#9a8048;font-size:11px;font-weight:600">/${SKILL_CAP}</span></span>
