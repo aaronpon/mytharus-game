@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=116";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=117";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
 import { Net } from "./net.js?v=111";

@@ -165,6 +165,7 @@ export class World {
   // place a roster NPC at (x,y); returns it or null. Teachers carry their role/tools so they still teach + gift.
   addNpc(x, y, key) {
     const r = NPC_ROSTER[key]; if (!r || !this.npcs) return null;
+    if (pvpZoneAt(x, y)) return null; // never place an NPC in a PvP/wilderness zone
     const n = { x, y, name: r.name, role: r.role, tools: r.tools, give: r.give, look: r.look, beard: r.beard };
     this.npcs.push(n); return n;
   }
@@ -393,7 +394,7 @@ export class World {
     const teachers = [
       { hx: 37, hy: 44, model: "cottage", nx: 36, ny: 51, name: "Maren the Farmer",     role: "farming",     tools: ["hoe", "seed", "can"], look: { skin: "#c89060", hair: "#8a5a2a", hairStyle: "ponytail", shirt: "#4a8a3a", pants: "#6a4a2a" } }, // NPC stands inside her farm (below)
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
-      { hx: 51, hy: 28, model: "hut",     nx: 48, ny: 31, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
+      { hx: 51, hy: 39, model: "hut",     nx: 48, ny: 42, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 53, hy: 49, model: "hut",     nx: 51, ny: 52, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
       { hx: 40, hy: 49, model: "cottage", nx: 44, ny: 51, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, face: "se", look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
     ];
@@ -414,10 +415,12 @@ export class World {
     }
     // Potions Master — a standalone apothecary NPC by the SE of the plaza (sells Strength/Regen potions)
     {
-      const px = fpx + 5, py = fpy + 5;
+      const px = fpx + 9, py = fpy + 5; // shifted off Pol the Cook's tile (was +5,+5 = a collision)
       for (let y = py - 1; y <= py + 1; y++) for (let x = px - 1; x <= px + 1; x++) { if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS; this.props[i] = null; }
       this.npcs.push({ x: px, y: py, name: "Potions Master", role: "shop_potions", look: { skin: "#c89878", hair: "#4a2a5a", hairStyle: "long", shirt: "#6a3a8a", pants: "#3a2a4a" }, beard: true });
     }
+    // safety: no NPC may sit in a PvP/wilderness zone (keeps teachers + shopkeepers out of the dangerous arms)
+    this.npcs = this.npcs.filter((n) => !pvpZoneAt(n.x, n.y));
 
     // ---- spawn map: clear all the scattered natural water, then carve ONE big central pond ----
     for (let y = MAP_BANDS[1] + 1; y < MAP_BANDS[2]; y++) for (let x = MAP_BANDS[1] + 1; x < MAP_BANDS[2]; x++) {
