@@ -122,7 +122,9 @@ const SKILL_CAP = 99; // RuneScape-style level cap
 player.skills = {};
 for (const s of SKILLS) player.skills[s.id] = { xp: 0 };
 // cumulative XP to REACH a level — early levels quick, later ones slow
-function xpForLevel(l) { return Math.floor(83 * Math.pow(Math.max(0, l - 1), 1.8)); } // RuneScape-flavoured (L2=83), ~3-4x slower than the old 40^1.65 curve
+// OSRS XP curve — MUST match server economy.js (trivial early, exponential late; L2=83, L99=13,034,431).
+const XP_TABLE = (() => { const t = [0, 0]; let s = 0; for (let i = 1; i < 99; i++) { s += Math.floor(i + 300 * Math.pow(2, i / 7)); t[i + 1] = Math.floor(s / 4); } return t; })();
+function xpForLevel(l) { return XP_TABLE[Math.max(1, Math.min(99, l | 0))] || 0; }
 function skillLevel(xp) { let l = 1; while (l < SKILL_CAP && xp >= xpForLevel(l + 1)) l++; return l; }
 function lvl(id) { return skillLevel(player.skills[id] ? player.skills[id].xp : 0); }
 // Combat level: a RuneScape-style combo. The Combat skill dominates (0.75 weight); the five

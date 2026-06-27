@@ -120,8 +120,8 @@ test("PvP only lands inside the arena (server-validated)", async () => {
   await wait(250);
   const defHp = () => { let h; b.state.players.forEach((p, id) => { if (id === b.sessionId) h = p.health; }); return h; };
   assert.equal(defHp(), 100);
-  a.send("attackPlayer", { target: b.sessionId });
-  await wait(250);
+  // RS-style rolls can miss (damage is 0..maxHit), so swing a few times (off the 0.45s cooldown) until one lands
+  for (let i = 0; i < 10 && defHp() === 100; i++) { a.send("attackPlayer", { target: b.sessionId }); await wait(500); }
   assert.ok(defHp() < 100, "PvP hit landed in the wilderness");
 
   // defender walks out to the safe centre -> further hits do nothing

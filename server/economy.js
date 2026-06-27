@@ -24,7 +24,9 @@ const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) |
 // ---- Skills / XP (SERVER-AUTHORITATIVE — mirrors the client's formula EXACTLY so the gate agrees) ----
 export const SKILL_IDS = ["combat", "mining", "woodcutting", "fishing", "cooking", "farming", "prayer"];
 const SKILL_CAP = 99;
-export function xpForLevel(l) { return Math.floor(83 * Math.pow(Math.max(0, l - 1), 1.8)); } // RuneScape-flavoured (L2=83), ~3-4x slower than the old 40^1.65 curve (must match client main.js)
+// OSRS XP curve: trivial early, exponential late (L2=83, L99=13,034,431). Precomputed L1..cap. MUST match client main.js.
+const XP_TABLE = (() => { const t = [0, 0]; let s = 0; for (let i = 1; i < SKILL_CAP; i++) { s += Math.floor(i + 300 * Math.pow(2, i / 7)); t[i + 1] = Math.floor(s / 4); } return t; })();
+export function xpForLevel(l) { return XP_TABLE[Math.max(1, Math.min(SKILL_CAP, l | 0))] || 0; }
 export function skillLevel(xp) { let l = 1; while (l < SKILL_CAP && xp >= xpForLevel(l + 1)) l++; return l; }
 export function skillLvl(acct, id) { const s = acct.inv.skills && acct.inv.skills[id]; return skillLevel(s ? s.xp : 0); }
 // grant XP to one skill; returns {id, before, after} levels (or null if no-op) so the room can react to level-ups

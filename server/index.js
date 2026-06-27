@@ -20,7 +20,9 @@ const FIRE_FLINT = 1, FIRE_WOOD = 3; // campfire cost (mirrors client FIRE_COST)
 const BUILD_COST = { fire: { flint: 1, wood: 3 }, shack: { wood: 50, stone: 20 } };
 const BUILD_REFUND = { fire: { wood: 1 }, shack: { wood: 25, stone: 10 } };
 
-const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (mirrors client WEAPONS)
+const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (legacy; superseded by maxHitFor)
+const WEAPON_BASE = [8, 12, 16];      // max-hit base by weaponTier 1..3 (bronze/iron/steel); fists = 4. Gentle +4/tier; combat level adds the rest.
+function maxHitFor(combatLevel, weaponTier) { const base = weaponTier > 0 ? (WEAPON_BASE[weaponTier - 1] || 4) : 4; return base + Math.round((Math.max(1, Math.min(99, combatLevel | 0)) - 1) / 98 * 12); } // +0..+12 from the combat skill level (RS-style)
 const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
 
 const WORLD_SEED = 1337;
@@ -481,7 +483,7 @@ class MytharusRoom extends Room {
       const atkNow = Date.now(); if (p._atkAt && atkNow - p._atkAt < 450) return; p._atkAt = atkNow; // per-swing cooldown (client swings ~every 600ms; mirrors PVP_COOLDOWN — was only the 60/s flood cap)
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
       if (!losClear(this.world, lp.x, lp.y, mob.x, mob.y)) return; // can't reach THROUGH a rock/tree (cover cuts both ways now)
-      const maxHit = p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] + 2 : 4; // bare fists hit for very little (0..4); a sword is a big upgrade
+      const myAcct = this.accts.get(client.sessionId); const maxHit = maxHitFor(myAcct ? econ.skillLvl(myAcct, "combat") : 1, p.weaponTier); // weapon base + combat-skill-level bonus
       let dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
       if (p.strengthUntil > atkNow && dealt > 0) dealt = Math.round(dealt * 1.25); // Strength potion: +25% damage while active
       mob.hp = Math.max(0, mob.hp - dealt); p._combatAt = Date.now(); // attacker is now "in combat" (anti-log)
@@ -501,7 +503,7 @@ class MytharusRoom extends Room {
         if (acct) { // server-authoritative loot + Combat XP (scales with the mob's HP, like the client used to)
           if (meatN) econ.give(acct, "meat", meatN);
           econ.give(acct, "bones", 1); // every kill drops a Bone (bury it for Prayer XP)
-          econ.grantXp(acct, "combat", Math.round((def.hp || 30) * 1.5));
+          econ.grantXp(acct, "combat", (def.hp || 30) * 8); // ~8 XP per HP — RS-shaped curve makes 99 a real grind
           this.afterEcon(client, p, acct); // snapshot carries the meat + new Combat XP
         }
         client.send("mobkill", { type, meat: meatN, bones: 1 });
@@ -521,10 +523,14 @@ class MytharusRoom extends Room {
       if (!deepWildPvp && (!inPvpZone(Math.round(la.x), Math.round(la.y)) || !inPvpZone(Math.round(lt.x), Math.round(lt.y)))) return;
       if (Math.hypot(la.x - lt.x, la.y - lt.y) > 2.0) return;
       a._pvpAt = now;
-      t.health = Math.max(0, t.health - PVP_DMG); t._combatAt = Date.now(); a._combatAt = Date.now(); // both fighters in combat
+      const aA = this.accts.get(client.sessionId), tA = this.accts.get(String(m.target || ""));
+      let pdmg = Math.floor(Math.random() * (maxHitFor(aA ? econ.skillLvl(aA, "combat") : 1, a.weaponTier) + 1)); // attacker: weapon base + combat level
+      if (a.strengthUntil > now && pdmg > 0) pdmg = Math.round(pdmg * 1.25); // strength potion applies in PvP too
+      if (tA) pdmg = Math.round(pdmg * (1 - econ.armorReduce(tA.inv))); // defender's armour reduces it (up to 60%)
+      t.health = Math.max(0, t.health - pdmg); t._combatAt = Date.now(); a._combatAt = Date.now(); // both fighters in combat
       const tClient = this.clients.find((c) => c.sessionId === m.target);
       if (t.health <= 0) this.respawn(t, tClient, a.name);
-      else if (tClient) tClient.send("pvphit", { by: a.name });
+      else if (tClient) tClient.send("pvphit", { by: a.name, dmg: pdmg });
     });
 
     // ---- server-authoritative inventory & economy intents ----
