@@ -157,6 +157,19 @@ function withAccountLock(key, fn) {
 // persist an account's CURRENT state, serialised per key so writes can't reorder under async
 // (the online account is a shared in-memory object = the source of truth; the DB is write-behind)
 function persistAcct(key, acct) { return withAccountLock(key, () => store.saveAccount(key, acct.coins, acct.inv)); }
+// DEBOUNCED account persistence: hot econ actions mark the account dirty; a timer flushes the
+// batch every ~1.5s instead of a full-inv DB write PER action. The in-memory account stays the
+// source of truth + the client snapshot is immediate, so only the DISK write is deferred (worst
+// case on a hard crash = ~1.5s of an online player's progress). Cuts writes ~10-50x for active players.
+// Leave / map-switch / shutdown still persist IMMEDIATELY so a departing player is never lost.
+const dirtyAccts = new Map(); // key -> acct pending a flush
+function markAcctDirty(key, acct) { if (key && acct) dirtyAccts.set(key, acct); }
+const acctFlushTimer = setInterval(() => {
+  if (!dirtyAccts.size) return;
+  const batch = [...dirtyAccts]; dirtyAccts.clear();
+  for (const [k, a] of batch) persistAcct(k, a).catch(() => {});
+}, 1500);
+if (acctFlushTimer.unref) acctFlushTimer.unref();
 
 // credit a seller's coins wherever they are (online on any map, or offline in the DB)
 async function creditSellerG(key, amount) {
@@ -192,7 +205,7 @@ async function loadAccount(name) {
 async function releaseAccount(name) {
   const c = ACCTS.get(name);
   if (!c) return;
-  if (--c.refs <= 0) { const a = c.acct; ACCTS.delete(name); if (a) await persistAcct(name, a); }
+  if (--c.refs <= 0) { const a = c.acct; ACCTS.delete(name); dirtyAccts.delete(name); if (a) await persistAcct(name, a); } // immediate flush on release; drop the pending dirty
 }
 // read-only Combat level for the deep-Wilderness gate — the SERVER's authoritative skills, never a
 // client claim. Uses the live shared account if loaded, else the persisted row (kept current by the
@@ -321,7 +334,7 @@ class MytharusRoom extends Room {
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
       p.helmetTier = acct.inv.helmetTier | 0; p.bodyTier = acct.inv.bodyTier | 0; p.legsTier = acct.inv.legsTier | 0;
-      persistAcct(acct.name, acct).catch(() => {}); // serialised write-behind; in-memory acct is the truth
+      markAcctDirty(acct.name, acct); // debounced flush (~1.5s); in-memory acct is the truth + the snapshot is immediate
       client.send("econ", econ.snapshot(acct));
     };
     this.msgWin = new Map(); // per-client message-rate window (anti-flood)
@@ -424,7 +437,7 @@ class MytharusRoom extends Room {
       const op = String((m && m.op) || ""), name = String((m && m.name) || "").trim().slice(0, 24);
       if (op === "add" && name && acct.inv.friends.length < 50 && !acct.inv.friends.some((f) => f.toLowerCase() === name.toLowerCase())) acct.inv.friends.push(name);
       else if (op === "remove" && name) acct.inv.friends = acct.inv.friends.filter((f) => f.toLowerCase() !== name.toLowerCase());
-      persistAcct(acct.name, acct).catch(() => {}); // write-behind
+      markAcctDirty(acct.name, acct); // debounced flush (~1.5s)
       client.send("friends", { list: acct.inv.friends.map((f) => ({ name: f, online: ONLINE.has(f.toLowerCase()) })) });
     });
     this.onMessage("dm", (client, m) => {
@@ -910,7 +923,7 @@ class MytharusRoom extends Room {
       const look = sanitizeLook(m && m.look);
       p.look = JSON.stringify(look);
       const acct = this.accts.get(client.sessionId);
-      if (acct) { acct.inv.look = look; persistAcct(acct.name, acct).catch(() => {}); } // authed only (write-behind)
+      if (acct) { acct.inv.look = look; markAcctDirty(acct.name, acct); } // authed only (debounced flush)
     });
 
     // name is set authoritatively from the signed token at join — ignore client-set names
