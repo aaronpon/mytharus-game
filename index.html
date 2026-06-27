@@ -158,8 +158,17 @@
     </div>
   </div>
 
+  <!-- wallet picker modal: lists every detected EVM wallet (EIP-6963) -->
+  <div id="wallet-modal" style="display:none; position:fixed; inset:0; z-index:62; background:rgba(0,0,0,.72); align-items:center; justify-content:center; font-family:Cinzel,Georgia,serif">
+    <div style="background:#1a1d16; border:1px solid #5a6150; border-radius:12px; padding:22px; max-width:360px; width:88%; color:#e8e2d0; box-shadow:0 8px 32px #000">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin:0 0 14px"><h2 style="margin:0; color:#ffe9b0; font-size:20px">Connect a wallet</h2><button id="wallet-modal-close" style="background:none; border:none; color:#b8c0a8; font-size:22px; cursor:pointer; line-height:1; padding:0 4px">✕</button></div>
+      <div id="wallet-modal-list"></div>
+      <p style="font-size:11px; color:#8a917c; margin:14px 0 0; text-align:center">You'll sign a free message to prove ownership — on Base. No gas, no approval.</p>
+    </div>
+  </div>
+
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=125"></script>
+  <script type="module" src="js/main.js?v=126"></script>
 </body>
 </html>

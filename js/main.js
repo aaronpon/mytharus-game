@@ -2035,7 +2035,7 @@ function tokenValid(token) { return !!token && Date.now() < tokenExp(token) - 30
 
 // ---- Sign-In With Ethereum (EIP-4361) over any EVM wallet (EIP-6963 discovery) ----
 const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
-window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletPicker(); } });
+window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); } });
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
 
 // If the wallet isn't on Base, prompt to switch — and if Base isn't added, add it (EIP-3326/3085).
@@ -2063,7 +2063,7 @@ async function siweLogin(provider) {
   const address = accounts && accounts[0];
   if (!address) throw new Error("No wallet account");
   await ensureBase(provider); // help the user add/switch to Base if they're on another network
-  const nr = await (await fetch(`${AUTH_BASE}/nonce`)).json();
+  const nr = await (await fetch(`${AUTH_BASE}/nonce?t=${Date.now()}`, { cache: "no-store" })).json(); // cache-bust: a cached nonce = "used nonce" on re-login
   if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
   const issuedAt = new Date().toISOString(), exp = new Date(Date.now() + 600000).toISOString();
   const message = `${location.host} wants you to sign in with your Ethereum account:\n${address}\n\nSign in to Mytharus.\n\nURI: ${location.origin}\nVersion: 1\nChain ID: 8453\nNonce: ${nr.nonce}\nIssued At: ${issuedAt}\nExpiration Time: ${exp}`;
@@ -2093,13 +2093,33 @@ function renderWalletPicker() {
   walletListEl.innerHTML = list.map((w) => `<button class="wallet-opt" data-rdns="${clean(w.info.rdns)}" style="display:flex;align-items:center;gap:8px;width:100%;margin:4px 0;padding:8px;background:#2a3122;border:1px solid #5a6150;border-radius:6px;color:#e8e2d0;cursor:pointer"><img src="${clean(w.info.icon)}" width="20" height="20" alt=""> ${clean(w.info.name)}</button>`).join("");
   walletListEl.querySelectorAll(".wallet-opt").forEach((b) => b.addEventListener("click", () => connectAndPlay(eipWallets.get(b.dataset.rdns))));
 }
+// Wallet picker MODAL — the primary connect UX: lists every detected EIP-6963 wallet.
+function renderWalletModal() {
+  const listEl = document.getElementById("wallet-modal-list");
+  if (!listEl) return;
+  const list = [...eipWallets.values()];
+  const clean = (s) => String(s || "").replace(/[<>"]/g, "");
+  const opt = (inner, attr) => `<button class="wallet-opt" ${attr} style="display:flex;align-items:center;gap:10px;width:100%;margin:6px 0;padding:11px 12px;background:#2a3122;border:1px solid #5a6150;border-radius:8px;color:#e8e2d0;cursor:pointer;font-family:inherit;font-size:15px;text-align:left">${inner}</button>`;
+  if (list.length) {
+    listEl.innerHTML = list.map((w) => opt(`<img src="${clean(w.info.icon)}" width="24" height="24" alt="" style="border-radius:5px">${clean(w.info.name)}`, `data-rdns="${clean(w.info.rdns)}"`)).join("");
+  } else {
+    listEl.innerHTML = `<p style="color:#b8c0a8;font-size:13px;margin:2px 0 10px">No EVM wallet detected in this browser.</p>` +
+      (window.ethereum ? opt("Connect injected wallet", `data-generic="1"`) : "") +
+      `<p style="color:#8a917c;font-size:12px;margin:10px 0 0;line-height:1.55">Install <a href="https://metamask.io/download/" target="_blank" rel="noopener" style="color:#ffe9b0">MetaMask</a>, <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener" style="color:#ffe9b0">Coinbase Wallet</a> or <a href="https://rabby.io" target="_blank" rel="noopener" style="color:#ffe9b0">Rabby</a>, then reopen.</p>`;
+  }
+  listEl.querySelectorAll(".wallet-opt").forEach((b) => b.addEventListener("click", () => { hideWalletModal(); connectAndPlay(b.dataset.generic ? null : eipWallets.get(b.dataset.rdns)); }));
+}
+function openWalletModal() {
+  try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
+  renderWalletModal();
+  const m = document.getElementById("wallet-modal"); if (m) m.style.display = "flex";
+}
+function hideWalletModal() { const m = document.getElementById("wallet-modal"); if (m) m.style.display = "none"; }
+document.getElementById("wallet-modal-close")?.addEventListener("click", hideWalletModal);
+document.getElementById("wallet-modal")?.addEventListener("click", (e) => { if (e.target && e.target.id === "wallet-modal") hideWalletModal(); });
 startBtn.textContent = "Connect Wallet"; startBtn.disabled = false;
 loginNote.textContent = "Connect an EVM wallet to play — on Base";
-startBtn.addEventListener("click", () => {
-  const list = [...eipWallets.values()];
-  if (list.length > 1) { renderWalletPicker(); loginErr.textContent = "Pick a wallet below ↓"; return; }
-  connectAndPlay(list[0] || null);
-});
+startBtn.addEventListener("click", openWalletModal);
 
 // ---- first-join username picker (wallet accounts choose a display name once) ----
 const unameModal = document.getElementById("uname-modal");

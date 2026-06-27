@@ -40,7 +40,7 @@ function cors(res) {
 }
 function send(res, code, obj) {
   cors(res);
-  res.writeHead(code, { "Content-Type": "application/json" });
+  res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); // never cache: a cached /nonce = "used nonce" on the next login
   res.end(JSON.stringify(obj));
 }
 

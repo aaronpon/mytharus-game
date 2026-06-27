@@ -63,4 +63,33 @@ test("untrusted domain REJECTED", async () => {
   assert.notEqual((await verify(msg, await acct.signMessage({ message: msg }))).ok, true);
 });
 
+test("re-login works with a FRESH nonce (the live 'used nonce' bug was a cached /nonce)", async () => {
+  const n1 = await getNonce(); const m1 = siweMessage(acct.address, n1);
+  assert.equal((await verify(m1, await acct.signMessage({ message: m1 }))).ok, true); // first login
+  const n2 = await getNonce(); const m2 = siweMessage(acct.address, n2);
+  assert.equal((await verify(m2, await acct.signMessage({ message: m2 }))).ok, true); // log in again, fresh nonce
+});
+
+test("/nonce is uncacheable (Cache-Control: no-store) and unique each call", async () => {
+  const r1 = await fetch(base + "/nonce");
+  assert.match(r1.headers.get("cache-control") || "", /no-store/); // prevents the cached-nonce re-login bug
+  const a = (await r1.json()).nonce, b = await getNonce();
+  assert.ok(a && b && a !== b, "each /nonce is a fresh unique value");
+});
+
+test("bad signature REJECTED (sig doesn't match the message)", async () => {
+  const nonce = await getNonce(); const msg = siweMessage(acct.address, nonce);
+  const wrongSig = await acct.signMessage({ message: "some other message" });
+  assert.notEqual((await verify(msg, wrongSig)).ok, true);
+});
+
+test("malformed verify (missing message/signature) -> not ok", async () => {
+  const r = await (await fetch(base + "/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+  assert.notEqual(r.ok, true);
+});
+
+test("health check responds ok", async () => {
+  assert.equal((await (await fetch(base + "/health")).json()).ok, true);
+});
+
 test.after(() => server.close());
