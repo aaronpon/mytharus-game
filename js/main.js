@@ -654,9 +654,10 @@ function loadHotbarSlots() {
 function saveHotbarSlots() { try { localStorage.setItem("mytharus_hotslots", JSON.stringify(hotbarSlots)); } catch { /* private mode */ } }
 // ---- food on the hotbar: drag a food item in, then TAP the slot or press its number key to eat one ----
 function foodDef(key) { // hotbar food key -> { count, heal, label, consume id, dec, display ico }. Heal amounts mirror eat() in the backpack.
-  if (key === "food:cookedFish") return { count: () => inv.cookedFish || 0, heal: 42, label: "cooked fish", consume: "cookedFish", dec: () => { inv.cookedFish--; }, ico: '<span style="font-size:19px">🍢</span>' };
-  if (key === "food:cookedMeat") return { count: () => inv.cookedMeat || 0, heal: 48, label: "cooked meat", consume: "cookedMeat", dec: () => { inv.cookedMeat--; }, ico: '<span style="font-size:19px">🍖</span>' };
-  if (key === "food:berry") return { count: () => inv.berry || 0, heal: 12, label: "berry", consume: "berry", dec: () => { inv.berry--; }, ico: '<span style="font-size:19px">🫐</span>' };
+  const fimg = (id, alt) => `<img src="img/items/${id}.png?v=72" width="22" height="22" style="border-radius:4px" alt="${alt}">`; // same PNG as inventory/GE, sized for the hotbar
+  if (key === "food:cookedFish") return { count: () => inv.cookedFish || 0, heal: 42, label: "cooked fish", consume: "cookedFish", dec: () => { inv.cookedFish--; }, ico: fimg("cookedFish", "cooked fish") };
+  if (key === "food:cookedMeat") return { count: () => inv.cookedMeat || 0, heal: 48, label: "cooked meat", consume: "cookedMeat", dec: () => { inv.cookedMeat--; }, ico: fimg("cookedMeat", "cooked meat") };
+  if (key === "food:berry") return { count: () => inv.berry || 0, heal: 12, label: "berry", consume: "berry", dec: () => { inv.berry--; }, ico: fimg("berry", "berry") };
   if (key && key.startsWith("food:p_")) { const crop = key.slice(7); if (!CROPS[crop]) return null; return { count: () => (inv.produce[crop] || 0), heal: 22, label: CROPS[crop].name, consume: "p_" + crop, dec: () => { inv.produce[crop]--; }, ico: `<img src="img/crops/${crop}.png" width="22" height="22" style="border-radius:4px" alt="${CROPS[crop].name}">` }; }
   return null;
 }
@@ -2163,7 +2164,7 @@ function showDashboard(name, token) {
   let loginStr = "First visit — welcome!";
   try { if (prevLogin) loginStr = new Date(prevLogin).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); } catch { /* ignore */ }
   // inventory preview from the SAVE (the dashboard shows before the game/live inv loads)
-  const ITEMS = [["money", "🪙"], ["gold", "🟡"], ["wood", "🪵"], ["stone", "🪨"], ["coal", "⚫"], ["iron", "⛓️"], ["berry", "🫐"], ["meat", "🍖"], ["flint", "✨"], ["cookedFish", "🍤"], ["cookedMeat", "🍗"]];
+  const ITEMS = [["money", "🪙"], ...["gold", "wood", "stone", "coal", "iron", "berry", "meat", "flint", "cookedFish", "cookedMeat"].map((k) => [k, itemMeta(k).ico])]; // money=coins; rest via the central itemMeta registry
   const sumv = (o) => o ? Object.values(o).reduce((a, b) => a + (b || 0), 0) : 0;
   let items = ITEMS.map(([k, ic]) => ({ ic, n: Math.floor(d[k] || 0) })).filter((x) => x.n > 0);
   if (sumv(d.fish)) items.push({ ic: "🐟", n: sumv(d.fish) });
@@ -2496,7 +2497,7 @@ const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
 // AI-generated (Imagen) item icons rendered as <img> (consumers interpolate ico into HTML)
-const ITEM_IMG = (src, alt) => `<img src="${src}?v=71" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
+const ITEM_IMG = (src, alt) => `<img src="${src}?v=72" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
 const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
@@ -2542,19 +2543,19 @@ function renderInventory() {
   for (const c of SEED_ORDER) if (inv.seeds[c] > 0 && !hotbarSlots.includes("seed:" + c)) stacks.push(cell(SEED_ICO, CROPS[c].name + " seed", inv.seeds[c], "seed", c)); // hide a seed that's already on the hotbar
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) stacks.push(cell(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
   for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) stacks.push(cell(FISH_ICO[f] || "🐟", FISH[f].name, inv.fish[f], "fish", f));
-  if (inv.cookedFish) stacks.push(cell("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
-  if (inv.cookedMeat) stacks.push(cell("🍖", "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
-  if (inv.wood) stacks.push(cell("🪵", "Wood", inv.wood, "material", "wood"));
-  if (inv.stone) stacks.push(cell(ORE_ICO.stone, "Stone", inv.stone, "material", "stone"));
-  if (inv.coal) stacks.push(cell(ORE_ICO.coal, "Coal", inv.coal, "material", "coal"));
-  if (inv.iron) stacks.push(cell(ORE_ICO.iron, "Iron Ore", inv.iron, "material", "iron"));
-  if (inv.gold) stacks.push(cell(ORE_ICO.gold, "Gold Ore", inv.gold, "material", "gold"));
-  if (inv.flint) stacks.push(cell("🪨", "Flint", inv.flint, "material", "flint"));
-  if (inv.berry) stacks.push(cell("🫐", "Berry", inv.berry, "material", "berry"));
-  if (inv.meat) stacks.push(cell("🥩", "Raw Meat", inv.meat, "material", "meat"));
-  if (inv.bones) stacks.push(cell("🦴", "Bones", inv.bones, "material", "bones"));
-  if (inv.strengthPotion) stacks.push(cell("💪", "Strength Potion", inv.strengthPotion, "potion", "strength"));
-  if (inv.regenPotion) stacks.push(cell("❤️", "Regen Potion", inv.regenPotion, "potion", "regen"));
+  if (inv.cookedFish) stacks.push(cell(MAT_META.cookedFish.ico, "Cooked Fish", inv.cookedFish, "cooked", "fish"));
+  if (inv.cookedMeat) stacks.push(cell(MAT_META.cookedMeat.ico, "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
+  if (inv.wood) stacks.push(cell(MAT_META.wood.ico, "Wood", inv.wood, "material", "wood"));
+  if (inv.stone) stacks.push(cell(MAT_META.stone.ico, "Stone", inv.stone, "material", "stone"));
+  if (inv.coal) stacks.push(cell(MAT_META.coal.ico, "Coal", inv.coal, "material", "coal"));
+  if (inv.iron) stacks.push(cell(MAT_META.iron.ico, "Iron Ore", inv.iron, "material", "iron"));
+  if (inv.gold) stacks.push(cell(MAT_META.gold.ico, "Gold Ore", inv.gold, "material", "gold"));
+  if (inv.flint) stacks.push(cell(MAT_META.flint.ico, "Flint", inv.flint, "material", "flint"));
+  if (inv.berry) stacks.push(cell(MAT_META.berry.ico, "Berry", inv.berry, "material", "berry"));
+  if (inv.meat) stacks.push(cell(MAT_META.meat.ico, "Raw Meat", inv.meat, "material", "meat"));
+  if (inv.bones) stacks.push(cell(MAT_META.bones.ico, "Bones", inv.bones, "material", "bones"));
+  if (inv.strengthPotion) stacks.push(cell(MAT_META.strengthPotion.ico, "Strength Potion", inv.strengthPotion, "potion", "strength"));
+  if (inv.regenPotion) stacks.push(cell(MAT_META.regenPotion.ico, "Regen Potion", inv.regenPotion, "potion", "regen"));
   // place each stack at its saved slot (server-stored, cosmetic positions); unplaced -> first free slot
   const order = inv.slotOrder || {}, slots = new Array(24).fill(null), overflow = [];
   for (const st of stacks) { const s = order[st.key]; if (Number.isInteger(s) && s >= 0 && s < 24 && slots[s] === null) slots[s] = st; else overflow.push(st); }
@@ -2638,12 +2639,16 @@ document.getElementById("logout-btn").addEventListener("click", () => { net.leav
 // Item ids: produce = "p_<crop>", fish = "f_<fish>", else a material id. These map
 // the local backpack to the server's tradeable-item vocabulary.
 const TRADE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+// CENTRAL item-icon registry: every material -> the SAME voxel PNG, used by inventory, GE, shop + hotbar (via itemMeta).
+const MAT_IMG = (id, name) => ITEM_IMG("img/items/" + id + ".png", name);
 const MAT_META = {
-  wood: { ico: "🪵", name: "Wood" }, stone: { ico: "🪨", name: "Stone" }, flint: { ico: "🪨", name: "Flint" },
-  berry: { ico: "🫐", name: "Berry" }, meat: { ico: "🥩", name: "Raw Meat" },
-  cookedFish: { ico: "🍢", name: "Cooked Fish" }, cookedMeat: { ico: "🍖", name: "Cooked Meat" },
-  bones: { ico: "🦴", name: "Bones" },
-  strengthPotion: { ico: "💪", name: "Strength Potion" }, regenPotion: { ico: "❤️", name: "Regen Potion" },
+  wood: { ico: MAT_IMG("wood", "Wood"), name: "Wood" }, stone: { ico: MAT_IMG("stone", "Stone"), name: "Stone" },
+  coal: { ico: MAT_IMG("coal", "Coal"), name: "Coal" }, iron: { ico: MAT_IMG("iron", "Iron Ore"), name: "Iron Ore" },
+  gold: { ico: MAT_IMG("gold", "Gold Ore"), name: "Gold Ore" }, flint: { ico: MAT_IMG("flint", "Flint"), name: "Flint" },
+  berry: { ico: MAT_IMG("berry", "Berry"), name: "Berry" }, meat: { ico: MAT_IMG("meat", "Raw Meat"), name: "Raw Meat" },
+  cookedFish: { ico: MAT_IMG("cookedFish", "Cooked Fish"), name: "Cooked Fish" }, cookedMeat: { ico: MAT_IMG("cookedMeat", "Cooked Meat"), name: "Cooked Meat" },
+  bones: { ico: MAT_IMG("bones", "Bones"), name: "Bones" }, bond: { ico: MAT_IMG("bond", "Bond"), name: "Bond" },
+  strengthPotion: { ico: MAT_IMG("strengthPotion", "Strength Potion"), name: "Strength Potion" }, regenPotion: { ico: MAT_IMG("regenPotion", "Regen Potion"), name: "Regen Potion" },
 };
 function itemMeta(id) {
   id = String(id);
