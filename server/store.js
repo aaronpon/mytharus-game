@@ -133,9 +133,22 @@ export function usernameOwner(uname) {
   const r = init().prepare("SELECT addr FROM usernames WHERE uname = ?").get(String(uname || "").trim());
   return r ? r.addr : null;
 }
+// reserved/abusive display names — block impersonation of staff + slurs (curated; expand as needed)
+const RESERVED_NAMES = new Set(["admin", "administrator", "mod", "moderator", "staff", "mytharus", "owner", "support", "system", "root"]);
+const SLUR_SUBSTR = ["nigger", "nigga", "faggot", "kike", "tranny", "wetback"]; // unambiguous -> substring match
+const SLUR_EXACT = ["coon", "spic", "chink", "rape", "retard", "fag"];          // risky as substrings (grape/tycoon) -> whole-name only
+function badName(u) {
+  const low = u.toLowerCase();
+  // map leet -> letters + strip separators so n1gg3r / a_d_m_i_n don't slip through
+  const norm = low.replace(/[_\s]/g, "").replace(/[1!|]/g, "i").replace(/3/g, "e").replace(/0/g, "o").replace(/[4@]/g, "a").replace(/[5$]/g, "s").replace(/7/g, "t");
+  if (RESERVED_NAMES.has(low) || RESERVED_NAMES.has(norm)) return true;
+  if (SLUR_EXACT.includes(norm)) return true;
+  return SLUR_SUBSTR.some((s) => norm.includes(s));
+}
 export function setUsername(addr, uname) {
   const a = key(addr), u = String(uname || "").trim();
   if (!/^[a-zA-Z0-9_]{3,16}$/.test(u)) return { ok: false, error: "3–16 letters, numbers or _" };
+  if (badName(u)) return { ok: false, error: "Please choose a different name" };
   const d = init();
   const owner = d.prepare("SELECT addr FROM usernames WHERE uname = ?").get(u);
   if (owner && key(owner.addr) !== a) return { ok: false, error: "That name is taken" };
