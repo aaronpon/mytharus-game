@@ -15,7 +15,7 @@ store._reset();
 __resetForTests(); // clear the module-level market/online registry for a clean run
 
 // authed join helper — mirrors the real flow (login issues a token, client passes it)
-const join = (name, opts = {}) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts });
+const join = async (name, opts = {}) => { const r = await new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts }); try { r.send("set_username", { name }); } catch {} return r; };
 // find a real tree in the deterministic world (seed 1337) so gather tests can target a node
 const { World } = await import("../js/world.js");
 const WORLD_T = new World(108, 108, 1337);

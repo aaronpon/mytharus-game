@@ -56,6 +56,7 @@ export class Net {
   sendLeaderboard() { if (this.connected && this.room) this.room.send("leaderboard", {}); }
   sendSpin() { if (this.connected && this.room) this.room.send("spin", {}); }
   sendOnline() { if (this.connected && this.room) this.room.send("online", {}); }
+  sendSetUsername(name) { if (this.connected && this.room) this.room.send("set_username", { name }); }
   sendFriend(op, name) { if (this.connected && this.room) this.room.send("friend", { op, name }); }
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }
   sendSetTile(o) { if (this.connected && this.room) this.room.send("admin_settile", o); } // admin map edit (server-gated)
@@ -140,6 +141,8 @@ export class Net {
     room.onMessage("hitsplat", (m) => { if (this.onHitSplat) this.onHitSplat(m); }); // server-rolled damage for the hit splat
     room.onMessage("mobattack", (m) => { if (this.onMobAttack) this.onMobAttack(m); });
     room.onMessage("leaderboard", (m) => { if (this.onLeaderboard) this.onLeaderboard(m.rows || []); });
+    room.onMessage("youare", (m) => { if (this.onYouAre) this.onYouAre(m); }); // wallet identity + whether to prompt for a username
+    room.onMessage("username_err", (m) => { if (this.onUsernameErr) this.onUsernameErr(m); });
     room.onMessage("spin", (m) => { if (this.onSpin) this.onSpin(m); });
     room.onMessage("online", (m) => { if (this.onOnline) this.onOnline(m.names || []); });
     room.onMessage("friends", (m) => { if (this.onFriends) this.onFriends(m.list || []); });

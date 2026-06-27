@@ -18,7 +18,7 @@ __resetForTests();
 
 const PORT = 2611, URL = `ws://localhost:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const join = (name, opts = {}) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts });
+const join = async (name, opts = {}) => { const r = await new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), ...opts }); try { r.send("set_username", { name }); } catch {} return r; };
 let gs;
 before(async () => { gs = createServer(); await gs.listen(PORT); });
 after(async () => { await gs.gracefullyShutdown(false); });

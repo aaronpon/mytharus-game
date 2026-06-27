@@ -48,6 +48,7 @@ test("a fresh rejoin evicts a held session — the player isn't shown twice", as
   await wait(200);
   // a quick FRESH join (not a token reconnect) for the same account
   const b = await new Client(URL).joinOrCreate("mytharus", { name: "Dup", token: sign("Dup"), map: "1_1" });
+  b.send("set_username", { name: "Dup" }); // wallet accounts have a display username; set it so the name shows
   await wait(450);
   let dup = 0; b.state.players.forEach((p) => { if (p.name === "Dup") dup++; });
   assert.equal(dup, 1, "only one Dup in the room — the held ghost was evicted");

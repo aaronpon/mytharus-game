@@ -18,7 +18,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let gs;
 before(async () => { gs = createServer(); await gs.listen(PORT); });
 after(async () => { await gs.gracefullyShutdown(false); });
-const join = (name, map) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), map, x: 5, y: 5 });
+const join = async (name, map) => { const r = await new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), map, x: 5, y: 5 }); try { r.send("set_username", { name }); } catch {} return r; };
 
 test("different maps are isolated rooms; the marketplace is global across them", async () => {
   store.saveAccount("Trader", 500, { __init: true, seeds: {}, items: { wood: 6 } }); // pre-seed (gathering is world-verified)

@@ -664,6 +664,16 @@ class MytharusRoom extends Room {
     this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
     this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
     this.onMessage("econ_consume", this.onEcon((p, a, m) => econ.take(a, String(m.id || ""), 1))); // eat one
+    // pick a display username (wallet account = address; username is the human-facing name). Unique, validated.
+    this.onMessage("set_username", (client, m) => {
+      const acct = this.accts.get(client.sessionId), addr = this.acctKeys.get(client.sessionId);
+      if (!acct || !addr) return; // authed players only
+      const r = store.setUsername(addr, String((m && m.name) || ""));
+      if (!r.ok) { client.send("username_err", { error: r.error }); return; }
+      acct.inv.username = r.name; markAcctDirty(addr, acct);
+      const pl = this.state.players.get(client.sessionId); if (pl) pl.name = r.name.slice(0, 16); // live display update
+      client.send("youare", { addr, username: r.name });
+    });
     this.onMessage("econ_bury", this.onEcon((p, a) => econ.bury(a) ? true : false)); // bury a Bone -> Prayer XP (server-authoritative)
     // trade with the NPC stall / blacksmith (uses the same server coins as the market)
     this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));
@@ -1090,9 +1100,9 @@ class MytharusRoom extends Room {
     // name the client claims — so accounts/economy can't be impersonated.
     const authed = verify(options.token || ""); // lowercased account key, or null
     if (authed) {
-      // display the client's name only if it matches the token account (case aside)
-      const display = (typeof options.name === "string" && options.name.toLowerCase() === authed) ? options.name : authed;
-      p.name = display.slice(0, 16);
+      // identity = the wallet ADDRESS (the signed token); display = the chosen username (set below)
+      // or a short address until they pick one. Client-claimed names are ignored.
+      p.name = authed.startsWith("0x") ? (authed.slice(0, 6) + "…" + authed.slice(-4)) : authed.slice(0, 16);
       // EVICT any existing session for this account (a held reconnection seat OR a live dup)
       // so a quick disconnect+rejoin can't leave a ghost / show the player twice.
       const prev = ONLINE.get(authed);
@@ -1104,7 +1114,8 @@ class MytharusRoom extends Room {
         prev.client._evicted = true;                        // its onLeave must NOT re-hold the seat
         try { prev.client.leave(4001); } catch (e) { /* may be a held/awaiting client */ } // 4001 = evicted by a newer login -> the old client stops instead of reconnecting (no ping-pong)
       }
-      const acct = await loadAccount(authed); // account is keyed by the TOKEN, not the display name
+      const acct = await loadAccount(authed); // account is keyed by the TOKEN (wallet address), not the display name
+      if (acct.inv.username) p.name = String(acct.inv.username).slice(0, 16); // chosen username overrides the short-address default
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
       p.helmetTier = acct.inv.helmetTier | 0; p.bodyTier = acct.inv.bodyTier | 0; p.legsTier = acct.inv.legsTier | 0;
@@ -1114,6 +1125,7 @@ class MytharusRoom extends Room {
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
+      client.send("youare", { addr: authed, username: acct.inv.username || null }); // wallet identity; client prompts for a username on first join (username null)
       if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }); // admin flag + current tile + building edits
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
     } else {

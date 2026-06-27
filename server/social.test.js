@@ -19,6 +19,7 @@ after(async () => { await gs.gracefullyShutdown(false); });
 test("online list, friends, and cross-realm DMs", async () => {
   const a = await new Client(URL).joinOrCreate("mytharus", { name: "Alice", token: sign("Alice"), map: "1_1" });
   const b = await new Client(URL).joinOrCreate("mytharus", { name: "Bob", token: sign("Bob"), map: "1_0" });
+  a.send("set_username", { name: "Alice" }); b.send("set_username", { name: "Bob" }); await wait(180); // wallet accounts pick a display name; tests set it so the join name shows
   let aOnline = [], aFriends = [], bDm = null, aDm = null;
   a.onMessage("online", (m) => { aOnline = m.names; });
   a.onMessage("friends", (m) => { aFriends = m.list; });

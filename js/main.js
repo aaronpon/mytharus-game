@@ -2019,14 +2019,11 @@ function buildCustomizer() {
 buildCustomizer();
 
 // ---- title: AuthMe login (temporary, to onboard existing players) ----
-const usernameEl = document.getElementById("username");
-const passwordEl = document.getElementById("password");
-const startBtn = document.getElementById("start-btn");
+const startBtn = document.getElementById("start-btn"); // repurposed as the "Connect Wallet" button
 const loginErr = document.getElementById("login-error");
 const loginNote = document.getElementById("login-note");
-const authToggle = document.getElementById("auth-toggle");
+const walletListEl = document.getElementById("wallet-list");
 const AUTH_BASE = "https://jailmine.co.uk/mytharus-auth";
-let authMode = "login"; // or "register"
 
 // remember the session so players don't re-login every visit
 const AUTH_STORE = "mytharus_auth";
@@ -2036,37 +2033,68 @@ function clearAuth() { try { localStorage.removeItem(AUTH_STORE); } catch { /* i
 function tokenExp(token) { try { const payload = atob(String(token).split(".")[0].replace(/-/g, "+").replace(/_/g, "/")); return Number(payload.slice(payload.lastIndexOf(".") + 1)); } catch { return 0; } }
 function tokenValid(token) { return !!token && Date.now() < tokenExp(token) - 30000; }
 
-function applyAuthMode() {
-  loginErr.textContent = "";
-  if (authMode === "register") {
-    startBtn.textContent = "Register & Play";
-    loginNote.textContent = "Create a new account (one per network)";
-    authToggle.innerHTML = 'Have an account? <a id="auth-switch" href="#">Sign in</a>';
-    passwordEl.autocomplete = "new-password";
-  } else {
-    startBtn.textContent = "Enter World";
-    loginNote.textContent = "Sign in with your JailMine (Minecraft) account";
-    authToggle.innerHTML = 'New here? <a id="auth-switch" href="#">Create an account</a>';
-    passwordEl.autocomplete = "current-password";
-  }
-  document.getElementById("auth-switch").addEventListener("click", (e) => {
-    e.preventDefault();
-    authMode = authMode === "login" ? "register" : "login";
-    applyAuthMode();
-  });
-}
-applyAuthMode();
+// ---- Sign-In With Ethereum (EIP-4361) over any EVM wallet (EIP-6963 discovery) ----
+const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
+window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletPicker(); } });
+try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
 
-const refreshStart = () => { startBtn.disabled = !(usernameEl.value.trim() && passwordEl.value); };
-usernameEl.addEventListener("input", refreshStart);
-passwordEl.addEventListener("input", refreshStart);
-for (const elx of [usernameEl, passwordEl]) {
-  elx.addEventListener("keydown", (e) => { if (e.key === "Enter" && !startBtn.disabled) startBtn.click(); });
+async function siweLogin(provider) {
+  const accounts = await provider.request({ method: "eth_requestAccounts" });
+  const address = accounts && accounts[0];
+  if (!address) throw new Error("No wallet account");
+  const nr = await (await fetch(`${AUTH_BASE}/nonce`)).json();
+  if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
+  const issuedAt = new Date().toISOString(), exp = new Date(Date.now() + 600000).toISOString();
+  const message = `${location.host} wants you to sign in with your Ethereum account:\n${address}\n\nSign in to Mytharus.\n\nURI: ${location.origin}\nVersion: 1\nChain ID: 8453\nNonce: ${nr.nonce}\nIssued At: ${issuedAt}\nExpiration Time: ${exp}`;
+  const signature = await provider.request({ method: "personal_sign", params: [message, address] });
+  const vr = await (await fetch(`${AUTH_BASE}/verify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, signature }) })).json();
+  if (!vr || !vr.ok || !vr.token) throw new Error((vr && vr.error) || "Verification failed");
+  saveAuth(vr.token, vr.address);
+  return vr;
 }
+async function connectAndPlay(detail) {
+  loginErr.textContent = "";
+  startBtn.disabled = true; startBtn.textContent = "Check your wallet…";
+  try {
+    const provider = detail ? detail.provider : (window.ethereum || null);
+    if (!provider) { loginErr.textContent = "No EVM wallet found — install MetaMask, Coinbase Wallet or Rabby."; return; }
+    const vr = await siweLogin(provider);
+    showDashboard(vr.address, vr.token); // lobby; Play Now enters the game
+  } catch (e) {
+    loginErr.textContent = (e && e.message) ? String(e.message).slice(0, 140) : "Connection failed";
+  } finally { startBtn.disabled = false; startBtn.textContent = "Connect Wallet"; }
+}
+function renderWalletPicker() {
+  if (!walletListEl) return;
+  const list = [...eipWallets.values()];
+  if (list.length <= 1) { walletListEl.innerHTML = ""; return; } // one wallet -> the button connects it directly
+  const clean = (s) => String(s || "").replace(/[<>"]/g, "");
+  walletListEl.innerHTML = list.map((w) => `<button class="wallet-opt" data-rdns="${clean(w.info.rdns)}" style="display:flex;align-items:center;gap:8px;width:100%;margin:4px 0;padding:8px;background:#2a3122;border:1px solid #5a6150;border-radius:6px;color:#e8e2d0;cursor:pointer"><img src="${clean(w.info.icon)}" width="20" height="20" alt=""> ${clean(w.info.name)}</button>`).join("");
+  walletListEl.querySelectorAll(".wallet-opt").forEach((b) => b.addEventListener("click", () => connectAndPlay(eipWallets.get(b.dataset.rdns))));
+}
+startBtn.textContent = "Connect Wallet"; startBtn.disabled = false;
+loginNote.textContent = "Connect an EVM wallet to play — on Base";
+startBtn.addEventListener("click", () => {
+  const list = [...eipWallets.values()];
+  if (list.length > 1) { renderWalletPicker(); loginErr.textContent = "Pick a wallet below ↓"; return; }
+  connectAndPlay(list[0] || null);
+});
+
+// ---- first-join username picker (wallet accounts choose a display name once) ----
+const unameModal = document.getElementById("uname-modal");
+const unameInput = document.getElementById("uname-input");
+const unameGo = document.getElementById("uname-go");
+const unameErr = document.getElementById("uname-err");
+function showUnameModal() { if (unameModal) { unameModal.style.display = "flex"; if (unameInput) unameInput.focus(); } }
+function hideUnameModal() { if (unameModal) unameModal.style.display = "none"; }
+if (unameGo) unameGo.addEventListener("click", () => { const v = (unameInput ? unameInput.value : "").trim(); if (unameErr) unameErr.textContent = ""; if (v && net.connected) net.sendSetUsername(v); });
+if (unameInput) unameInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && unameGo) unameGo.click(); });
 
 async function beginGame(name, token) {
-  username = (name || usernameEl.value.trim() || "farmer").slice(0, 16);
+  username = (name || "farmer").slice(0, 16);
   // wire net callbacks BEFORE connecting
+  net.onYouAre = (d) => { if (d && d.username) { username = String(d.username).slice(0, 16); if (typeof player !== "undefined") player.name = username; hideUnameModal(); } else { showUnameModal(); } }; // first join with no username -> prompt
+  net.onUsernameErr = (e) => { if (unameErr) unameErr.textContent = (e && e.error) || "Try another name"; };
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);
   net.onReconnect = (silent) => { // re-sync authoritative state; `silent` = a deliberate map switch (not a recovery)
@@ -2234,37 +2262,7 @@ function showDashboard(name, token) {
   };
 }
 
-startBtn.addEventListener("click", async () => {
-  if (startBtn.disabled) return;
-  const u = usernameEl.value.trim(), p = passwordEl.value;
-  loginErr.textContent = "";
-  startBtn.disabled = true;
-  const label = startBtn.textContent;
-  startBtn.textContent = authMode === "register" ? "Creating…" : "Signing in…";
-  try {
-    const resp = await fetch(`${AUTH_BASE}/${authMode}`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: u, password: p }),
-    });
-    if (resp.ok) {
-      const d = await resp.json();
-      if (d.token) {
-        saveAuth(d.token, d.name || u);
-        startBtn.textContent = label; refreshStart();
-        showDashboard(d.name || u, d.token); // show the lobby; "Play Now" enters the game
-        return;
-      }
-    }
-    let msg = "Something went wrong — try again";
-    try { msg = (await resp.json()).error || msg; } catch { /* keep default */ }
-    loginErr.textContent = msg;
-    startBtn.textContent = label; refreshStart();
-  } catch {
-    // online-only: if the server is unreachable, surface the error — never start offline
-    loginErr.textContent = "Can't reach the server — check your connection and try again";
-    startBtn.textContent = label; refreshStart();
-  }
-});
+// (legacy username/password login removed — auth is now Connect Wallet / SIWE, wired above)
 
 // ---- chat ----
 const chatLogEl = document.getElementById("chat-log");

@@ -136,12 +136,10 @@
     <div id="title">
       <h1>JAILMINE</h1>
       <p class="tag">a quiet little valley</p>
-      <input id="username" maxlength="16" placeholder="Username" autocomplete="username" />
-      <input id="password" type="password" maxlength="64" placeholder="Password" autocomplete="current-password" />
-      <div id="login-note">Sign in with your JailMine (Minecraft) account</div>
+      <div id="login-note">Connect an EVM wallet to play — on Base</div>
       <div id="login-error"></div>
-      <button id="start-btn" disabled>Enter World</button>
-      <div id="auth-toggle">New here? <a id="auth-switch" href="#">Create an account</a></div>
+      <button id="start-btn">Connect Wallet</button>
+      <div id="wallet-list"></div>
       <div class="controls">
         <span><b>Desktop:</b> WASD move · 1–6 tools (shift+scroll) · scroll to zoom · click use · E interact · Space sleep</span>
         <span><b>Mobile:</b> tap to walk · tap a tile near you to use the tool · pinch to zoom · Use button to interact</span>
@@ -149,8 +147,19 @@
     </div>
   </div>
 
+  <!-- first-join username picker (wallet accounts choose a display name once) -->
+  <div id="uname-modal" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.72); align-items:center; justify-content:center; font-family:Cinzel,Georgia,serif">
+    <div style="background:#1a1d16; border:1px solid #5a6150; border-radius:12px; padding:24px; max-width:340px; width:86%; text-align:center; color:#e8e2d0; box-shadow:0 8px 32px #000">
+      <h2 style="margin:0 0 8px; color:#ffe9b0">Choose your name</h2>
+      <p style="font-size:13px; color:#b8c0a8; margin:0 0 14px">Pick a display name — 3–16 letters, numbers or _. This is how others see you.</p>
+      <input id="uname-input" maxlength="16" placeholder="Username" autocomplete="off" style="width:100%; box-sizing:border-box; padding:9px; background:#14160f; border:1px solid #5a6150; border-radius:6px; color:#fff; font-family:inherit; font-size:15px" />
+      <div id="uname-err" style="color:#e08a6a; font-size:12px; min-height:16px; margin:6px 0"></div>
+      <button id="uname-go" style="width:100%; padding:10px; background:#2e7d32; border:1px solid #6fd06f; border-radius:6px; color:#fff; font-family:inherit; font-size:15px; cursor:pointer">Choose</button>
+    </div>
+  </div>
+
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=122"></script>
+  <script type="module" src="js/main.js?v=123"></script>
 </body>
 </html>

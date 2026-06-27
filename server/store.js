@@ -45,6 +45,10 @@ function init() {
     qty    INTEGER NOT NULL,
     at     INTEGER NOT NULL
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS usernames (
+    uname TEXT PRIMARY KEY COLLATE NOCASE,
+    addr  TEXT NOT NULL
+  );`);
   return db;
 }
 
@@ -122,6 +126,28 @@ export async function bondMintedSince(ts) { // total Bonds minted at/after ts (f
 }
 export async function listBondMints(n) { // recent mints (audit view)
   return init().prepare("SELECT by, target, qty, at FROM bond_mints ORDER BY id DESC LIMIT ?").all(Math.max(1, Math.min(200, n | 0)));
+}
+
+// ---- usernames: display names mapped to wallet addresses (case-insensitive unique) ----
+export function usernameOwner(uname) {
+  const r = init().prepare("SELECT addr FROM usernames WHERE uname = ?").get(String(uname || "").trim());
+  return r ? r.addr : null;
+}
+export function setUsername(addr, uname) {
+  const a = key(addr), u = String(uname || "").trim();
+  if (!/^[a-zA-Z0-9_]{3,16}$/.test(u)) return { ok: false, error: "3–16 letters, numbers or _" };
+  const d = init();
+  const owner = d.prepare("SELECT addr FROM usernames WHERE uname = ?").get(u);
+  if (owner && key(owner.addr) !== a) return { ok: false, error: "That name is taken" };
+  d.prepare("DELETE FROM usernames WHERE addr = ?").run(a); // clear this address's old name (allow change)
+  d.prepare("INSERT INTO usernames(uname, addr) VALUES(?,?)").run(u, a);
+  return { ok: true, name: u };
+}
+
+// LAUNCH reset: wipe accounts + economy but KEEP the world/map. Deliberate (no /tmp guard) — BACK UP first.
+export function resetForLaunch() {
+  init();
+  db.exec("DELETE FROM accounts; DELETE FROM exchange; DELETE FROM market; DELETE FROM bond_mints; DELETE FROM usernames;");
 }
 
 // test/maintenance helper
