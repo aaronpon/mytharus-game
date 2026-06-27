@@ -2505,6 +2505,7 @@ const ARMOR_TABLES = { helmet: HELMETS, body: BODIES, legs: LEGS };
 const ARMOR_IMG = (slot, t) => ITEM_IMG("img/armor/" + slot + t + ".png", ((ARMOR_TABLES[slot] || [])[t - 1] || {}).name || slot); // helmet1/body2/legs3 etc.
 // Ore icons: transparent RS low-poly PNG (rembg, 128px) — replaces emoji color-circles in inventory
 const ORE_ICO = { coal: ITEM_IMG("img/items/coal.png", "Coal"), iron: ITEM_IMG("img/items/iron.png", "Iron Ore"), gold: ITEM_IMG("img/items/gold.png", "Gold Ore"), stone: ITEM_IMG("img/items/stone.png", "Stone") };
+const FISH_ICO = {}; for (const _f of Object.keys(FISH)) FISH_ICO[_f] = ITEM_IMG("img/fish/" + _f + ".png", (FISH[_f] || {}).name || _f); // AI voxel fish icons (replace the generic emoji)
 // Pickaxe icons: per-tier transparent PNG (bronze/iron/steel) — pick=tier1, pick2=tier2, pick3=tier3
 const PICK_IMG = (t) => ITEM_IMG("img/tools/pick" + (t > 1 ? t : "") + ".png", (PICKS[t - 1] || {}).name || "pickaxe");
 const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
@@ -2540,7 +2541,7 @@ function renderInventory() {
   for (const t of (inv.picksOwned || [])) if (PICKS[t - 1] && !hotbarSlots.includes("pick:" + t)) stacks.push(cell(PICK_IMG(t), PICKS[t - 1].name, "", "pick", t)); // hide a pickaxe that's already on the hotbar
   for (const c of SEED_ORDER) if (inv.seeds[c] > 0 && !hotbarSlots.includes("seed:" + c)) stacks.push(cell(SEED_ICO, CROPS[c].name + " seed", inv.seeds[c], "seed", c)); // hide a seed that's already on the hotbar
   for (const c of SEED_ORDER) if (inv.produce[c] > 0) stacks.push(cell(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c));
-  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) stacks.push(cell("🐟", FISH[f].name, inv.fish[f], "fish", f));
+  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) stacks.push(cell(FISH_ICO[f] || "🐟", FISH[f].name, inv.fish[f], "fish", f));
   if (inv.cookedFish) stacks.push(cell("🍢", "Cooked Fish", inv.cookedFish, "cooked", "fish"));
   if (inv.cookedMeat) stacks.push(cell("🍖", "Cooked Meat", inv.cookedMeat, "cooked", "meat"));
   if (inv.wood) stacks.push(cell("🪵", "Wood", inv.wood, "material", "wood"));
@@ -2647,7 +2648,7 @@ const MAT_META = {
 function itemMeta(id) {
   id = String(id);
   if (id.startsWith("p_")) { const c = id.slice(2); return { ico: CROP_ICO[c] || "🌱", name: (CROPS[c] || {}).name || c }; }
-  if (id.startsWith("f_")) { const f = id.slice(2); return { ico: "🐟", name: (FISH[f] || {}).name || f }; }
+  if (id.startsWith("f_")) { const f = id.slice(2); return { ico: FISH_ICO[f] || "🐟", name: (FISH[f] || {}).name || f }; }
   if (id.startsWith("s_")) { const c = id.slice(2); return { ico: SEED_ICO, name: ((CROPS[c] || {}).name || c) + " seed" }; }
   return MAT_META[id] || { ico: "📦", name: id };
 }
