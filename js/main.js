@@ -2545,7 +2545,11 @@ function renderInventory() {
   const TOOL_NM = { axe: "Axe", pick: "Bronze Pickaxe", rod: "Fishing Rod", hoe: "Hoe", can: "Watering Can", seed: "Seed Pouch" };
   const GC = ["#b87333", "#c8ccd0", "#9aa6b4"]; // bronze / iron / steel tints so the tiers are visually distinct
   const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
-  const cell = (ico, name, qty, kind, id) => ({ key: kind + ":" + id, html: invItem(ico, name, qty, kind, id) });
+  const cell = (ico, name, qty, kind, id) => {
+    let html = invItem(ico, name, qty, kind, id);
+    if (invSellMode) { const sv = sellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', 'data-sell="1" class="inv-item bag selling'); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">$${sv}</div></div>`; } } // store open: mark sellable items + show price
+    return { key: kind + ":" + id, html };
+  };
   const stacks = []; // {key, html}
   // owned tools — draggable to the hotbar AND reorderable within the pack
   for (const id of ["axe", "rod", "hoe", "can"]) if (player.tools[id] && !hotbarSlots.includes(id)) // picks are per-tier (below); hide a tool that's already on the hotbar
@@ -3245,6 +3249,7 @@ invEl.addEventListener("click", (e) => {
 invBody.addEventListener("click", (e) => {
   const cell = e.target.closest(".inv-item");
   if (!cell) return;
+  if (invSellMode && cell.dataset.sell === "1" && cell.dataset.kind) { sellOne(cell.dataset.kind, cell.dataset.id); return; } // store open: tap a sellable backpack item to sell one
   if (cell.dataset.tool) { invPick = (invPick === cell.dataset.tool) ? null : cell.dataset.tool; renderInventory(); flash(invPick ? "Now tap a hotbar slot to place it" : "Cancelled"); return; } // touch: pick a tool, then tap a slot
   if (cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
 });
@@ -3286,11 +3291,11 @@ const shopEl = document.getElementById("shop");
 const shopBody = document.getElementById("shop-body");
 const shopCash = document.getElementById("shop-cash");
 let shopOpenedAt = 0;
-let shopMode = "general"; // "general" = Shopkeeper (sell backpack + buy seeds) · "potions" = Potions Master
+let shopMode = "general", invSellMode = false; // "general" = Shopkeeper · "potions" = Potions Master · invSellMode = store open -> tap backpack items to sell
 const shopTitleEl = shopEl.querySelector(".inv-head span");
-function openShop() { shopMode = "general"; if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
+function openShop() { shopMode = "general"; invSellMode = true; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); toggleInventory(true); } // also open the backpack to sell from
 function openPotions() { shopMode = "potions"; if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
-function closeShop() { shopEl.classList.add("hidden"); }
+function closeShop() { invSellMode = false; document.body.classList.remove("shopping"); shopEl.classList.add("hidden"); toggleInventory(false); }
 function shopCell(ico, name, qty, price, attrs) {
   return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${price}</div></div>`;
 }
@@ -3318,7 +3323,7 @@ function sellOne(kind, id) {
     else inv[id]--;
     inv.money += sellValue(kind, id);
   });
-  updateHud(); renderShop();
+  updateHud(); renderShop(); if (invEl && !invEl.classList.contains("hidden")) renderInventory(); // refresh the open backpack so the count + price update
 }
 function buyOne(crop) {
   const cost = CROPS[crop].seed;
@@ -3335,18 +3340,9 @@ function renderShop() {
       `<div class="inv-grid">${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}</div>`;
     return;
   }
-  const sell = [];
-  for (const c of SEED_ORDER) if (inv.produce[c] > 0) sell.push(shopCell(CROP_ICO[c], CROPS[c].name, inv.produce[c], CROPS[c].sell, ` data-act="sell" data-kind="produce" data-id="${c}"`));
-  for (const f of Object.keys(FISH)) if (inv.fish[f] > 0) sell.push(shopCell("🐟", FISH[f].name, inv.fish[f], FISH[f].value, ` data-act="sell" data-kind="fish" data-id="${f}"`));
-  if (inv.cookedFish) sell.push(shopCell("🍢", "Cooked Fish", inv.cookedFish, SELL.cookedFish, ` data-act="sell" data-kind="cooked" data-id="fish"`));
-  if (inv.cookedMeat) sell.push(shopCell("🍖", "Cooked Meat", inv.cookedMeat, SELL.cookedMeat, ` data-act="sell" data-kind="cooked" data-id="meat"`));
-  for (const [id, ico] of [["wood", "🪵"], ["stone", "🪨"], ["flint", "🪨"], ["berry", "🫐"], ["meat", "🥩"]])
-    if (inv[id] > 0) sell.push(shopCell(ico, id[0].toUpperCase() + id.slice(1), inv[id], SELL[id], ` data-act="sell" data-kind="mat" data-id="${id}"`));
-  const buy = SEED_ORDER.map((c) => shopCell(CROP_ICO[c], CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join(""); // show the crop each seed grows (RS low-poly icon), not a generic emoji
+  const buy = SEED_ORDER.map((c) => shopCell(CROP_ICO[c], CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join(""); // show the crop each seed grows (RS low-poly icon)
   shopBody.innerHTML =
-    `<div class="inv-section-title">Your Backpack${dim("tap an item to sell one")}</div>` +
-    `<div class="inv-grid">${sell.join("") || '<div class="inv-empty">— nothing to sell —</div>'}</div>` +
-    (sell.length ? `<button class="shop-allbtn" data-act="sellall">Sell everything</button>` : "") +
+    `<div style="text-align:center;color:var(--ui-dim);font-size:12px;padding:2px 0 9px">💰 Sell by tapping items in your backpack →</div>` +
     `<div class="inv-section-title">Buy seeds${dim("tap to buy one")}</div>` +
     `<div class="inv-grid">${buy}</div>`;
 }
