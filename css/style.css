@@ -170,7 +170,7 @@ canvas#game {
   display: flex; align-items: center; justify-content: center;
   z-index: 8;
 }
-#inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden, #quests.hidden, #market.hidden, #bank.hidden, #friends.hidden { display: none; }
+#inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden, #quests.hidden, #market.hidden, #bank.hidden, #friends.hidden, #map-editor.hidden { display: none; }
 #bank-body { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; }
 
 /* player marketplace */

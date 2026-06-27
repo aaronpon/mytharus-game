@@ -29,7 +29,7 @@ let returnPos = null; // where to drop the player when they leave an interior
 const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" };
 // ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
-const MAP_EDGE = 2;    // small render/camera margin past the piece edge
+const MAP_EDGE = 0;    // 0 = clip the render exactly to the current piece (no bleed into the neighbouring map)
 let clientMap = null;  // the piece we're currently joined to / standing in
 let mapReadyMap = null, mapLoadDeadline = 0, worldEditMap = null; // map-switch loading veil: synced map + safety cap; worldEditMap = surface map whose persisted edits applied (so buildings don't flash in after the veil lifts)
 let _forceVeil = false; // test hook (e2e): force the loading veil on to verify it's opaque + blocks movement
