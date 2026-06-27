@@ -652,6 +652,23 @@ function loadHotbarSlots() {
   return new Array(HOTBAR_SLOTS).fill(null); // hotbar starts EMPTY — no Hand tile; bare fists are automatic when you attack without a weapon
 }
 function saveHotbarSlots() { try { localStorage.setItem("mytharus_hotslots", JSON.stringify(hotbarSlots)); } catch { /* private mode */ } }
+// ---- food on the hotbar: drag a food item in, then TAP the slot or press its number key to eat one ----
+function foodDef(key) { // hotbar food key -> { count, heal, label, consume id, dec, display ico }. Heal amounts mirror eat() in the backpack.
+  if (key === "food:cookedFish") return { count: () => inv.cookedFish || 0, heal: 42, label: "cooked fish", consume: "cookedFish", dec: () => { inv.cookedFish--; }, ico: '<span style="font-size:19px">🍢</span>' };
+  if (key === "food:cookedMeat") return { count: () => inv.cookedMeat || 0, heal: 48, label: "cooked meat", consume: "cookedMeat", dec: () => { inv.cookedMeat--; }, ico: '<span style="font-size:19px">🍖</span>' };
+  if (key === "food:berry") return { count: () => inv.berry || 0, heal: 12, label: "berry", consume: "berry", dec: () => { inv.berry--; }, ico: '<span style="font-size:19px">🫐</span>' };
+  if (key && key.startsWith("food:p_")) { const crop = key.slice(7); if (!CROPS[crop]) return null; return { count: () => (inv.produce[crop] || 0), heal: 22, label: CROPS[crop].name, consume: "p_" + crop, dec: () => { inv.produce[crop]--; }, ico: `<img src="img/crops/${crop}.png" width="22" height="22" style="border-radius:4px" alt="${CROPS[crop].name}">` }; }
+  return null;
+}
+function foodKeyFromDrag(data) { // map a backpack drag key to a hotbar food key (null if not food)
+  if (typeof data !== "string") return null;
+  if (data.startsWith("food:")) return foodDef(data) ? data : null;
+  if (data === "cooked:fish") return "food:cookedFish";
+  if (data === "cooked:meat") return "food:cookedMeat";
+  if (data === "material:berry") return "food:berry";
+  if (data.startsWith("produce:")) { const k = "food:p_" + data.slice(8); return foodDef(k) ? k : null; }
+  return null;
+}
 // the usable (owned) tools currently in the bar — for number keys / scroll / first-owned selection
 function ownedHotbar() { return hotbarSlots.map((id, i) => ({ id, i })).filter((s) => s.id && (s.id === "hand" || player.tools[s.id])).map((s) => TOOLS.findIndex((t) => t.id === s.id)).filter((idx) => idx >= 0); }
 // a tool dropped onto a slot (from the backpack: "tool:axe") or another slot ("slot:3")
@@ -661,6 +678,7 @@ function hotbarDrop(data, slot) {
   else if (data.startsWith("seed:") || data.startsWith("s_")) { const crop = data.startsWith("seed:") ? data.slice(5) : data.slice(2); if (!CROPS[crop]) return; const key = "seed:" + crop; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a seed type lives in ONE slot
   else if (data.startsWith("pick:")) { const t = +data.slice(5); if (!PICKS[t - 1]) return; player.tools.pick = true; const key = "pick:" + t; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // each pickaxe TIER is its own slot (bronze/iron/steel coexist); the one you HOLD gives the mining boost
   else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
+  else if (foodKeyFromDrag(data)) { const key = foodKeyFromDrag(data); hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a food TYPE lives in one slot; tap/number-key eats one
   else return;
   saveHotbarSlots(); buildHotbar();
 }
@@ -792,6 +810,7 @@ function selectTool(i) {
 // (number keys / clicks / scroll go through here) so multiple seed slots stay distinguishable.
 function selectSlot(slot) {
   const t = slotTool(slot);
+  if (t && t.id === "food") { eatFromHotbar(slot); return; } // a food slot: eat one, never equip it as a tool
   if (!t) { selectedSlot = -1; selectedTool = TOOLS.findIndex((x) => x.id === "hand"); player.equip = { kind: "tool", tool: "hand" }; updateHotbar(); return; } // empty -> bare fists
   selectedSlot = slot;
   if (t.id === "seed" && t.crop) inv.selectedSeed = t.crop; // a seed slot makes ITS crop the active one to plant
@@ -799,7 +818,7 @@ function selectSlot(slot) {
   player.equip = { kind: "tool", tool: t.id, tier: t.tier || 0 }; // tier carries the HELD pickaxe's mining boost (client-side; no gear-toggle round-trip)
   updateHotbar();
 }
-function ownedSlots() { return hotbarSlots.map((id, i) => i).filter((i) => !!slotTool(i)); } // slot indices that hold a usable tool/seed (for scroll-cycling)
+function ownedSlots() { return hotbarSlots.map((id, i) => i).filter((i) => { const t = slotTool(i); return t && !(t.id === "food" && t.count <= 0); }); } // usable slots for scroll-cycling (skip depleted food)
 function ensureSeedInHotbar(crop) { // drop a seed into the first free hotbar slot if it isn't already on the bar
   const key = "seed:" + crop;
   if (hotbarSlots.includes(key)) return;
@@ -1829,6 +1848,7 @@ const slotTool = (slot) => { // the usable tool/seed in a slot (null = empty/uno
     return CROPS[crop] ? { id: "seed", crop, ico: "🌱", lbl: CROPS[crop].name + " seed" } : null;
   }
   if (id.startsWith("pick:")) { const t = +id.slice(5); return (PICKS[t - 1] && (inv.picksOwned || []).includes(t)) ? { id: "pick", tier: t, lbl: PICKS[t - 1].name } : null; } // per-tier pickaxe slot — the held tier is the mining boost
+  if (id.startsWith("food:")) { const fd = foodDef(id); return fd ? { id: "food", food: id, count: fd.count(), lbl: fd.label } : null; } // food slot stays on the bar even at 0 (greyed); tapping it eats one
   return (id === "hand" || player.tools[id]) ? TOOLS.find((t) => t.id === id) : null;
 };
 function buildHotbar() {
@@ -1840,7 +1860,7 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = tool ? `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png") : (TOOL_ICONS[tool.id] || ""))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">` : ""; // seed=pouch, pick=its tier icon (pick/pick2/pick3); empty slot = blank
+    const ico = !tool ? "" : tool.id === "food" ? ((foodDef(hotbarSlots[slot]) || {}).ico || "") : `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png") : (TOOL_ICONS[tool.id] || ""))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">`; // seed=pouch, pick=tier icon, food=emoji/crop img, empty=blank
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
@@ -1884,7 +1904,9 @@ function updateHotbar() {
     d.classList.toggle("active", slot === selectedSlot || (!tool && fistsSel)); // the active slot glows; empty slots glow when fists are equipped
     const lbl = d.querySelector(".lbl"), qty = d.querySelector(".qty");
     lbl.textContent = ""; // no tool name in the hotbar
-    qty.textContent = tool && tool.id === "seed" ? (inv.seeds[tool.crop] || 0) : ""; // per-crop seed count for THIS slot
+    const fc = tool && tool.id === "food" ? (foodDef(hotbarSlots[slot]) || { count: () => 0 }).count() : null; // food stack count for THIS slot
+    qty.textContent = tool && tool.id === "seed" ? (inv.seeds[tool.crop] || 0) : (fc != null ? fc : ""); // per-crop seed count, or food stack count
+    const icoEl = d.querySelector(".ico"); if (icoEl) icoEl.style.opacity = fc === 0 ? "0.35" : ""; // grey out depleted food
     d.title = tool ? (tool.id === "seed" ? CROPS[tool.crop].name + " seed" : tool.lbl) : ""; // name on hover only
   });
 }
@@ -2547,6 +2569,13 @@ function eat(amount, label) { // food now restores HEALTH (energy system removed
   player.health = Math.min(player.maxHealth, player.health + amount);
   updateHealth(); playSfx("eat"); flash(`Ate ${label} (+${amount} health)`);
   return true;
+}
+// eat one food from a hotbar slot (number key / tap) — same heal + econ_consume as eating from the backpack
+function eatFromHotbar(slot) {
+  const fd = foodDef(hotbarSlots[slot]);
+  if (!fd) return;
+  if (fd.count() <= 0) { flash(`No ${fd.label} left`); return; }
+  if (eat(fd.heal, fd.label)) { econAct("econ_consume", { id: fd.consume }, () => { fd.dec(); }); updateHotbar(); if (invEl && !invEl.classList.contains("hidden")) renderInventory(); }
 }
 function equipInventory(kind, id) {
   if (kind === "pick") { // pickaxe: add THIS tier to the hotbar + HOLD it (held tier = the mining boost; picks are NOT gear-toggled)
