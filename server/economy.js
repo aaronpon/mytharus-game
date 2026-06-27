@@ -58,6 +58,8 @@ export function ensureEcon(acct) {
   inv.items = inv.items || {};
   for (const k of MATERIALS) inv.items[k] = inv.items[k] || 0;
   inv.items.bond = inv.items.bond || 0; // Bond: a tradeable item (Grand Exchange + admin-minted); NOT in MATERIALS so sellAll/NPC-sell can never consume it
+  inv.items.strengthPotion = inv.items.strengthPotion || 0; // potions: consumables (shop-bought, drunk for a buff); NOT in MATERIALS so sellAll never eats them
+  inv.items.regenPotion = inv.items.regenPotion || 0;
   inv.seeds = inv.seeds || {};
   inv.produce = inv.produce || {};
   inv.fish = inv.fish || {};
@@ -160,6 +162,18 @@ export function buyGear(acct, kind, idx) {
   if (owned.includes(tier)) { acct.inv[equipField(kind)] = tier; return true; } // already own -> just equip
   if (acct.coins < item.price) return false;
   acct.coins -= item.price; owned.push(tier); acct.inv[equipField(kind)] = tier; return true;
+}
+// ---- potions: buy at the shop, drink for a server-applied buff (effect lives on the room player, in index.js) ----
+export const POTIONS = { strength: { price: 120, item: "strengthPotion", name: "Strength Potion" }, regen: { price: 80, item: "regenPotion", name: "Regen Potion" } };
+export function buyPotion(acct, which) {
+  const p = POTIONS[String(which)];
+  if (!p || acct.coins < p.price) return false;
+  acct.coins -= p.price; acct.inv.items[p.item] = (acct.inv.items[p.item] || 0) + 1; return true;
+}
+export function drinkPotion(acct, which) { // consume one potion; the buff/heal is applied to the live player in index.js
+  const p = POTIONS[String(which)];
+  if (!p || (acct.inv.items[p.item] || 0) < 1) return false;
+  acct.inv.items[p.item]--; return true;
 }
 export function sellGear(acct, kind, idx) {
   const table = gearTable(kind), item = table[idx];

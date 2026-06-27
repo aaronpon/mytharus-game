@@ -469,7 +469,8 @@ class MytharusRoom extends Room {
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
       if (!losClear(this.world, lp.x, lp.y, mob.x, mob.y)) return; // can't reach THROUGH a rock/tree (cover cuts both ways now)
       const maxHit = p.weaponTier > 0 ? WEAPON_DMG[p.weaponTier - 1] + 2 : 4; // bare fists hit for very little (0..4); a sword is a big upgrade
-      const dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
+      let dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
+      if (p.strengthUntil > atkNow && dealt > 0) dealt = Math.round(dealt * 1.25); // Strength potion: +25% damage while active
       mob.hp = Math.max(0, mob.hp - dealt); p._combatAt = Date.now(); // attacker is now "in combat" (anti-log)
       this.broadcast("hitsplat", { id: key, dmg: dealt, by: client.sessionId }); // everyone sees the damage on the mob + triggers the attacker's swing
       // knockback away from the attacker (respecting collisions)
@@ -653,6 +654,15 @@ class MytharusRoom extends Room {
     this.onMessage("econ_buygear", this.onEcon((p, a, m) => econ.buyGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_sellgear", this.onEcon((p, a, m) => econ.sellGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_equipgear", this.onEcon((p, a, m) => econ.equipGear(a, gearKind(m.kind), m.idx | 0)));
+    this.onMessage("econ_buypotion", this.onEcon((p, a, m) => econ.buyPotion(a, String(m.which || "")))); // Apothecary shop
+    this.onMessage("econ_drinkpotion", this.onEcon((p, a, m) => { // consume a potion -> apply a SERVER-side buff/heal to the live player
+      const which = String(m.which || "");
+      if (!econ.drinkPotion(a, which)) return false;
+      const now = Date.now();
+      if (which === "strength") p.strengthUntil = now + 60000;          // +25% mob damage for 60s (applied in attackmob)
+      else if (which === "regen") { p.regenUntil = now + 5000; p._regenAt = now; } // heal ~10 HP/s for 5s (applied in updateMobs)
+      return true;
+    }));
     this.onMessage("econ_tool", this.onEcon((p, a, m) => { // persist NPC-given tools
       const id = String(m && m.id), ok = econ.grantTool(a, id);
       if (id === "seed" && !a.inv.seedGift) { a.inv.seedGift = true; econ.give(a, "s_turnip", 1); } // Maren's starter turnip seed (once)
@@ -981,6 +991,7 @@ class MytharusRoom extends Room {
     // "recover" to the previously-saved number on every switch.
     this.state.players.forEach((p, sid) => { const a = this.accts.get(sid); if (a && a.inv) a.inv.health = p.health; });
     const now = Date.now();
+    this.state.players.forEach((p) => { if (p.regenUntil > now && p.health > 0 && p.health < 100) p.health = Math.min(100, p.health + 10 * dt); }); // Regen potion: ~10 HP/s while active (server-authoritative; synced health)
     const players = [];
     this.state.players.forEach((p) => { if (!p.inside && p.connected && !(p._mobGraceUntil > now)) { const lp = livePos(p); players.push({ x: lp.x, y: lp.y, ref: p }); } }); // extrapolated live pos + ref; skip players still in the just-arrived grace window
     if (!players.length) { this.state.mobs.forEach((m) => { if (m.moving || m.vx || m.vy) { m.moving = false; m.vx = 0; m.vy = 0; m.ax = m.x; m.ay = m.y; } }); return; } // nobody outdoors -> freeze every mob where it stands (zero its intent so a rejoining client sees it parked, not drifting from a stale velocity)

@@ -543,6 +543,7 @@ const inv = {
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
   wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0, bones: 0,
+  strengthPotion: 0, regenPotion: 0,
   cookedFish: 0, cookedMeat: 0,
   weaponsOwned: [], armorsOwned: [], picksOwned: [], helmetsOwned: [], bodiesOwned: [], legsOwned: [], // tiers owned (1..3); equipped tier is on player
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
@@ -1374,6 +1375,16 @@ function questTargetPos() {
 
 // ---------------- update ----------------
 let last = performance.now();
+let buffStrengthUntil = 0, buffRegenUntil = 0; // potion buffs — the SERVER enforces the real effect; these drive the on-screen indicator
+let _buffEl = null;
+function updateBuffBadge() {
+  if (!_buffEl) { _buffEl = document.createElement("div"); _buffEl.id = "buffs"; _buffEl.style.cssText = "position:fixed;top:62px;left:10px;z-index:9;display:flex;gap:6px;font-size:13px;font-weight:700;text-shadow:0 1px 2px #000;pointer-events:none"; document.body.appendChild(_buffEl); }
+  const t = Date.now(), s = Math.ceil((buffStrengthUntil - t) / 1000), r = Math.ceil((buffRegenUntil - t) / 1000);
+  let h = "";
+  if (s > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #d8a060;border-radius:5px;padding:2px 6px">💪 ${s}s</span>`;
+  if (r > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #d86060;border-radius:5px;padding:2px 6px">❤️ ${r}s</span>`;
+  if (_buffEl.innerHTML !== h) _buffEl.innerHTML = h;
+}
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -1392,6 +1403,7 @@ function loop(now) {
   } else env.mapLoading = _forceVeil;
   // admin editor: a target-tile indicator under the cursor/finger (footprint-sized for buildings), green=place/paint, red=remove
   if (editMode && mapAdmin && !inside) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: editBrush.kind === "building" ? (editBrush.model === "bank" ? 4 : 3) : 1, mode: editBrush.kind }; } else env.editCursor = null;
+  updateBuffBadge();
   renderer.draw(activeWorld, cam, player, env);
   drawMinimap();
   requestAnimationFrame(loop);
@@ -2516,6 +2528,8 @@ function renderInventory() {
   if (inv.berry) stacks.push(cell("🫐", "Berry", inv.berry, "material", "berry"));
   if (inv.meat) stacks.push(cell("🥩", "Raw Meat", inv.meat, "material", "meat"));
   if (inv.bones) stacks.push(cell("🦴", "Bones", inv.bones, "material", "bones"));
+  if (inv.strengthPotion) stacks.push(cell("💪", "Strength Potion", inv.strengthPotion, "potion", "strength"));
+  if (inv.regenPotion) stacks.push(cell("❤️", "Regen Potion", inv.regenPotion, "potion", "regen"));
   // place each stack at its saved slot (server-stored, cosmetic positions); unplaced -> first free slot
   const order = inv.slotOrder || {}, slots = new Array(24).fill(null), overflow = [];
   for (const st of stacks) { const s = order[st.key]; if (Number.isInteger(s) && s >= 0 && s < 24 && slots[s] === null) slots[s] = st; else overflow.push(st); }
@@ -2576,6 +2590,7 @@ function equipInventory(kind, id) {
   } else if (kind === "produce" && inv.produce[id] > 0) { if (eat(22, CROPS[id].name)) econAct("econ_consume", { id: "p_" + id }, () => { inv.produce[id]--; }); }
   else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) econAct("econ_consume", { id: "berry" }, () => { inv.berry--; }); }
   else if (kind === "material" && id === "bones" && inv.bones > 0) { econAct("econ_bury", {}, () => { removeItem("bones", 1); gainXp("prayer", 15); }); flash("Buried bones · +15 Prayer XP 🙏"); playSfx("coin"); floatText(player.gx, player.gy, "+15 Prayer XP", "#cfe0ff"); }
+  else if (kind === "potion") { const item = id === "strength" ? "strengthPotion" : "regenPotion"; if (inv[item] > 0) { econAct("econ_drinkpotion", { which: id }, () => { removeItem(item, 1); }); if (id === "strength") { buffStrengthUntil = Date.now() + 60000; flash("Drank Strength Potion · +25% damage 60s 💪"); } else { buffRegenUntil = Date.now() + 5000; flash("Drank Regen Potion · regenerating ❤️"); } playSfx("coin"); } }
   renderInventory();
 }
 let invOpenedAt = 0;
@@ -2596,6 +2611,7 @@ const MAT_META = {
   berry: { ico: "🫐", name: "Berry" }, meat: { ico: "🥩", name: "Raw Meat" },
   cookedFish: { ico: "🍢", name: "Cooked Fish" }, cookedMeat: { ico: "🍖", name: "Cooked Meat" },
   bones: { ico: "🦴", name: "Bones" },
+  strengthPotion: { ico: "💪", name: "Strength Potion" }, regenPotion: { ico: "❤️", name: "Regen Potion" },
 };
 function itemMeta(id) {
   id = String(id);
@@ -2769,6 +2785,7 @@ function applyEconSnapshot(s) {
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bones = it.bones || 0;
+  inv.strengthPotion = it.strengthPotion || 0; inv.regenPotion = it.regenPotion || 0;
   inv.bank = s.bank || {};
   inv.slotOrder = s.slotOrder || {}; // cosmetic backpack positions (server-stored)
   inv.weaponsOwned = s.weaponsOwned || []; inv.picksOwned = s.picksOwned || [];
@@ -3262,7 +3279,9 @@ function renderShop() {
     `<div class="inv-grid">${sell.join("") || '<div class="inv-empty">— nothing to sell —</div>'}</div>` +
     (sell.length ? `<button class="shop-allbtn" data-act="sellall">Sell everything</button>` : "") +
     `<div class="inv-section-title">Buy seeds${dim("tap to buy one")}</div>` +
-    `<div class="inv-grid">${buy}</div>`;
+    `<div class="inv-grid">${buy}</div>` +
+    `<div class="inv-section-title">Potions${dim("tap to buy · drink from your backpack")}</div>` +
+    `<div class="inv-grid">${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}</div>`;
 }
 document.getElementById("shop-close").addEventListener("click", closeShop);
 shopEl.addEventListener("click", (e) => { if (e.target === shopEl && performance.now() - shopOpenedAt > 300) closeShop(); });
@@ -3273,7 +3292,14 @@ shopBody.addEventListener("click", (e) => {
   if (!cell) return;
   if (cell.dataset.act === "sell") sellOne(cell.dataset.kind, cell.dataset.id);
   else if (cell.dataset.act === "buy") buyOne(cell.dataset.id);
+  else if (cell.dataset.act === "buypotion") buyPotion(cell.dataset.id);
 });
+function buyPotion(which) {
+  const cost = which === "strength" ? 120 : 80, item = which === "strength" ? "strengthPotion" : "regenPotion";
+  if (inv.money < cost) { flash("Not enough cash"); return; }
+  econAct("econ_buypotion", { which }, () => { inv.money -= cost; inv[item] = (inv[item] || 0) + 1; });
+  flash(`Bought ${which === "strength" ? "Strength" : "Regen"} Potion`); updateHud(); renderShop();
+}
 
 // ---------------- trader (armor & weapons) ----------------
 const traderEl = document.getElementById("trader");
