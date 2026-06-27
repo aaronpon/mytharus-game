@@ -191,6 +191,10 @@ canvas#game {
 .mk-act:hover { background: #38402c; }
 .mk-act.danger { border-color: #a23b34; }
 .mk-act.danger:hover { background: #4a2420; }
+/* GE offer-setup inputs: dark theme to match the panel (were defaulting to white) */
+#market input, #market select { background: #14160f; border: 1px solid var(--ui-edge); color: var(--ui-text); border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; box-sizing: border-box; }
+#market input:focus, #market select:focus { outline: none; border-color: var(--accent); }
+#market input::-webkit-outer-spin-button, #market input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 #quests-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
 #quests-btn:hover { border-color: #5a6150; }
 #quests-body { display: flex; flex-direction: column; gap: 7px; padding: 2px; max-height: 60vh; overflow-y: auto; }
