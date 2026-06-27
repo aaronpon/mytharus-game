@@ -550,7 +550,7 @@ export class World {
     const p = this.props[i];
     if (!p) return null;
     if (p.type === "tree" || p.type === "rock") {
-      p.hp -= 1;
+      p.hp = (Number(p.hp) || 0) - 1; // coerce: a NaN/undefined hp must still go <=0 and break, never loop forever
       if (p.hp <= 0) {
         if (p.type === "tree") { this.props[i] = { type: "stump", variant: p.variant }; return "wood"; }
         this.props[i] = null; return "stone";
@@ -655,7 +655,7 @@ export function makeCaveWorld() {
       if (!inBounds(x, y)) return null;
       const i = idx(x, y), p = props[i];
       if (!p || p.type !== "rock") return null;
-      p.hp -= 1;
+      p.hp = (Number(p.hp) || 0) - 1; // coerce: a NaN/undefined hp must still go <=0 and break, never loop forever
       if (p.hp <= 0) { props[i] = null; return "stone"; }
       return "hit";
     },

@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=114";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=115";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
 import { Net } from "./net.js?v=111";
@@ -434,7 +434,7 @@ function tickGather(dt) {
   g.t += dt; g.swingAt -= dt;
   if (g.swingAt <= 0) { swing(gatherToolFor(g.kind)); shakeProp(g.x, g.y); g.swingAt = 0.55; } // periodic swing animation
   if (g.t >= g.dur) {
-    let res = null; do { res = activeWorld.hitProp(g.x, g.y); } while (res === "hit"); // break it fully this cycle
+    let res = null, _hits = 0; do { res = activeWorld.hitProp(g.x, g.y); } while (res === "hit" && ++_hits < 50); // break it fully this cycle — BOUNDED so a stuck/NaN hp can't infinite-loop (client freeze)
     finishGather(g, res);
     gathering = null;
   }
