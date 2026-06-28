@@ -130,6 +130,7 @@ export class Net {
     room.onMessage("tileedit", (o) => { if (this.onTileEdit) this.onTileEdit(o); });     // live admin paint
     room.onMessage("buildingedit", (o) => { if (this.onBuildingEdit) this.onBuildingEdit(o); }); // live admin building edit
     room.onMessage("npcedit", (o) => { if (this.onNpcEdit) this.onNpcEdit(o); }); // live admin NPC delete
+    room.onMessage("propgather", (m) => { if (this.onPropGather) this.onPropGather(m); }); // another player chopped/mined a node -> show it depleted
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
     room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
     room.onMessage("ge", (m) => { if (this.onGeBook) this.onGeBook(m); });            // Grand Exchange order book for an item

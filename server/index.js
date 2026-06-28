@@ -595,6 +595,8 @@ class MytharusRoom extends Room {
       this.srcAt.set(client.sessionId, now);
       this.afterEcon(client, p, acct);
       client.send("gathered", { x: Math.round(Number(m.x)), y: Math.round(Number(m.y)), items: got });
+      const _pt = kind === "wood" ? "tree" : kind === "stone" ? "rock" : "bush"; // tell everyone ELSE the node just got depleted (the chopper already shows it locally)
+      this.broadcast("propgather", { x: Math.round(Number(m.x)), y: Math.round(Number(m.y)), type: _pt, regrowMs: NODE_REGROW[_pt] || 240000 }, { except: client });
     });
     // FARMING is server-owned: planting records a crop on the account with a ripen time,
     // and harvest only pays out for a REAL, RIPE crop the player actually planted — so
@@ -1126,13 +1128,13 @@ class MytharusRoom extends Room {
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
       client.send("youare", { addr: authed, username: acct.inv.username || null }); // wallet identity; client prompts for a username on first join (username null)
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }); // admin flag + current tile + building edits
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // admin flag + tile/building edits + already-depleted resource nodes (so a joiner sees stumps)
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
       p.coins = 0; // guests have no economy (can't buy/sell/persist)
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }); // guests see edits, can't make them
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // guests see edits + depleted nodes, can't make them
     }
     this.state.players.set(client.sessionId, p);
     p._mobGraceUntil = Date.now() + MOB_ENTRY_GRACE; // mobs ignore you for a moment so they don't pounce the instant you arrive on a map

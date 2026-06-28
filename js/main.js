@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=118";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
-import { Net } from "./net.js?v=111";
+import { Net } from "./net.js?v=112";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
@@ -2952,6 +2952,16 @@ net.onGathered = (m) => { // server confirmed a gather -> show the real yield as
   let dy = 0;
   for (const k in m.items) { const meta = META[k] || [k, "#fff"]; floatText(m.x, m.y - dy, `+${m.items[k]} ${meta[0]}`, meta[1]); dy += 0.45; }
 };
+// another player gathered a resource node -> mirror the depletion so chops are shared + visible to all
+function applyRemoteGather(x, y, type, regrowSec) {
+  if (!world.inBounds(x, y)) return;
+  const i = world.idx(x, y), pr = world.props[i];
+  if (!pr || pr.type !== type) return; // only if the expected node is still standing (idempotent)
+  if (type === "tree") world.props[i] = { type: "stump", variant: pr.variant | 0, regrowAt: performance.now() / 1000 + (regrowSec || TREE_REGROW) };
+  else if (type === "rock") world.props[i] = null;   // mined rock clears (mirrors a local mine)
+  else if (type === "bush") pr.berries = false;
+}
+net.onPropGather = (m) => { if (m) applyRemoteGather(m.x | 0, m.y | 0, m.type, (m.regrowMs || 280000) / 1000); };
 net.onOnline = (names) => toast(`🌐 Online (${names.length}): ${names.join(", ").slice(0, 200)}`);
 net.onFriends = (list) => renderFriends(list); // update the Friends panel (server pushes this on add/remove/list + when a friend logs in/out)
 net.onDm = (m) => {
@@ -2994,7 +3004,7 @@ function paintTile(x, y) {
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); if (mapAdmin) buildEditorUI(); worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; record that this surface map's edits are applied (veil waits for it)
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.depleted) || []).forEach((n) => applyRemoteGather(n.x | 0, n.y | 0, n.type, (n.remainMs || 280000) / 1000)); if (mapAdmin) buildEditorUI(); worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; record that this surface map's edits are applied (veil waits for it)
 net.onTileEdit = (o) => applyTileEdit(o);
 net.onBuildingEdit = (o) => applyBuildingEdit(o);
 net.onNpcEdit = (o) => applyNpcEdit(o);
