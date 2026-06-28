@@ -700,9 +700,11 @@ export function makeVolcanoWorld() {
   const exit = { x: w >> 1, y: h - 2 };          // rift back to the Wilderness
   const spawnInside = { x: w >> 1, y: h - 3 };
   for (let y = h - 5; y <= h - 2; y++) for (let x = (w >> 1) - 2; x <= (w >> 1) + 2; x++) if (inBounds(x, y)) { props[idx(x, y)] = null; ground[idx(x, y)] = T.CHARCOAL; } // safe arrival pocket
+  const safe = { x0: (w >> 1) - 2, y0: h - 5, x1: (w >> 1) + 2, y1: h - 2 }; // no-aggro pocket around the rift/spawn (mobs won't target you here)
   return {
     kind: "volcano", isVolcano: true, isCave: true, w, h, ground, props, crops: new Map(), // isCave reuses the interior enter/exit plumbing
-    exit, spawnInside, caveExit: exit,
+    exit, spawnInside, caveExit: exit, safe,
+    inSafe(x, y) { return x >= safe.x0 && x <= safe.x1 && y >= safe.y0 && y <= safe.y1; }, // arena safe pocket — the server skips mob aggro here
     idx, inBounds,
     isWater() { return false; },
     isSolid(x, y) { if (!inBounds(x, y)) return true; if (ground[idx(x, y)] === T.LAVA) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "wall")); },
@@ -748,6 +750,7 @@ export function makeDeepMap(kind, level) {
   const cx = w >> 1, base = desert ? T.SAND : T.DGRASS;
   const back = { x: cx, y: desert ? 1 : h - 2 };          // step to this edge row -> previous (shallower) map
   const spawnInside = { x: cx, y: desert ? 3 : h - 3 };   // you arrive just inside the shallow edge
+  const safe = desert ? { x0: cx - 2, y0: 1, x1: cx + 2, y1: 3 } : { x0: cx - 2, y0: h - 4, x1: cx + 2, y1: h - 2 }; // no-aggro pocket at the shallow/back edge (mobs won't target you here)
   const deeper = level < 3 ? { x: cx, y: desert ? h - 2 : 1 } : null; // deep edge row -> next level (none at L3)
   const arriveDeep = deeper ? { x: cx, y: desert ? deeper.y - 1 : deeper.y + 1 } : null; // arrive 1 tile INSIDE the deep edge (no instant re-descend when climbing back up)
   const declear = (i) => { props[i] = null; if (ground[i] === T.LAVA) ground[i] = base; }; // clear a prop + any lava
@@ -764,7 +767,8 @@ export function makeDeepMap(kind, level) {
   }
   return {
     kind: "deep", isCave: true, isDeep: true, deepKind: kind, deepLevel: level, w, h, ground, props, crops: new Map(),
-    exit: back, back, spawnInside, deeper, arriveDeep, caveExit: back,
+    exit: back, back, spawnInside, deeper, arriveDeep, caveExit: back, safe,
+    inSafe(x, y) { return x >= safe.x0 && x <= safe.x1 && y >= safe.y0 && y <= safe.y1; }, // arena safe pocket — the server skips mob aggro here
     idx, inBounds,
     isWater() { return false; },
     isSolid(x, y) { if (!inBounds(x, y)) return true; if (ground[idx(x, y)] === T.LAVA) return true; const p = props[idx(x, y)]; return !!(p && (p.type === "rock" || p.type === "tree" || p.type === "deadtree" || p.type === "wall" || p.type === "pyramid" || p.type === "cactus")); },

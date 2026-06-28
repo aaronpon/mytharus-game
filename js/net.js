@@ -53,6 +53,7 @@ export class Net {
     return out;
   }
   sendLootTomb(id) { if (this.connected && this.room) this.room.send("loottomb", { id }); }
+  sendAttackPlayer(target) { if (this.connected && this.room) this.room.send("attackPlayer", { target }); } // PvP: server validates zone/range/cooldown
   sendLeaderboard() { if (this.connected && this.room) this.room.send("leaderboard", {}); }
   sendSpin() { if (this.connected && this.room) this.room.send("spin", {}); }
   sendOnline() { if (this.connected && this.room) this.room.send("online", {}); }
@@ -125,6 +126,7 @@ export class Net {
     room.onMessage("chat", (m) => { if (this.onChat) this.onChat(m.name, m.text); });
     room.onMessage("died", (m) => { if (this.onDied) this.onDied(m.by); });
     room.onMessage("pvphit", (m) => { if (this.onPvpHit) this.onPvpHit(m.by); });
+    room.onMessage("pvpsplat", (m) => { if (this.onPvpSplat) this.onPvpSplat(m); }); // a PvP hit landed -> float the damage over the target (attacker + everyone sees it)
     room.onMessage("econ", (s) => { if (this.onEcon) this.onEcon(s); }); // authoritative inventory snapshot
     room.onMessage("market", (m) => { if (this.onMarket) this.onMarket(m.listings || []); });
     room.onMessage("worldedit", (d) => { if (this.onWorldEdit) this.onWorldEdit(d); }); // admin flag + tile overrides

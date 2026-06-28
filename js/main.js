@@ -1,7 +1,7 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=118";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=119";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
-import { Net } from "./net.js?v=113";
+import { Net } from "./net.js?v=114";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
@@ -164,6 +164,8 @@ let pendingGather = null; // a clicked resource to start mining once we walk up 
 let pendingFish = null;   // a clicked water tile to cast at once we reach the shore
 let pendingCross = null;  // [dx,dy] to step off the map edge once we walk onto the edge tile (tap-to-cross)
 let combatTarget = null;  // id of a mob we're chasing + auto-attacking
+let combatFoe = null;     // sessionId of a player we're chasing + auto-attacking (PvP lock-on)
+let pendingLoot = null;   // id of a clicked tombstone to loot once we walk up to it (tap-to-loot)
 let attackCd = 0;         // client attack-swing cooldown (s)
 let lastHealth = 100;     // for the "damage taken" hit splat (detect health drops)
 let toolsMigrated = false; // one-time localStorage->server tool migration; after that tools are server-authoritative
@@ -890,13 +892,13 @@ function handleTap(sx, sy) {
     else if (t.y <= eb.y0 && isCrossCell(cc, cr - 1)) { ny = eb.y0; nx = Math.max(eb.x0, Math.min(eb.x1 - 1, t.x)); cdir = [0, -1]; }
     if (cdir) {
       if (Math.round(player.gx) === nx && Math.round(player.gy) === ny) { stepTile(cdir[0], cdir[1]); return; } // already on the edge -> cross now
-      player.nav = { x: nx, y: ny }; pendingCross = cdir; pendingGather = null; pendingFish = null; player.pendingTalk = null; combatTarget = null; return;
+      player.nav = { x: nx, y: ny }; pendingCross = cdir; pendingGather = null; pendingFish = null; player.pendingTalk = null; combatTarget = null; combatFoe = null; pendingLoot = null; return;
     }
   }
   if (!activeWorld.inBounds(t.x, t.y)) return;
   if (editMode && mapAdmin && !inside) { paintTile(t.x, t.y); return; } // admin map editor: a tap paints the brush
   mouse.x = sx; mouse.y = sy;
-  combatTarget = null; // any tap breaks the current auto-attack (re-set below only if you tapped a mob)
+  combatTarget = null; combatFoe = null; pendingLoot = null; // any tap breaks the current auto-attack/auto-loot (re-set below only if you tapped a mob/foe/tomb)
   // clicking ON an NPC's sprite -> walk over and talk. Tight screen hit-test (the drawn body box)
   // so taps just *near* an NPC don't trigger it.
   const z = cam.zoom;
@@ -939,6 +941,25 @@ function handleTap(sx, sy) {
       if (inRange(mb.x, mb.y) && losClearC(mb.x, mb.y)) { player.nav = null; attackMobs(mb); attackCd = 0.6; }
       else if (inRange(mb.x, mb.y)) { player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) }; flash("Something's in the way"); } // blocked by cover -> move for a clear line
       else player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) };
+      return;
+    }
+  }
+  // click another player in a PvP area -> lock on: chase + auto-attack until they're dead or flee (RuneScape-style)
+  if (hasFoe) {
+    const op = (env.remotePlayers || []).find((o) => o.name && o.id != null && (deepWildPvp || inPvpZone(Math.round(o.x), Math.round(o.y))) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
+    if (op) {
+      combatFoe = op.id; combatTarget = null; pendingGather = null; pendingFish = null;
+      if (inRange(op.x, op.y) && losClearC(op.x, op.y)) { player.nav = null; attackRemotePlayers(op); attackCd = 0.6; }
+      else player.nav = { x: Math.round(op.x), y: Math.round(op.y) }; // chase them down
+      return;
+    }
+  }
+  // tap a tombstone -> walk over and loot it (anyone can loot now)
+  if (!inside && net.connected && env.tombstones && env.tombstones.length) {
+    const tb = env.tombstones.find((tb) => Math.hypot(tb.x - t.x, tb.y - t.y) < 1.2);
+    if (tb) {
+      if (Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8) { player.nav = null; net.sendLootTomb(tb.id); playSfx("coin"); flash("Looted the tombstone 💰"); }
+      else { player.nav = { x: Math.round(tb.x), y: Math.round(tb.y) }; pendingLoot = tb.id; pendingGather = null; pendingFish = null; }
       return;
     }
   }
@@ -1151,7 +1172,7 @@ function placePlayer(x, y) {
   player.gx = player.tx = player.fromx = x;
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
-  gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; fishing = null; combatTarget = null; // a teleport cancels auto actions
+  gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; fishing = null; combatTarget = null; combatFoe = null; pendingLoot = null; // a teleport cancels auto actions
   if (typeof camPanWorld !== "undefined" && camPanWorld) { camPanWorld.x = 0; camPanWorld.y = 0; } // recentre on teleport
   cam.follow(x, y);
 }
@@ -1270,7 +1291,7 @@ function interact() {
   // loot a nearby tombstone (your death-drop)
   if (!inside && net.connected && env.tombstones) {
     const tomb = env.tombstones.find((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
-    if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted your tombstone"); return; }
+    if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted the tombstone 💰"); return; }
   }
   if (nearCaveExit()) { exitCave(); return; }
   if (nearNpc()) { talkToNpc(); return; }
@@ -1521,7 +1542,7 @@ function update(dt) {
     if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
-      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; combatTarget = null; // manual input cancels tap-nav/auto actions
+      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; combatTarget = null; combatFoe = null; pendingLoot = null; // manual input cancels tap-nav/auto actions
       // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
       if (!stepTile(dx, dy) && dx && dy) {
         if (!stepTile(dx, 0)) stepTile(0, dy);
@@ -1564,6 +1585,11 @@ function update(dt) {
       if (inRange(pendingFish.x, pendingFish.y)) startFishing(pendingFish);
       pendingFish = null;
     }
+    if (pendingLoot != null && !player.nav) { // reached a clicked tombstone -> loot it (tap-to-loot)
+      const tb = (env.tombstones || []).find((x) => x.id === pendingLoot);
+      if (tb && Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8) { net.sendLootTomb(tb.id); playSfx("coin"); flash("Looted the tombstone 💰"); }
+      pendingLoot = null;
+    }
     if (pendingCross && !player.nav) { const pc = pendingCross; pendingCross = null; stepTile(pc[0], pc[1]); } // reached the edge tile -> step across to the next piece
   }
   tickGather(dt); // advance the auto-mine timer (also works while standing still)
@@ -1574,6 +1600,12 @@ function update(dt) {
     if (!mb) { combatTarget = null; }
     else if (inRange(mb.x, mb.y) && losClearC(mb.x, mb.y)) { player.nav = null; if (attackCd <= 0) { attackMobs(mb); attackCd = 0.6; } }
     else { player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) }; } // walk toward it
+  }
+  if (combatFoe != null) { // chase + auto-attack the targeted player (PvP); attackRemotePlayers re-checks the zone each swing
+    const op = (env.remotePlayers || []).find((o) => o.id === combatFoe);
+    if (!op) { combatFoe = null; } // they left this map / logged off
+    else if (inRange(op.x, op.y) && losClearC(op.x, op.y)) { player.nav = null; if (attackCd <= 0) { attackRemotePlayers(op); attackCd = 0.6; } }
+    else { player.nav = { x: Math.round(op.x), y: Math.round(op.y) }; } // run them down
   }
   if (player.moving) {
     player.moveT += dt / (MOVE_TIME * (player.stepDist || 1)) * (player.mount ? 1.7 : 1); // mounts move ~70% faster
@@ -2163,6 +2195,11 @@ async function beginGame(name, token) {
   };
   net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
+  net.onPvpSplat = (m) => { // a PvP hit landed -> float the damage number over the target (attacker + bystanders all see it)
+    if (!m) return;
+    if (m.target === net.self) floatHit(player.gx, player.gy, m.dmg | 0); // I got hit -> show it over me
+    else { const o = (env.remotePlayers || []).find((o) => o.id === m.target); if (o) floatHit(o.x, o.y, m.dmg | 0); } // show it over the foe that was hit
+  };
   net.onDied = (by) => {
     playSfx("die");
     if (inside) { inside = false; activeInterior = null; activeWorld = world; clientMap = "1_1"; if (net.connected) net.switchMap("1_1", world.spawn.x, world.spawn.y); } // dying in the cave/volcano returns you to the surface

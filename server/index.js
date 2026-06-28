@@ -387,8 +387,7 @@ class MytharusRoom extends Room {
       const data = id && this.tombLoot.get(id);
       if (!p || !tomb || !data) return;
       const lp = livePos(p); if (Math.hypot(lp.x - tomb.x, lp.y - tomb.y) > 2.2) return;          // must be adjacent
-      const myKey = this.acctKeys.get(client.sessionId) || (p && p.name);
-      if (data.owner !== myKey && Date.now() - data.at < 60000) return;  // owner-only (by account) for 60s, then anyone
+      // anyone adjacent may loot a tombstone immediately — incl. the killer in PvP (was: owner-only by account for the first 60s)
       const acct = this.accts.get(client.sessionId);
       if (acct) { for (const k in data.loot) { if (econ.isEquipKey(k)) econ.restoreEquipment(acct, k); else econ.give(acct, k, data.loot[k]); } if (data.coins > 0) { econ.ensureEcon(acct); acct.coins += data.coins; data.coins = 0; } this.afterEcon(client, p, acct); } // give the dropped coins back (tomb is deleted next, so no double-credit)
       this.state.tombstones.delete(id); this.tombLoot.delete(id);
@@ -479,7 +478,7 @@ class MytharusRoom extends Room {
       const p = this.state.players.get(client.sessionId);
       const key = m && String(m.id);
       const mob = key && this.state.mobs.get(key);
-      if (!p || !mob || p.inside) return;
+      if (!p || !mob || (p.inside && !(this.mapId === "volcano" || (this.world && this.world.isDeep)))) return; // "inside" houses are safe; volcano + deep maps are combat arenas
       const atkNow = Date.now(); if (p._atkAt && atkNow - p._atkAt < 450) return; p._atkAt = atkNow; // per-swing cooldown (client swings ~every 600ms; mirrors PVP_COOLDOWN — was only the 60/s flood cap)
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
       if (!losClear(this.world, lp.x, lp.y, mob.x, mob.y)) return; // can't reach THROUGH a rock/tree (cover cuts both ways now)
@@ -529,6 +528,7 @@ class MytharusRoom extends Room {
       if (tA) pdmg = Math.round(pdmg * (1 - econ.armorReduce(tA.inv))); // defender's armour reduces it (up to 60%)
       t.health = Math.max(0, t.health - pdmg); t._combatAt = Date.now(); a._combatAt = Date.now(); // both fighters in combat
       const tClient = this.clients.find((c) => c.sessionId === m.target);
+      this.broadcast("pvpsplat", { target: String(m.target), dmg: pdmg, by: a.name }); // everyone (incl. the attacker) sees the damage number over the target
       if (t.health <= 0) this.respawn(t, tClient, a.name);
       else if (tClient) tClient.send("pvphit", { by: a.name, dmg: pdmg });
     });
@@ -1032,7 +1032,13 @@ class MytharusRoom extends Room {
     const now = Date.now();
     this.state.players.forEach((p) => { if (p.regenUntil > now && p.health > 0 && p.health < 100) p.health = Math.min(100, p.health + 10 * dt); }); // Regen potion: ~10 HP/s while active (server-authoritative; synced health)
     const players = [];
-    this.state.players.forEach((p) => { if (!p.inside && p.connected && !(p._mobGraceUntil > now)) { const lp = livePos(p); players.push({ x: lp.x, y: lp.y, ref: p }); } }); // extrapolated live pos + ref; skip players still in the just-arrived grace window
+    const combatRoom = this.mapId === "volcano" || (this.world && this.world.isDeep); // volcano + deep maps are combat arenas: mobs aggro even though the client flags players "inside"
+    this.state.players.forEach((p) => {
+      if (!((!p.inside || combatRoom) && p.connected && !(p._mobGraceUntil > now))) return; // skip housed/disconnected players + the just-arrived grace window
+      const lp = livePos(p);
+      if (combatRoom && this.world.inSafe && this.world.inSafe(Math.round(lp.x), Math.round(lp.y))) return; // standing in the arena's safe pocket (rift/entrance) -> mobs don't target or bite you
+      players.push({ x: lp.x, y: lp.y, ref: p }); // extrapolated live pos + ref
+    });
     if (!players.length) { this.state.mobs.forEach((m) => { if (m.moving || m.vx || m.vy) { m.moving = false; m.vx = 0; m.vy = 0; m.ax = m.x; m.ay = m.y; } }); return; } // nobody outdoors -> freeze every mob where it stands (zero its intent so a rejoining client sees it parked, not drifting from a stale velocity)
     this.state.mobs.forEach((m, key) => {
       const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;

@@ -59,3 +59,32 @@ test("a death with an empty backpack drops NO tombstone", async () => {
   assert.equal(r.state.tombstones.size, 0, "nothing to drop -> no tombstone");
   await r.leave();
 });
+
+test("anyone (not just the owner) can loot a tombstone immediately", async () => {
+  store.saveAccount("Victim", 0, { __init: true, seeds: {}, items: { wood: 12 } });
+  store.saveAccount("Robber", 0, { __init: true, seeds: {}, items: {} });
+  const victim = await new Client(URL).joinOrCreate("mytharus", { name: "Victim", token: sign("Victim"), map: "1_0", x: 30, y: 12 });
+  await wait(400);
+  // die in the wilderness -> drop a tombstone at the death spot
+  victim.send("move", { x: 30, y: 12 }); await wait(150);
+  for (let i = 0; i < 3; i++) { victim.send("mobhit", { dmg: 40 }); await wait(120); }
+  await wait(300);
+  assert.equal(victim.state.tombstones.size, 1, "victim dropped a tombstone");
+  let tombId; victim.state.tombstones.forEach((t, id) => { tombId = id; });
+  const tomb = victim.state.tombstones.get(tombId);
+
+  // a DIFFERENT account walks up and loots it IMMEDIATELY (well inside the old 60s owner-only window)
+  const robber = await new Client(URL).joinOrCreate("mytharus", { name: "Robber", token: sign("Robber"), map: "1_0", x: tomb.x, y: tomb.y });
+  let rinv = {}; robber.onMessage("econ", (s) => { rinv = s.items || {}; });
+  await wait(400);
+  for (let i = 0; i < 20; i++) {
+    let p; robber.state.players.forEach((pl, id) => { if (id === robber.sessionId) p = pl; });
+    if (p && Math.hypot(p.x - tomb.x, p.y - tomb.y) <= 1.5) break;
+    robber.send("move", { x: tomb.x, y: tomb.y }); await wait(150);
+  }
+  robber.send("loottomb", { id: tombId }); await wait(400);
+  assert.equal(victim.state.tombstones.size, 0, "non-owner looted the tombstone immediately (no owner grace)");
+  robber.send("econ_query"); await wait(200);
+  assert.ok((rinv.wood || 0) >= 1, `robber received the looted wood (got ${rinv.wood || 0})`);
+  await victim.leave(); await robber.leave();
+});
