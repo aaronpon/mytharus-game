@@ -2563,7 +2563,7 @@ function renderInventory() {
   const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
   const cell = (ico, name, qty, kind, id) => {
     let html = invItem(ico, name, qty, kind, id);
-    if (invSellMode) { const sv = sellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', 'data-sell="1" class="inv-item bag selling'); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">$${sv}</div></div>`; } } // store open: mark sellable items + show price
+    if (invSellMode) { const sv = sellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', `data-sell="1" title="Sell ${name} for 🪙${sv}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">$${sv}</div></div>`; } } // store open: mark sellable items + show price (badge + hover tooltip)
     return { key: kind + ":" + id, html };
   };
   const stacks = []; // {key, html}
