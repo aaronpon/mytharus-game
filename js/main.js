@@ -3593,6 +3593,7 @@ if (location.search.includes("e2e")) {
     tools: () => Object.keys(player.tools).filter((k) => player.tools[k]),
     slots: () => hotbarSlots.slice(),
     inv: () => ({ wood: inv.wood, stone: inv.stone, coal: inv.coal, iron: inv.iron, seeds: Object.values(inv.seeds).reduce((s, n) => s + n, 0), money: inv.money, weapons: (inv.weaponsOwned || []).length }),
+    openstore: () => { openShop(); return { shopping: document.body.classList.contains("shopping"), invOpen: !document.getElementById("inventory").classList.contains("hidden") }; }, // test: open the store + backpack (sell by tapping pack items)
     tombs: () => (net.room && net.room.state && net.room.state.tombstones) ? net.room.state.tombstones.size : 0,
     hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
     give: (id) => giveTool(id), // tools only (no economic value — gathering is node-gated server-side)
