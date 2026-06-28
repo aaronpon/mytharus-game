@@ -1146,7 +1146,7 @@ class MytharusRoom extends Room {
     // anti-combat-log: a DROPPED connection (tab close / kill) within 10s of damage = a death (loot drops).
     // A CONSENTED leave is a clean room change (switching maps -> room.leave(true)) or the logout button —
     // NOT combat-logging — so it's exempt; health is persisted + carried to the next room either way.
-    if (!consented && p && acct && p.health > 0 && Date.now() - (p._combatAt || 0) < 10000) {
+    if (!consented && !client._evicted && p && acct && p.health > 0 && Date.now() - (p._combatAt || 0) < 10000) { // _evicted = a map-switch / relog of the same account (the player continues elsewhere) -> NOT combat-logging
       try { this.respawn(p, client, "combat logging"); } catch (e) { /* client is already leaving */ }
     }
     if (acct && p) acct.inv.health = p.health; // persist health (carries across a map switch; blocks logout-heal)
