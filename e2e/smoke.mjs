@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const URL = "https://jailmine.co.uk/mytharus/";
 const USER = "e2esmoke", PASS = "e2e-smoke-pass-7";
 const errs = [], results = [];
@@ -10,9 +11,9 @@ page.on("pageerror", (e) => errs.push("pageerror: " + e.message.slice(0, 160)));
 
 await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
 ok(await page.waitForSelector("#title", { timeout: 15000 }).then(() => 1).catch(() => 0), "title loads");
-await page.fill("#username", USER); await page.fill("#password", PASS); await page.click("#start-btn");
+await gameLogin(page, USER);
 let authed = await page.waitForSelector("#dashboard", { timeout: 8000, state: "visible" }).then(() => 1).catch(() => 0);
-if (!authed) { await page.click("#auth-switch"); await page.waitForTimeout(300); await page.fill("#username", USER); await page.fill("#password", PASS); await page.click("#start-btn"); authed = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0); }
+if (!authed) { await page.click("#auth-switch"); await page.waitForTimeout(300); await gameLogin(page, USER); authed = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0); }
 ok(authed, "auth -> dashboard (lobby)");
 await page.click("#dash-play");
 ok(await page.waitForFunction(() => document.getElementById("title")?.classList.contains("hidden"), { timeout: 20000 }).then(() => 1).catch(() => 0), "Play Now -> in game");

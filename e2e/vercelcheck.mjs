@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const URL = "https://mytharus.com/";
 const b = await chromium.launch();
 const page = await (await b.newContext({ viewport: { width: 900, height: 650 } })).newPage();
@@ -8,7 +9,7 @@ page.on("pageerror", (e) => log.push(`[pageerror] ${e.message.slice(0, 150)}`));
 page.on("websocket", (ws) => { log.push(`[WS OPEN] ${ws.url().slice(0, 55)}`); ws.on("close", () => log.push(`[WS CLOSE] ${ws.url().slice(0, 55)}`)); });
 await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
 await page.waitForSelector("#title", { timeout: 15000 });
-await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+await gameLogin(page);
 let a = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
 if (a) await page.click("#dash-play"); else log.push("[auth] no dashboard");
 await page.waitForTimeout(16000);

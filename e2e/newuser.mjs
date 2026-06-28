@@ -1,14 +1,15 @@
 // New-user assessment: register a FRESH account, spawn, and capture what a brand-new player sees + has.
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
 const b = await chromium.launch();
 const page = await (await b.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1.5 })).newPage();
 await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
 await page.waitForSelector("#title", { timeout: 15000 });
 const user = "newb" + Date.now().toString().slice(-7), pass = "newb-pass-1";
-await page.fill("#username", user); await page.fill("#password", pass); await page.click("#start-btn");
+await gameLogin(page, user);
 let dash = await page.waitForSelector("#dashboard", { timeout: 7000, state: "visible" }).then(() => 1).catch(() => 0);
-if (!dash) { await page.click("#auth-switch").catch(() => {}); await page.waitForTimeout(300); await page.fill("#username", user); await page.fill("#password", pass); await page.click("#start-btn"); dash = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0); }
+if (!dash) { await page.click("#auth-switch").catch(() => {}); await page.waitForTimeout(300); await gameLogin(page, user); dash = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0); }
 console.log("fresh user:", user, "| dashboard reached:", dash);
 if (dash) { await page.screenshot({ path: "/tmp/nu-dashboard.png" }); await page.click("#dash-play"); }
 await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });

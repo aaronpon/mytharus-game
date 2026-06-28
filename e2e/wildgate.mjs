@@ -2,12 +2,13 @@
 // Real-walks onto the Wilderness I north strip (no teleport into the deep map) to prove the
 // gate; then descends the chain, checking each level is reachable + lava rises with depth.
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const b = await chromium.launch();
 const page = await (await b.newContext({ viewport: { width: 900, height: 600 } })).newPage();
 const errs = []; page.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
 await page.goto("https://jailmine.co.uk/mytharus/?e2e=1", { waitUntil: "domcontentloaded", timeout: 30000 });
 await page.waitForSelector("#title", { timeout: 15000 });
-await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+await gameLogin(page);
 const dash = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
 if (dash) await page.click("#dash-play");
 await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });

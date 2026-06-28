@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
 const USER = "e2pick" + (Date.now() % 7), PASS = "e2pick-pass-9"; // fresh-ish account (IP limit is 8)
 const b = await chromium.launch();
@@ -6,7 +7,7 @@ const page = await (await b.newContext({ viewport: { width: 1000, height: 700 } 
 const errs = []; page.on("pageerror", (e) => errs.push(e.message.slice(0, 120)));
 await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
 await page.waitForSelector("#title", { timeout: 15000 });
-const login = async () => { await page.fill("#username", USER); await page.fill("#password", PASS); await page.click("#start-btn"); return page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0); };
+const login = async () => { await gameLogin(page, USER); return page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0); };
 let ok = await login();
 if (!ok) { await page.click("#auth-switch"); await page.waitForTimeout(300); await login(); }
 await page.click("#dash-play");

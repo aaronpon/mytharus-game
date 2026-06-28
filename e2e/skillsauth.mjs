@@ -3,12 +3,13 @@
 //  (2) an ONLINE forge attempt (__dbg.gainXp) has ZERO effect on Combat level — the live server has no
 //      test hook, so client-claimed XP is ignored. This is the cheat that the migration kills.
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const b = await chromium.launch();
 const page = await (await b.newContext({ viewport: { width: 1000, height: 680 } })).newPage();
 const errs = []; page.on("pageerror", (e) => errs.push(e.message));
 await page.goto("https://jailmine.co.uk/mytharus/?e2e=1", { waitUntil: "domcontentloaded", timeout: 30000 });
 await page.waitForSelector("#title", { timeout: 15000 });
-await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+await gameLogin(page);
 const dash = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
 if (dash) await page.click("#dash-play");
 await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });

@@ -1,6 +1,7 @@
 // E2E: potion shop — enter the Store, buy Strength+Regen, drink Strength -> 💪 buff badge.
 // Verifies the new client (v=115) loads clean + the buy/drink round-trips work end to end.
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const b = await chromium.launch();
 const page = await (await b.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
 const errs = [];
@@ -8,7 +9,7 @@ page.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
 page.on("pageerror", (e) => errs.push("PAGEERROR: " + e.message));
 await page.goto("https://jailmine.co.uk/mytharus/?e2e=1", { waitUntil: "domcontentloaded", timeout: 30000 });
 await page.waitForSelector("#title", { timeout: 15000 });
-await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+await gameLogin(page);
 const dash = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
 if (dash) await page.click("#dash-play");
 await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });

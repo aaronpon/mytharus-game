@@ -2,12 +2,13 @@
 // Uses a fake-admin __dbg hook so we don't enable a real admin or pollute the live map (server still
 // rejects e2esmoke's actual edits — only the optimistic local apply is exercised here).
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const URL = "https://jailmine.co.uk/mytharus/?e2e=1";
 const b = await chromium.launch();
 const page = await (await b.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1.5 })).newPage();
 await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 30000 });
 await page.waitForSelector("#title", { timeout: 15000 });
-await page.fill("#username", "e2esmoke"); await page.fill("#password", "e2e-smoke-pass-7"); await page.click("#start-btn");
+await gameLogin(page);
 const a = await page.waitForSelector("#dashboard", { timeout: 12000, state: "visible" }).then(() => 1).catch(() => 0);
 if (a) await page.click("#dash-play");
 await page.waitForFunction(() => window.__dbg && window.__dbg.pos().x > 0, { timeout: 20000 });

@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { gameLogin } from "./_auth.mjs";
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport:{width:1000,height:680} });
 await ctx.addInitScript(() => { try { localStorage.setItem("mytharus_save_v1", JSON.stringify({
@@ -9,7 +10,7 @@ const page = await ctx.newPage();
 const errs=[]; page.on("pageerror",e=>errs.push(e.message));
 await page.goto("https://jailmine.co.uk/mytharus/?e2e=1", { waitUntil:"domcontentloaded", timeout:30000 });
 await page.waitForSelector("#title",{timeout:15000});
-await page.fill("#username","e2esmoke"); await page.fill("#password","e2e-smoke-pass-7"); await page.click("#start-btn");
+await gameLogin(page);
 await page.waitForSelector("#dashboard",{timeout:14000}); await page.waitForTimeout(1400);
 await page.screenshot({ path:"/tmp/dash-desktop.png" });
 const info = await page.evaluate(()=>{ const d=document.getElementById("dashboard"); const b=d.querySelectorAll(".stat b"); return { vis:d&&d.style.display!=="none", av:!!d.querySelector("#dash-avatar"), play:!!d.querySelector("#dash-play"), items:d.querySelectorAll(".dslot").length, news:d.querySelectorAll(".dnews").length, total:b[0]&&b[0].textContent, combat:b[1]&&b[1].textContent }; });
