@@ -48,6 +48,23 @@ test("SWITCHING MAPS mid-combat (consented room leave) does NOT drop loot", asyn
   await r2.leave();
 });
 
+// The REAL map-switch path: the client joins the NEW map room first, which EVICTS the old seat
+// (onLeave fires consented=false + client._evicted=true). That eviction must NOT be combat-logged,
+// or you'd die just for crossing a map edge mid-fight. (Regression test for the _evicted exemption.)
+test("a map-switch/relog that EVICTS the in-combat seat does NOT drop loot", async () => {
+  store.saveAccount("Crosser", 500, { __init: true, seeds: {}, items: { wood: 7 } });
+  const r1 = await join("Crosser");                  // seat A on map 1_0
+  await wait(400);
+  r1.send("mobhit", { dmg: 20 }); await wait(250);   // in combat on seat A
+  // a SECOND connection of the SAME account on another map = how a map-switch works -> evicts seat A
+  const r2 = await new Client(URL).joinOrCreate("mytharus", { name: "Crosser", token: sign("Crosser"), map: "1_1", x: 40, y: 36 });
+  await wait(900);                                    // seat A evicted (4001) mid-combat — must be exempt, not combat-logged
+  let inv2 = {}; r2.onMessage("econ", (s) => { inv2 = s.items || {}; });
+  r2.send("econ_query"); await wait(300);
+  assert.equal(inv2.wood || 0, 7, "loot kept when a map-switch/relog evicts the in-combat seat");
+  await r2.leave();
+});
+
 test("a clean logout with NO recent combat keeps your loot", async () => {
   store.saveAccount("Calm", 500, { __init: true, seeds: {}, items: { wood: 8 } });
   const r = await join("Calm");
