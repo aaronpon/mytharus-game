@@ -3662,7 +3662,7 @@ if (location.search.includes("e2e")) {
     openstore: () => { openShop(); return { shopping: document.body.classList.contains("shopping"), invOpen: !document.getElementById("inventory").classList.contains("hidden") }; }, // test: open the store + backpack (sell by tapping pack items)
     tombs: () => (net.room && net.room.state && net.room.state.tombstones) ? net.room.state.tombstones.size : 0,
     hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
-    give: (id) => giveTool(id), // tools only (no economic value — gathering is node-gated server-side)
+    give: (id) => { giveTool(id); ensureInHotbar(id); buildHotbar(); updateHotbar(); return window.__dbg.slots(); }, // ensure owned + slotted (idempotent, even if already owned) — tools have no economic value (gathering is node-gated server-side)
     others: () => (env.remotePlayers || []).map((o) => ({ id: o.id, x: Math.round(o.x * 100) / 100, y: Math.round(o.y * 100) / 100 })), // extrapolated remote positions
     talk: (name) => { const n = (world.npcs || []).find((x) => x.name && x.name.toLowerCase().includes(name.toLowerCase())); if (n && n.tools) n.tools.forEach((t) => { giveTool(t); ensureInHotbar(t); }); if (n && questHook) questHook("meet", n.name); return n ? { npc: n.name, tools: n.tools, step: quests.tutorialStep, tracker: trackerEl.textContent } : null; }, // teacher-gift + meet-advance
     clearbar: () => { for (let i = 0; i < hotbarSlots.length; i++) hotbarSlots[i] = null; saveHotbarSlots(); buildHotbar(); }, // test: empty the hotbar
@@ -3696,6 +3696,16 @@ if (location.search.includes("e2e")) {
     closePanels: () => { ["shop", "trader", "bank"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }); }, // test: reset shop panels between checks
     gainXp: (id, amt) => { if (net.connected) net.sendEcon("econ_testxp", { id, xp: amt || 0 }); else gainXp(id, amt || 0); return { id, lvl: lvl(id), combat: combatLevel() }; }, // test: grant skill XP (online routes to server econ_testxp, honoured only when the server runs MYTHARUS_TEST_HOOKS — so it can't forge on live)
     combatLevel: () => ({ combat: combatLevel(), combatSkill: lvl("combat"), levels: SKILLS.reduce((o, s) => (o[s.id] = lvl(s.id), o), {}) }), // test: the RuneScape-style combo level + its inputs
+    nearby: (r) => { // test: nearby mobs + gatherables + water with TILE and SCREEN coords (lets the autonomous gamer bot click real targets)
+      r = r || 7; const px = player.gx, py = player.gy, out = { pos: window.__dbg.pos(), mobs: [], gather: [], water: [] };
+      const scr = (tx, ty) => { const wp = gridToWorld(tx, ty), s = cam.worldToScreen(wp.x, wp.y); return { sx: Math.round(s.x), sy: Math.round(s.y) }; };
+      for (const m of (env.mobs || [])) { const d = Math.hypot(m.x - px, m.y - py); if (d <= r) out.mobs.push(Object.assign({ id: m.id, type: m.type, tx: Math.round(m.x), ty: Math.round(m.y), hp: m.hp, d: Math.round(d * 10) / 10 }, scr(m.x, m.y))); }
+      out.mobs.sort((a, b) => a.d - b.d);
+      const cx = Math.round(px), cy = Math.round(py);
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const tx = cx + dx, ty = cy + dy; if ((dx === 0 && dy === 0) || !activeWorld.inBounds(tx, ty)) continue; const k = gatherKindAt({ x: tx, y: ty }); if (k) out.gather.push(Object.assign({ kind: k, tx, ty, d: Math.round(Math.hypot(dx, dy) * 10) / 10 }, scr(tx, ty))); else if (activeWorld.ground[activeWorld.idx(tx, ty)] === T.WATER) out.water.push(Object.assign({ tx, ty }, scr(tx, ty))); }
+      out.gather.sort((a, b) => a.d - b.d);
+      return out;
+    },
   };
 }
 
