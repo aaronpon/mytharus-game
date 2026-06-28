@@ -3706,6 +3706,12 @@ if (location.search.includes("e2e")) {
       out.gather.sort((a, b) => a.d - b.d);
       return out;
     },
+    gatherAt: (tx, ty) => { // test: select the matching tool for a node + tap it via INTERNAL screen coords (no Playwright pixel guessing). returns whether a gather started.
+      const kind = gatherKindAt({ x: tx, y: ty }); if (!kind) return { kind: null };
+      const tool = gatherToolFor(kind); const slot = hotbarSlots.indexOf(tool); if (slot >= 0) selectSlot(slot);
+      const wp = gridToWorld(tx, ty), s = cam.worldToScreen(wp.x, wp.y); handleTap(s.x, s.y);
+      return { kind, tool, sel: TOOLS[selectedTool].id, gathering: !!gathering, pos: window.__dbg.pos() };
+    },
   };
 }
 

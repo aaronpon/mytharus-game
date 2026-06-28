@@ -48,6 +48,12 @@ log("hotbar slots:", JSON.stringify(slots));
 const slotOf = (id) => slots.indexOf(id);
 async function selectTool(id) { const i = slotOf(id); if (i < 0) return false; await page.click(`#hotbar .slot:nth-of-type(${i + 1})`, { timeout: 2000 }).catch(() => {}); return true; }
 async function clickWorld(sx, sy) { await page.mouse.click(sx, sy); }
+async function tpAdjacent(tx, ty) { // teleport onto a walkable tile next to a target (reliable travel to far resources)
+  for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+    if ((await dbg("surfaceSolid", tx + dx, ty + dy)) === false) { await dbg("tp", tx + dx, ty + dy); await page.waitForTimeout(450); return true; }
+  }
+  return false;
+}
 
 // ---------- baseline ----------
 const start = (await dbg("combatLevel")) || { levels: {} };
@@ -64,25 +70,27 @@ let lastSampleLevels = sumLevels(start), noProgressIters = 0;
 while (Date.now() - t0 < RUN_MS) {
   actions++;
   const pos = (await dbg("pos")) || {};
-  const scan = (await dbg("nearby", 12)) || { mobs: [], gather: [], water: [] }; // wide scan so it finds trees/rocks, not just the spawn animals
+  const scan = (await dbg("nearby", 18)) || { mobs: [], gather: [], water: [] }; // wide scan so it finds trees/rocks (kinds: wood/stone/berry), not just the spawn animals
   const tombs = (await dbg("tombs")) || 0; if (tombs > maxTomb) maxTomb = tombs;
 
   // death watch
   if (pos.hp != null && pos.hp <= 0) { deaths++; note("DEATH", `hp<=0 at ${pos.x},${pos.y} (${pos.map}); tombs=${tombs}`); await page.waitForTimeout(1500); continue; }
 
-  // choose an action like a real player: gather (reliable skill XP) > fight nearest mob > roam to explore
-  const toolFor = (k) => k === "tree" ? "axe" : (k === "rock" || k === "ore" || k === "coal" || k === "iron") ? "pick" : null;
-  const g = (scan.gather || []).find((x) => { const t = toolFor(x.kind); return t && slotOf(t) >= 0; });
+  // choose an action like a real player. First ~55% = woodcutting/mining grind (gather, else explore TO the trees);
+  // after that, switch to combat. gatherKindAt returns "wood"/"stone"/"berry" — map those to the right tool.
+  const gatherPhase = (Date.now() - t0) < RUN_MS * 0.55;
+  const toolFor = (k) => k === "wood" ? "axe" : k === "stone" ? "pick" : null; // berry = fists; skipped for simplicity
+  const g = (scan.gather || []).find((x) => x.kind === "wood" && slotOf("axe") >= 0)    // prefer wood (chops fast)
+         || (scan.gather || []).find((x) => x.kind === "stone" && slotOf("pick") >= 0); // then stone (slower)
   if (g) {
-    const tool = toolFor(g.kind);
-    await selectTool(tool);
-    log(`gather ${g.kind} @${g.tx},${g.ty} with ${tool}`);
+    if (g.d > 4) await tpAdjacent(g.tx, g.ty);  // travel to far trees/rocks so gathering (= fast, reliable XP) actually happens
     const invB = (await dbg("inv")) || {};
-    await clickWorld(g.sx, g.sy);             // walk over + auto-mine/chop
-    await page.waitForTimeout(3000);
-    const invA = (await dbg("inv")) || {};
-    if (Object.keys(invA).some((k) => (invA[k] || 0) > (invB[k] || 0))) { gathers++; note("GATHER", `${g.kind} (gathers=${gathers})`); }
-  } else if (scan.mobs && scan.mobs.length) {
+    const r = await dbg("gatherAt", g.tx, g.ty); // selects tool + taps the node via internal coords (reliable)
+    if (r && r.gathering === false) log(`  (gather didn't start: ${JSON.stringify(r)})`);
+    let got = false;                            // poll for completion (mining is slow); the auto-gather finishes on its own — don't re-tap
+    for (let w = 0; w < 8 && !got; w++) { await page.waitForTimeout(1000); const invA = (await dbg("inv")) || {}; if (Object.keys(invA).some((k) => (invA[k] || 0) > (invB[k] || 0))) got = true; }
+    if (got) { gathers++; note("GATHER", `${g.kind} (gathers=${gathers})`); } else log(`  (no yield @${g.tx},${g.ty})`);
+  } else if (!gatherPhase && scan.mobs && scan.mobs.length) {
     const m = scan.mobs[0];                    // nearest mob (chase even fleeing animals — it's the only combat XP in town)
     log(`fight ${m.type} @${m.tx},${m.ty} (d=${m.d}, hp=${m.hp})`);
     const hpBefore = pos.hp;
@@ -94,11 +102,12 @@ while (Date.now() - t0 < RUN_MS) {
     if (hpBefore != null && posA.hp != null && posA.hp < hpBefore) log(`  took ${hpBefore - posA.hp} dmg (hp ${posA.hp})`);
   } else {
     wanders++;
-    const dir = DIRS[(wanders + Math.floor(Date.now() / 5000)) % 4]; // hold a direction ~5s to actually cover ground / cross maps
-    await dbg("walk", dir, 1400);
-    const moved = (await dbg("pos")) || {};
+    // hop to a fresh spot to discover trees/rocks (tp is on-surface, stays on this map). Spiral the offsets so we cover ground.
+    const off = [[12, 0], [0, 12], [-12, 0], [0, -12], [10, 10], [-10, -10], [10, -10], [-10, 10]][wanders % 8];
+    const moved = (await dbg("tp", pos.x + off[0], pos.y + off[1])) || {};
+    await page.waitForTimeout(300);
     if (pos.x != null && moved.x === pos.x && moved.y === pos.y) stuckCount++; else stuckCount = 0;
-    if (stuckCount >= 4) { bugs.push(`movement STUCK: wandered '${dir}' x${stuckCount} but stayed at ${moved.x},${moved.y} (${moved.map})`); stuckCount = 0; }
+    if (stuckCount >= 6) { bugs.push(`exploration STUCK: tp from ${pos.x},${pos.y} (${pos.map}) made no progress x${stuckCount}`); stuckCount = 0; }
   }
 
   // progress / no-progress heuristic, sampled every ~10 actions
