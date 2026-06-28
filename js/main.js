@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=118";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
-import { Net } from "./net.js?v=112";
+import { Net } from "./net.js?v=113";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
@@ -433,7 +433,7 @@ function tickGather(dt) {
   if (!gatherKindAt(g)) { gathering = null; return; }                    // resource already gone
   player.facing = g.x < Math.round(player.gx) ? 1 : g.x > Math.round(player.gx) ? 2 : g.y < Math.round(player.gy) ? 3 : 0;
   g.t += dt; g.swingAt -= dt;
-  if (g.swingAt <= 0) { swing(gatherToolFor(g.kind)); shakeProp(g.x, g.y); g.swingAt = 0.55; } // periodic swing animation
+  if (g.swingAt <= 0) { swing(gatherToolFor(g.kind)); if (net.sendGatherSwing) net.sendGatherSwing(gatherToolFor(g.kind)); shakeProp(g.x, g.y); g.swingAt = 0.55; } // periodic swing animation (broadcast so others see the chop/mine)
   if (g.t >= g.dur) {
     let res = null, _hits = 0; do { res = activeWorld.hitProp(g.x, g.y); } while (res === "hit" && ++_hits < 50); // break it fully this cycle — BOUNDED so a stuck/NaN hp can't infinite-loop (client freeze)
     finishGather(g, res);
@@ -1043,7 +1043,7 @@ function useToolAt(t) {
     if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s, x: t.x, y: t.y }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); pruneSeedSlots(); updateHotbar(); acted = true; if (questHook) questHook("plant"); } // offline: clear the slot if that was the last seed (online clears on the snapshot)
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
-      swing("axe"); shakeProp(t.x, t.y); acted = true;
+      swing("axe"); if (net.sendGatherSwing) net.sendGatherSwing("axe"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
       gainXp("woodcutting", 3);
@@ -1059,7 +1059,7 @@ function useToolAt(t) {
     }
   } else if (tool === "pick") {
     if (prop && prop.type === "rock") {
-      swing("pick"); shakeProp(t.x, t.y); acted = true;
+      swing("pick"); if (net.sendGatherSwing) net.sendGatherSwing("pick"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
       gainXp("mining", 3);
@@ -1075,7 +1075,7 @@ function useToolAt(t) {
     const crop = activeWorld.harvest(t.x, t.y);
     if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
-      swing("hand");
+      swing("hand"); if (net.sendGatherSwing) net.sendGatherSwing("hand");
       if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry", x: t.x, y: t.y }, () => { inv.berry++; }); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
     }
   }
@@ -2962,6 +2962,7 @@ function applyRemoteGather(x, y, type, regrowSec) {
   else if (type === "bush") pr.berries = false;
 }
 net.onPropGather = (m) => { if (m) applyRemoteGather(m.x | 0, m.y | 0, m.type, (m.regrowMs || 280000) / 1000); };
+net.onSwing = ({ by, tool } = {}) => { if (by && by !== net.self) { const s = remoteSmooth.get(by); if (s) { s.swingEnd = env.now + 0.3; s.swingTool = (tool === "axe" || tool === "pick") ? tool : "hand"; } } }; // another player's gather swing -> animate their arm (mirrors onHitSplat)
 net.onOnline = (names) => toast(`🌐 Online (${names.length}): ${names.join(", ").slice(0, 200)}`);
 net.onFriends = (list) => renderFriends(list); // update the Friends panel (server pushes this on add/remove/list + when a friend logs in/out)
 net.onDm = (m) => {

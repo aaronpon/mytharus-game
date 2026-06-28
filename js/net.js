@@ -56,6 +56,7 @@ export class Net {
   sendLeaderboard() { if (this.connected && this.room) this.room.send("leaderboard", {}); }
   sendSpin() { if (this.connected && this.room) this.room.send("spin", {}); }
   sendOnline() { if (this.connected && this.room) this.room.send("online", {}); }
+  sendGatherSwing(tool) { if (this.connected && this.room) this.room.send("gatherswing", { tool }); }
   sendSetUsername(name) { if (this.connected && this.room) this.room.send("set_username", { name }); }
   sendFriend(op, name) { if (this.connected && this.room) this.room.send("friend", { op, name }); }
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }
@@ -131,6 +132,7 @@ export class Net {
     room.onMessage("buildingedit", (o) => { if (this.onBuildingEdit) this.onBuildingEdit(o); }); // live admin building edit
     room.onMessage("npcedit", (o) => { if (this.onNpcEdit) this.onNpcEdit(o); }); // live admin NPC delete
     room.onMessage("propgather", (m) => { if (this.onPropGather) this.onPropGather(m); }); // another player chopped/mined a node -> show it depleted
+    room.onMessage("swing", (m) => { if (this.onSwing) this.onSwing(m); }); // another player's gather swing -> animate their arm
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
     room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
     room.onMessage("ge", (m) => { if (this.onGeBook) this.onGeBook(m); });            // Grand Exchange order book for an item

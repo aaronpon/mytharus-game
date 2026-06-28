@@ -598,6 +598,14 @@ class MytharusRoom extends Room {
       const _pt = kind === "wood" ? "tree" : kind === "stone" ? "rock" : "bush"; // tell everyone ELSE the node just got depleted (the chopper already shows it locally)
       this.broadcast("propgather", { x: Math.round(Number(m.x)), y: Math.round(Number(m.y)), type: _pt, regrowMs: NODE_REGROW[_pt] || 240000 }, { except: client });
     });
+
+    // mirror the gather SWING to everyone else so chopping/mining is visible (like combat's hitsplat)
+    this.onMessage("gatherswing", (client, m) => {
+      if (this._flood(client)) return;
+      const tool = String((m && m.tool) || "");
+      if (tool !== "axe" && tool !== "pick" && tool !== "hand") return;
+      this.broadcast("swing", { by: client.sessionId, tool }, { except: client });
+    });
     // FARMING is server-owned: planting records a crop on the account with a ripen time,
     // and harvest only pays out for a REAL, RIPE crop the player actually planted — so
     // harvest can't be spammed to mint produce. (GROW_UNIT shrinks under a test flag.)
