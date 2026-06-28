@@ -470,6 +470,13 @@ export class World {
       for (let x = f.x0; x <= f.x1; x++) { fence(x, f.y0); fence(x, f.y1); } // top + bottom rails (gate gap in the top)
       for (let y = f.y0; y <= f.y1; y++) { fence(f.x0, y); fence(f.x1, y); } // left + right rails
     }
+    // keep every map-piece edge clear of props so a tree/rock can't block a crossing (walk-to-edge teleport)
+    for (let cr = 0; cr <= 2; cr++) for (let cc = 0; cc <= 2; cc++) {
+      if (!isCrossCell(cc, cr)) continue;
+      const x0 = MAP_BANDS[cc], x1 = MAP_BANDS[cc + 1], y0 = MAP_BANDS[cr], y1 = MAP_BANDS[cr + 1];
+      for (let x = x0; x < x1; x++) { this.props[this.idx(x, y0)] = null; this.props[this.idx(x, y1 - 1)] = null; }
+      for (let y = y0; y < y1; y++) { this.props[this.idx(x0, y)] = null; this.props[this.idx(x1 - 1, y)] = null; }
+    }
   }
 
   isWater(x, y) { return this.inBounds(x, y) && this.ground[this.idx(x, y)] === T.WATER; }

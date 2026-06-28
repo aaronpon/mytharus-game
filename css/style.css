@@ -172,11 +172,11 @@ canvas#game {
 }
 #inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden, #quests.hidden, #market.hidden, #bank.hidden, #friends.hidden, #map-editor.hidden { display: none; }
 /* store open: the backpack sits BESIDE the store; sell by tapping pack items */
-body.shopping #shop { justify-content: flex-start; }
-body.shopping #inventory { justify-content: flex-end; }
-/* both panels float side-by-side; drop the full-screen backdrop (it darkened the other panel AND intercepted its clicks) */
-body.shopping #shop, body.shopping #inventory { background: transparent; pointer-events: none; }
+/* both panels float side-by-side + CENTRED (touching in the middle); no full-screen backdrop (it darkened/blocked the other panel) */
+body.shopping #shop, body.shopping #inventory { justify-content: center; background: transparent; pointer-events: none; }
 body.shopping #shop .inv-box, body.shopping #inventory .inv-box { width: min(400px, 47vw); pointer-events: auto; }
+body.shopping #shop .inv-box { transform: translateX(calc(-50% - 5px)); }      /* store -> just left of centre */
+body.shopping #inventory .inv-box { transform: translateX(calc(50% + 5px)); }  /* backpack -> just right of centre */
 .inv-item.selling { position: relative; outline: 2px solid rgba(243,198,58,.55); cursor: pointer; }
 .ii-sell { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 10px; font-weight: 700; color: #f3c63a; background: rgba(0,0,0,.45); text-shadow: 0 1px 1px #000; pointer-events: none; border-radius: 0 0 5px 5px; }
 #bank-body { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; }

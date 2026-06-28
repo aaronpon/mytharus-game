@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=117";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=118";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
 import { Net } from "./net.js?v=111";
@@ -162,6 +162,7 @@ let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 let gathering = null;   // active timed auto-mine: { x, y, kind, dur, t, swingAt }
 let pendingGather = null; // a clicked resource to start mining once we walk up to it
 let pendingFish = null;   // a clicked water tile to cast at once we reach the shore
+let pendingCross = null;  // [dx,dy] to step off the map edge once we walk onto the edge tile (tap-to-cross)
 let combatTarget = null;  // id of a mob we're chasing + auto-attacking
 let attackCd = 0;         // client attack-swing cooldown (s)
 let lastHealth = 100;     // for the "damage taken" hit splat (detect health drops)
@@ -879,6 +880,19 @@ canvas.addEventListener("touchend", (e) => {
 function handleTap(sx, sy) {
   if (fishing) return; // already casting — ignore taps until the fish lands
   const t = tileAt(sx, sy);
+  // tap the map edge (the outermost tile, or just off-map) toward a connecting cell -> walk onto the edge + cross there
+  if (activeWorld === world && clientMap && !inside && !editMode) {
+    const eb = mapBounds(clientMap), cc = +clientMap.split("_")[0], cr = +clientMap.split("_")[1];
+    let nx = null, ny = null, cdir = null;
+    if (t.x >= eb.x1 - 1 && isCrossCell(cc + 1, cr)) { nx = eb.x1 - 1; ny = Math.max(eb.y0, Math.min(eb.y1 - 1, t.y)); cdir = [1, 0]; }
+    else if (t.x <= eb.x0 && isCrossCell(cc - 1, cr)) { nx = eb.x0; ny = Math.max(eb.y0, Math.min(eb.y1 - 1, t.y)); cdir = [-1, 0]; }
+    else if (t.y >= eb.y1 - 1 && isCrossCell(cc, cr + 1)) { ny = eb.y1 - 1; nx = Math.max(eb.x0, Math.min(eb.x1 - 1, t.x)); cdir = [0, 1]; }
+    else if (t.y <= eb.y0 && isCrossCell(cc, cr - 1)) { ny = eb.y0; nx = Math.max(eb.x0, Math.min(eb.x1 - 1, t.x)); cdir = [0, -1]; }
+    if (cdir) {
+      if (Math.round(player.gx) === nx && Math.round(player.gy) === ny) { stepTile(cdir[0], cdir[1]); return; } // already on the edge -> cross now
+      player.nav = { x: nx, y: ny }; pendingCross = cdir; pendingGather = null; pendingFish = null; player.pendingTalk = null; combatTarget = null; return;
+    }
+  }
   if (!activeWorld.inBounds(t.x, t.y)) return;
   if (editMode && mapAdmin && !inside) { paintTile(t.x, t.y); return; } // admin map editor: a tap paints the brush
   mouse.x = sx; mouse.y = sy;
@@ -1137,7 +1151,7 @@ function placePlayer(x, y) {
   player.gx = player.tx = player.fromx = x;
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
-  gathering = null; pendingGather = null; pendingFish = null; fishing = null; combatTarget = null; // a teleport cancels auto actions
+  gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; fishing = null; combatTarget = null; // a teleport cancels auto actions
   if (typeof camPanWorld !== "undefined" && camPanWorld) { camPanWorld.x = 0; camPanWorld.y = 0; } // recentre on teleport
   cam.follow(x, y);
 }
@@ -1394,6 +1408,7 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (started && !connLost) { update(dt); } // freeze the world while reconnecting (online-only)
+  if (proxAnchor && started && Math.hypot(player.gx - proxAnchor.x, player.gy - proxAnchor.y) > 3.5) closeProxPanels(); // walked away from the shopkeeper/bin -> close the panel
   env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username; env.questArrow = questTargetPos();
   // map-switch loading veil: hold a "Loading…" overlay until the NEW map's state (your own entity + mobs/players)
   // has synced, so you never watch an empty map populate. Online only; capped so a stalled sync can't trap you.
@@ -1506,7 +1521,7 @@ function update(dt) {
     if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
-      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; combatTarget = null; // manual input cancels tap-nav/auto actions
+      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; combatTarget = null; // manual input cancels tap-nav/auto actions
       // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
       if (!stepTile(dx, dy) && dx && dy) {
         if (!stepTile(dx, 0)) stepTile(0, dy);
@@ -1549,6 +1564,7 @@ function update(dt) {
       if (inRange(pendingFish.x, pendingFish.y)) startFishing(pendingFish);
       pendingFish = null;
     }
+    if (pendingCross && !player.nav) { const pc = pendingCross; pendingCross = null; stepTile(pc[0], pc[1]); } // reached the edge tile -> step across to the next piece
   }
   tickGather(dt); // advance the auto-mine timer (also works while standing still)
   if (net.connected && world.crops.size) { const cn = Date.now(); for (const c of world.crops.values()) if (c.ripeAt && c.plantAt) { const st = CROPS[c.crop].stages; c.stage = Math.max(0, Math.min(st - 1, Math.floor((cn - c.plantAt) / (c.ripeAt - c.plantAt) * (st - 1)))); } } // crops ripen on the server's real-time clock; *(st-1) so the FINAL/ripe stage lands exactly at ripeAt (looks-ripe == server-harvestable, no early "ready" look)
@@ -3300,9 +3316,11 @@ const shopCash = document.getElementById("shop-cash");
 let shopOpenedAt = 0;
 let shopMode = "general", invSellMode = false; // "general" = Shopkeeper · "potions" = Potions Master · invSellMode = store open -> tap backpack items to sell
 const shopTitleEl = shopEl.querySelector(".inv-head span");
-function openShop() { shopMode = "general"; invSellMode = true; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); toggleInventory(true); } // also open the backpack to sell from
-function openPotions() { shopMode = "potions"; if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
-function closeShop() { invSellMode = false; document.body.classList.remove("shopping"); shopEl.classList.add("hidden"); toggleInventory(false); }
+let proxAnchor = null; // tile where a proximity panel (shop/potions/trader/bank) opened — the loop auto-closes it if you walk away
+function closeProxPanels() { if (!shopEl.classList.contains("hidden")) closeShop(); if (!traderEl.classList.contains("hidden")) closeTrader(); if (!bankEl.classList.contains("hidden")) closeBank(); proxAnchor = null; }
+function openShop() { shopMode = "general"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); toggleInventory(true); } // also open the backpack to sell from
+function openPotions() { shopMode = "potions"; proxAnchor = { x: player.gx, y: player.gy }; if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
+function closeShop() { invSellMode = false; proxAnchor = null; document.body.classList.remove("shopping"); shopEl.classList.add("hidden"); toggleInventory(false); }
 function shopCell(ico, name, qty, price, attrs) {
   return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${price}</div></div>`;
 }
@@ -3376,8 +3394,8 @@ const traderEl = document.getElementById("trader");
 const traderBody = document.getElementById("trader-body");
 const traderCash = document.getElementById("trader-cash");
 let traderOpenedAt = 0;
-function openTrader() { renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); }
-function closeTrader() { traderEl.classList.add("hidden"); }
+function openTrader() { proxAnchor = { x: player.gx, y: player.gy }; renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); }
+function closeTrader() { proxAnchor = null; traderEl.classList.add("hidden"); }
 const GEAR_KINDS = {
   weapon: { tbl: WEAPONS, owned: "weaponsOwned", tier: "weaponTier", ico: (t) => WEAPON_IMG(t) },
   pick:   { tbl: PICKS,   owned: "picksOwned",   tier: "pickTier",   ico: (t) => PICK_IMG(t) },
@@ -3508,8 +3526,8 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
     `<div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div>`;
 }
 function bankMove(src, id) { if (src === "bag") deposit(id, itemCount(id)); else if (src === "vault") withdraw(id, inv.bank[id] || 0); }
-function openBank() { renderBank(); bankEl.classList.remove("hidden"); bankOpenedAt = performance.now(); }
-function closeBank() { bankEl.classList.add("hidden"); }
+function openBank() { proxAnchor = { x: player.gx, y: player.gy }; renderBank(); bankEl.classList.remove("hidden"); bankOpenedAt = performance.now(); }
+function closeBank() { proxAnchor = null; bankEl.classList.add("hidden"); }
 document.getElementById("bank-close").addEventListener("click", closeBank);
 bankEl.addEventListener("click", (e) => { if (e.target === bankEl && performance.now() - bankOpenedAt > 300) closeBank(); });
 bankBody.addEventListener("click", (e) => { const cb = e.target.closest("[data-cop]"); if (cb) { e.stopPropagation(); bankCoins(cb.dataset.cop, cb.dataset.cn); } }); // coin deposit/withdraw buttons
