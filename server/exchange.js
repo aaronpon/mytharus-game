@@ -152,6 +152,20 @@ export function viewBook(x, item) {
   return { item, guide: x.guide[item] || 0, buys: agg("buy", -1), sells: agg("sell", 1),
     trades: x.trades.filter((t) => t.item === item).slice(-12).reverse() };
 }
+// Bulk snapshot for the marketplace grid: guide (median), best buy (highest bid), best sell (lowest ask) per item.
+export function viewPrices(x, items) {
+  const out = {};
+  for (const item of items || []) {
+    let buy = 0, sell = 0;
+    for (const o of x.orders) {
+      if (o.item !== item || o.remaining <= 0) continue;
+      if (o.side === "buy") { if (o.price > buy) buy = o.price; }
+      else if (!sell || o.price < sell) sell = o.price;
+    }
+    out[item] = { guide: x.guide[item] || 0, buy, sell };
+  }
+  return out;
+}
 export function viewMine(x, acctKey) {
   const b = x.boxes[acctKey] || { coins: 0, items: {} };
   return { orders: x.orders.filter((o) => o.acct === acctKey).map(pubOrder), box: { coins: b.coins | 0, items: { ...b.items } } };

@@ -138,6 +138,7 @@ export class Net {
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
     room.onMessage("market_error", (m) => { if (this.onMarketError) this.onMarketError(m); });
     room.onMessage("ge", (m) => { if (this.onGeBook) this.onGeBook(m); });            // Grand Exchange order book for an item
+    room.onMessage("ge_prices", (m) => { if (this.onGePrices) this.onGePrices(m); }); // bulk guide/buy/sell for the marketplace grid
     room.onMessage("ge_mine", (m) => { if (this.onGeMine) this.onGeMine(m); });        // my open offers + collection box
     room.onMessage("ge_box", (m) => { if (this.onGeMine) this.onGeMine(m); });         // a counterparty filled my offer -> box changed
     room.onMessage("ge_note", (m) => { if (this.onGeNote) this.onGeNote(m); });
@@ -223,6 +224,7 @@ export class Net {
   sendGeCancel(id) { if (this.connected && this.room) this.room.send("ge_cancel", { id }); }
   sendGeCollect() { if (this.connected && this.room) this.room.send("ge_collect", {}); }
   sendGeQuery(item) { if (this.connected && this.room) this.room.send("ge_query", { item }); }
+  sendGePrices(items) { if (this.connected && this.room) this.room.send("ge_prices", { items }); } // bulk guide/buy/sell for the grid
   sendGeMine() { if (this.connected && this.room) this.room.send("ge_mine", {}); }
   sendMintBond(account, qty) { if (this.connected && this.room) this.room.send("admin_mintbond", { account, qty }); } // admin-gated server-side
   sendAttackMob(id) {

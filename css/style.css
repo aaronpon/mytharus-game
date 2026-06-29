@@ -203,6 +203,41 @@ body.shopping #inventory .inv-box { transform: translateX(calc(50% + 5px)); }  /
 #market input, #market select { background: #14160f; border: 1px solid var(--ui-edge); color: var(--ui-text); border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; box-sizing: border-box; }
 #market input:focus, #market select:focus { outline: none; border-color: var(--accent); }
 #market input::-webkit-outer-spin-button, #market input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+/* ---- Grand Exchange: marketplace grid (browse ALL items, no dropdown) ---- */
+#market .inv-box { width: min(1040px, 96vw); max-height: 92vh; }
+.ge-wrap { display: flex; min-height: 58vh; }
+.ge-side { width: 168px; flex-shrink: 0; border-right: 1px solid #6b5836; padding-right: 8px; margin-right: 12px; }
+.ge-sh { font-size: 10px; letter-spacing: 2px; color: var(--ui-dim); text-transform: uppercase; margin: 4px 8px 7px; }
+.ge-cat { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px; color: var(--ui-text); font-size: 14px; cursor: pointer; margin-bottom: 3px; border: 1px solid transparent; }
+.ge-cat:hover { background: #20251c; }
+.ge-cat.on { background: #2a3122; border-color: var(--accent); color: #e8efcf; }
+.ge-ci { width: 20px; text-align: center; filter: saturate(.7); }
+.ge-badge { color: #6fce58; font-size: 9px; margin-left: auto; }
+.ge-main { flex: 1; min-width: 0; }
+.ge-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.ge-search { flex: 1; background: #14160f; border: 1px solid var(--ui-edge); color: var(--ui-text); border-radius: 6px; padding: 9px 12px; font-family: inherit; font-size: 14px; }
+.ge-search:focus { outline: none; border-color: var(--accent); }
+.ge-count { font-size: 12px; color: var(--ui-dim); white-space: nowrap; }
+.ge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.ge-card { background: #181510; border: 1px solid #3a3228; border-radius: 8px; padding: 11px 10px; text-align: center; box-shadow: inset 0 2px 4px #0007, inset 0 1px 0 #ffffff0a; cursor: pointer; transition: border-color .12s, transform .1s; }
+.ge-card:hover { border-color: #c9a13a; transform: translateY(-2px); }
+.ge-ico { width: 58px; height: 58px; margin: 2px auto 7px; background: #0e0c08; border: 1px solid #2e281f; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 2px 5px #0009; font-size: 30px; }
+.ge-ico img { width: 40px; height: 40px; image-rendering: pixelated; filter: saturate(.92); }
+.ge-nm { font-size: 15px; color: var(--ui-text); font-weight: 700; }
+.ge-ty { font-size: 9px; letter-spacing: 1.5px; color: var(--ui-dim); text-transform: uppercase; margin-bottom: 5px; }
+.ge-pr { font-size: 18px; color: #ffe06a; font-weight: 700; text-shadow: 0 1px 2px #000; }
+.ge-bs { display: flex; justify-content: center; gap: 12px; font-size: 11px; color: var(--ui-dim); margin: 4px 0 9px; }
+.ge-bs b { color: var(--ui-text); }
+.ge-acts { display: flex; gap: 7px; }
+.ge-cbuy, .ge-csell { flex: 1; padding: 8px 0; border-radius: 6px; font-family: inherit; font-size: 12px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border: 1px solid; }
+.ge-cbuy { background: #2a3a22; border-color: #5a7a40; color: #cfe6b0; }
+.ge-cbuy:hover { background: #35472b; }
+.ge-csell { background: #3a2420; border-color: #6a3f35; color: #e0a090; }
+.ge-csell:hover { background: #4a2e28; }
+.ge-detail { max-width: 470px; }
+.ge-dhead { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; padding-bottom: 9px; border-bottom: 1px solid var(--ui-edge); }
+.ge-dhead .ii-ico { font-size: 22px; }
+@media (max-width: 620px) { .ge-side { width: 116px; margin-right: 8px; } .ge-cat { font-size: 12px; padding: 8px 7px; } .ge-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; } }
 #quests-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
 #quests-btn:hover { border-color: #5a6150; }
 #quests-body { display: flex; flex-direction: column; gap: 7px; padding: 2px; max-height: 60vh; overflow-y: auto; }

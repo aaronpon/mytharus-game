@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=119";
 import { Camera, gridToWorld } from "./iso.js?v=64";
 import { Renderer } from "./render.js?v=110";
-import { Net } from "./net.js?v=114";
+import { Net } from "./net.js?v=115";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
 import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
@@ -2771,6 +2771,16 @@ let geItem = "bond", geBook = null, geMine = { orders: [], box: { coins: 0, item
 const GE_SLOTS = 6;
 const myKey = () => (username || "").toLowerCase();
 const GE_ITEMS = ["bond", "wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", ...SEED_ORDER.map((c) => "p_" + c), ...Object.keys(FISH).map((f) => "f_" + f)];
+// marketplace grid state (browse ALL items, no dropdown): nav = a category id | "orders" | "detail"
+let geNav = "produce", geBackCat = "produce", gePrices = {}, geSearch = "";
+const GE_CATS = [
+  { id: "produce",    label: "Produce",    ico: "🌾", type: "Crop",     match: (it) => it.startsWith("p_") },
+  { id: "materials",  label: "Materials",  ico: "⛏️", type: "Material", match: (it) => ["wood", "stone", "coal", "iron", "gold", "flint", "bond"].includes(it) },
+  { id: "provisions", label: "Provisions", ico: "🍗", type: "Food",     match: (it) => ["berry", "meat", "cookedFish", "cookedMeat"].includes(it) },
+  { id: "fish",       label: "Fish",       ico: "🐟", type: "Fish",     match: (it) => it.startsWith("f_") },
+];
+const geCatOf = (it) => (GE_CATS.find((c) => c.match(it)) || GE_CATS[0]); // which category an item belongs to
+const geFmt = (n) => { n = Math.round(n || 0); if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M"; if (n >= 1e4) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K"; return n.toLocaleString(); };
 function refreshMarketCoins() {
   const c = net.selfCoins();
   marketCoinsEl.textContent = "🪙 " + (typeof c === "number" ? c : 0);
@@ -2781,66 +2791,106 @@ function geSyncTotal() { // live total = qty × price, updated without a full re
   const pr = Math.floor(Number((marketBody.querySelector("#ge-price") || {}).value) || 0);
   const t = marketBody.querySelector("#ge-total"); if (t) t.textContent = "Total: 🪙" + (q * pr).toLocaleString();
 }
-function renderMarket() { // the Grand Exchange: 6-slot grid + a set-up-offer screen
+function geSideBar() { // left rail: category browse + My Orders
+  return `<div class="ge-side">
+    <div class="ge-sh">Browse</div>
+    ${GE_CATS.map((c) => `<div class="ge-cat${geNav === c.id ? " on" : ""}" data-nav="${c.id}"><span class="ge-ci">${c.ico}</span>${c.label}</div>`).join("")}
+    <div class="ge-sh" style="margin-top:14px">Trade</div>
+    <div class="ge-cat${geNav === "orders" ? " on" : ""}" data-nav="orders"><span class="ge-ci">📋</span>My Orders${geBoxHas() ? ` <span class="ge-badge">●</span>` : ""}</div>
+  </div>`;
+}
+function geGridHtml(catId) { // a category's items as a card grid (icon, guide price, best buy/sell, BUY/SELL)
+  const cat = GE_CATS.find((c) => c.id === catId) || GE_CATS[0];
+  const q = geSearch.trim().toLowerCase();
+  const items = GE_ITEMS.filter(cat.match).filter((it) => !q || itemMeta(it).name.toLowerCase().includes(q));
+  const cards = items.map((it) => {
+    const p = gePrices[it] || {}, guide = p.guide || 0;
+    return `<div class="ge-card" data-item="${it}">
+      <div class="ge-ico">${itemMeta(it).ico}</div>
+      <div class="ge-nm">${itemMeta(it).name}</div><div class="ge-ty">${cat.type}</div>
+      <div class="ge-pr">🪙${guide ? geFmt(guide) : "—"}</div>
+      <div class="ge-bs"><span>Buy <b>${p.buy ? geFmt(p.buy) : "—"}</b></span><span>Sell <b>${p.sell ? geFmt(p.sell) : "—"}</b></span></div>
+      <div class="ge-acts"><button class="ge-cbuy" data-item="${it}" data-cside="buy">BUY</button><button class="ge-csell" data-item="${it}" data-cside="sell">SELL</button></div>
+    </div>`;
+  }).join("");
+  return `<div class="ge-bar"><input id="ge-search" class="ge-search" placeholder="Search ${cat.label.toLowerCase()}…" value="${geSearch.replace(/"/g, "&quot;")}"><span class="ge-count">${items.length} items</span></div>
+    <div class="ge-grid">${cards || `<div class="inv-empty">No items here.</div>`}</div>`;
+}
+function geDetailHtml() { // an item's order book + the buy/sell offer form (was the dropdown screen)
+  const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0;
+  const sideBtn = (s, lbl, bg) => `<button class="mk-act" data-side="${s}" style="flex:1;${geSide === s ? "background:" + bg : "opacity:.5"}">${lbl}</button>`;
+  const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}" style="padding:5px 8px;font-size:12px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:4px;cursor:pointer">${lbl}</button>`;
+  const obRow = (label, list, col) => (list && list.length)
+    ? `<div class="mk-sub" style="margin:1px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="use 🪙${o.price}" style="padding:3px 6px;font-size:11px;margin:1px 1px 0 0">🪙${geFmt(o.price)}<span style="opacity:.55"> ×${o.qty}</span></button>`).join("")}</div>`
+    : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
+  const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => "🪙" + geFmt(t.price)).join(", ")}</div>` : "";
+  const bookHtml = `<div style="background:rgba(20,18,10,.5);border:1px solid #4a4026;border-radius:6px;padding:6px 7px;margin:8px 0"><div class="mk-sub" style="color:#f3c63a;margin-bottom:2px">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
+  return `<div class="ge-detail">
+    <div class="ge-dhead"><button class="mk-act" data-act="back" style="padding:6px 10px">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide 🪙${geFmt(guide)}</span></div>
+    <div style="display:flex;gap:6px;margin-bottom:8px">${sideBtn("buy", "Buy", "#2c6c38")}${sideBtn("sell", "Sell", "#8a3a2a")}</div>
+    <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
+    <div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><input id="ge-qty" type="number" min="1" value="1" style="width:74px;padding:6px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
+    <div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide 🪙${geFmt(guide)}</span></div>
+    <div style="display:flex;gap:4px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px;padding:6px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
+    ${bookHtml}
+    <div id="ge-total" style="text-align:center;font-weight:700;color:#f3c63a;margin:8px 0">Total: 🪙${(guide || 50).toLocaleString()}</div>
+    <button class="mk-act" data-act="confirm" style="width:100%;padding:10px;background:${geSide === "buy" ? "#2c6c38" : "#8a3a2a"};font-weight:700">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>
+  </div>`;
+}
+function geMineHtml() { // My Offers — the 6 escrow slots + collection box
+  const orders = geMine.orders || [];
+  let slots = "";
+  for (let i = 0; i < GE_SLOTS; i++) {
+    const o = orders[i];
+    if (o) {
+      const pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
+      slots += `<div class="ge-slot" style="border:1px solid #5a4a2c;border-radius:7px;padding:7px;background:rgba(40,34,22,.5);position:relative"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ 🪙${o.price} · ${pct}%</span></div></div><button class="mk-act danger" data-act="cancel" data-id="${o.id}" style="position:absolute;top:5px;right:5px;padding:1px 7px">✕</button></div>`;
+    } else {
+      slots += `<div class="ge-slot empty" data-act="new" style="border:1px dashed #6a5a38;border-radius:7px;padding:7px;background:rgba(40,34,22,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;cursor:pointer;color:#8a7a4a"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
+    }
+  }
+  const box = geMine.box || { coins: 0, items: {} };
+  const its = Object.keys(box.items || {}).filter((k) => box.items[k] > 0).map((k) => `${box.items[k]}× ${itemMeta(k).name}`).join(", ");
+  const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? "🪙" + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
+  return `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${orders.length}/${GE_SLOTS} slots</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${slots}</div>
+    <div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${boxStr}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect</button>` : ""}</div>`;
+}
+function renderMarket() { // Grand Exchange — browse ALL items as a grid; tap one for its order book
   refreshMarketCoins();
   if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">The Grand Exchange is online only — you're offline.</div>`; return; }
-  if (geTab === "ex") { // ---- set up offer (RS-style) ----
-    const opts = GE_ITEMS.map((id) => `<option value="${id}"${id === geItem ? " selected" : ""}>${itemMeta(id).name}</option>`).join("");
-    const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0;
-    const sideBtn = (s, lbl, bg) => `<button class="mk-act" data-side="${s}" style="flex:1;${geSide === s ? "background:" + bg : "opacity:.5"}">${lbl}</button>`;
-    const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}" style="padding:5px 8px;font-size:12px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:4px;cursor:pointer">${lbl}</button>`;
-    // live order book (server already sends buys/sells/trades in geBook) — tap a price to match it
-    const obRow = (label, list, col) => (list && list.length)
-      ? `<div class="mk-sub" style="margin:1px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="use 🪙${o.price}" style="padding:3px 6px;font-size:11px;margin:1px 1px 0 0">🪙${o.price}<span style="opacity:.55"> ×${o.qty}</span></button>`).join("")}</div>`
-      : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
-    const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => "🪙" + t.price).join(", ")}</div>` : "";
-    const bookHtml = `<div style="background:rgba(20,18,10,.5);border:1px solid #4a4026;border-radius:6px;padding:6px 7px;margin-bottom:8px"><div class="mk-sub" style="color:#f3c63a;margin-bottom:2px">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
-    marketBody.innerHTML =
-      `<div style="display:flex;gap:6px;margin-bottom:8px">${sideBtn("buy", "Buy", "#2c6c38")}${sideBtn("sell", "Sell", "#8a3a2a")}</div>` +
-      `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span class="ii-ico">${itemMeta(geItem).ico}</span><select id="ge-item" style="flex:1;padding:6px;background:#2a2418;color:#f0e6cf;border:1px solid #6a5a38;border-radius:5px">${opts}</select></div>` +
-      `<div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>` +
-      `<div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><input id="ge-qty" type="number" min="1" value="1" style="width:74px;padding:6px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>` +
-      `<div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide 🪙${guide}</span></div>` +
-      `<div style="display:flex;gap:4px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px;padding:6px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>` +
-      bookHtml +
-      `<div id="ge-total" style="text-align:center;font-weight:700;color:#f3c63a;margin:8px 0">Total: 🪙${(guide || 50).toLocaleString()}</div>` +
-      `<button class="mk-act" data-act="confirm" style="width:100%;padding:10px;background:${geSide === "buy" ? "#2c6c38" : "#8a3a2a"};font-weight:700">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>`;
-    geSyncTotal();
-  } else { // ---- 6 offer slots (My Offers) ----
-    const orders = geMine.orders || [];
-    let slots = "";
-    for (let i = 0; i < GE_SLOTS; i++) {
-      const o = orders[i];
-      if (o) {
-        const pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
-        slots += `<div class="ge-slot" style="border:1px solid #5a4a2c;border-radius:7px;padding:7px;background:rgba(40,34,22,.5);position:relative"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ 🪙${o.price} · ${pct}%</span></div></div><button class="mk-act danger" data-act="cancel" data-id="${o.id}" style="position:absolute;top:5px;right:5px;padding:1px 7px">✕</button></div>`;
-      } else {
-        slots += `<div class="ge-slot empty" data-act="new" style="border:1px dashed #6a5a38;border-radius:7px;padding:7px;background:rgba(40,34,22,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;cursor:pointer;color:#8a7a4a"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
-      }
-    }
-    const box = geMine.box || { coins: 0, items: {} };
-    const its = Object.keys(box.items || {}).filter((k) => box.items[k] > 0).map((k) => `${box.items[k]}× ${itemMeta(k).name}`).join(", ");
-    const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? "🪙" + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
-    marketBody.innerHTML = `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${orders.length}/${GE_SLOTS} slots</div>` +
-      `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${slots}</div>` +
-      `<div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${boxStr}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect</button>` : ""}</div>`;
-  }
+  const main = geNav === "orders" ? geMineHtml() : geNav === "detail" ? geDetailHtml() : geGridHtml(geNav);
+  marketBody.innerHTML = `<div class="ge-wrap">${geSideBar()}<div class="ge-main">${main}</div></div>`;
+  if (geNav === "detail") geSyncTotal();
+}
+function geFilterGrid() { // live search without re-render (keeps input focus)
+  const q = geSearch.trim().toLowerCase(); let vis = 0;
+  marketBody.querySelectorAll(".ge-card").forEach((c) => { const m = !q || itemMeta(c.dataset.item).name.toLowerCase().includes(q); c.style.display = m ? "" : "none"; if (m) vis++; });
+  const cnt = marketBody.querySelector(".ge-count"); if (cnt) cnt.textContent = vis + " items";
 }
 function geSwitchTab(tab) { geTab = tab; document.querySelectorAll(".mk-tab").forEach((x) => x.classList.toggle("sel", x.dataset.tab === tab)); if (tab === "ex") net.sendGeQuery(geItem); else net.sendGeMine(); renderMarket(); }
 function openMarket() {
   if (!net.connected) { toast("🏪 The Grand Exchange is online only."); return; }
-  geTab = "mine"; net.sendGeMine(); net.sendGeQuery(geItem);
-  document.querySelectorAll(".mk-tab").forEach((t) => t.classList.toggle("sel", t.dataset.tab === "mine"));
+  geNav = "produce"; geBackCat = "produce"; geSearch = "";
+  net.sendGePrices(GE_ITEMS); net.sendGeMine();
   renderMarket(); marketEl.classList.remove("hidden");
 }
 function closeMarket() { marketEl.classList.add("hidden"); }
 document.getElementById("market-btn").addEventListener("click", (e) => { e.stopPropagation(); if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); });
 document.getElementById("market-close").addEventListener("click", closeMarket);
 marketEl.addEventListener("click", (e) => { if (e.target === marketEl) closeMarket(); });
-document.querySelectorAll(".mk-tab").forEach((t) => t.addEventListener("click", () => geSwitchTab(t.dataset.tab)));
-marketBody.addEventListener("change", (e) => { if (e.target && e.target.id === "ge-item") { geItem = e.target.value; net.sendGeQuery(geItem); renderMarket(); } });
-marketBody.addEventListener("input", (e) => { if (e.target && (e.target.id === "ge-qty" || e.target.id === "ge-price")) geSyncTotal(); });
+marketBody.addEventListener("input", (e) => {
+  if (e.target && (e.target.id === "ge-qty" || e.target.id === "ge-price")) geSyncTotal();
+  else if (e.target && e.target.id === "ge-search") { geSearch = e.target.value; geFilterGrid(); }
+});
 marketBody.addEventListener("click", (e) => {
+  const nav = e.target.closest("[data-nav]");
+  if (nav) { geNav = nav.dataset.nav; if (geNav !== "orders" && geNav !== "detail") geBackCat = geNav; if (geNav === "orders") net.sendGeMine(); renderMarket(); return; }
+  if (geNav !== "detail") { // grid: tap a card (or its BUY/SELL) -> open that item's order-book detail
+    const card = e.target.closest("[data-item]");
+    if (card) { geItem = card.dataset.item; const cb = e.target.closest("[data-cside]"); geSide = cb ? cb.dataset.cside : "buy"; geNav = "detail"; net.sendGeQuery(geItem); renderMarket(); return; }
+  }
+  const back = e.target.closest("[data-act='back']"); if (back) { geNav = geBackCat || "produce"; renderMarket(); return; }
   const sb = e.target.closest("[data-side]"); if (sb) { geSide = sb.dataset.side; renderMarket(); return; }
   const st = e.target.closest(".ge-step"); if (st) {
     const qi = marketBody.querySelector("#ge-qty"), pi = marketBody.querySelector("#ge-price");
@@ -2850,7 +2900,7 @@ marketBody.addEventListener("click", (e) => {
   }
   const btn = e.target.closest(".mk-act, .ge-slot.empty"); if (!btn) return;
   const act = btn.dataset.act;
-  if (act === "new") { geSide = "buy"; geSwitchTab("ex"); }
+  if (act === "new") { geNav = geBackCat || "produce"; renderMarket(); }
   else if (act === "confirm") {
     const qty = Math.floor(Number((marketBody.querySelector("#ge-qty") || {}).value) || 0);
     const price = Math.floor(Number((marketBody.querySelector("#ge-price") || {}).value) || 0);
@@ -2858,7 +2908,7 @@ marketBody.addEventListener("click", (e) => {
     if (price < 1) { toast("Enter a price each"); return; }
     if ((geMine.orders || []).length >= GE_SLOTS) { toast("All 6 offer slots are full"); return; }
     if (geSide === "sell" && itemCount(geItem) < qty) { toast("You don't have that many to sell"); return; }
-    net.sendGeOffer(geSide, geItem, qty, price); geSwitchTab("mine");
+    net.sendGeOffer(geSide, geItem, qty, price); geNav = "orders"; net.sendGeMine(); renderMarket();
   } else if (act === "cancel") { net.sendGeCancel(Number(btn.dataset.id)); }
   else if (act === "collect") { net.sendGeCollect(); }
 });
@@ -3008,8 +3058,9 @@ net.onDm = (m) => {
   if (m.self) addChat(`→ ${m.to}`, m.text);                 // sent confirmation
   else { addChat(`✉ ${m.from}`, m.text); playSfx("open"); flash(`✉ DM from ${m.from}`); } // received
 };
-net.onGeBook = (m) => { if (m && m.item) { geBook = m; if (!marketEl.classList.contains("hidden") && geTab === "ex" && m.item === geItem) renderMarket(); } };
-net.onGeMine = (m) => { if (m) { geMine = { orders: m.orders || [], box: m.box || { coins: 0, items: {} } }; if (!marketEl.classList.contains("hidden") && geTab === "mine") renderMarket(); } };
+net.onGeBook = (m) => { if (m && m.item) { geBook = m; if (!marketEl.classList.contains("hidden") && geNav === "detail" && m.item === geItem) renderMarket(); } };
+net.onGeMine = (m) => { if (m) { geMine = { orders: m.orders || [], box: m.box || { coins: 0, items: {} } }; if (!marketEl.classList.contains("hidden") && geNav === "orders") renderMarket(); } };
+net.onGePrices = (m) => { if (m && m.prices) { gePrices = m.prices; if (!marketEl.classList.contains("hidden") && geNav !== "orders" && geNav !== "detail") renderMarket(); } }; // bulk grid prices arrived
 
 // ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
 let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editFace = "sw", moveCarry = null, editorBuilt = false;

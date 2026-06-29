@@ -887,6 +887,7 @@ class MytharusRoom extends Room {
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
     });
     this.onMessage("ge_query", (client, m) => { if (this._flood(client)) return; client.send("ge", ge.viewBook(EXCHANGE, String((m && m.item) || ""))); });
+    this.onMessage("ge_prices", (client, m) => { if (this._flood(client)) return; const items = (Array.isArray(m && m.items) ? m.items : []).filter(ge.geTradeable).slice(0, 300); client.send("ge_prices", { prices: ge.viewPrices(EXCHANGE, items) }); }); // bulk guide/buy/sell for the marketplace grid
     this.onMessage("ge_mine", (client) => {
       if (this._flood(client)) return;
       const key = this.acctKeys.get(client.sessionId); if (!key) return;
