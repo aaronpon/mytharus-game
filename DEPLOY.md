@@ -63,6 +63,8 @@ Or, for local runs, copy `.env.example` → `.env` and export it.
 still safe in the old SQLite file, but the server reads the empty DB). So copy the data first:
 
 ```bash
+# 0. install deps so the script + server have `pg` (run in BOTH the repo root and server/):
+npm install && (cd server && npm install)
 # 1. stand up Postgres (A/B/C above)
 # 2. copy the live SQLite data across (refuses if the target already has accounts; FORCE=1 to upsert)
 DATABASE_URL=postgres://mytharus:...@HOST:5432/mytharus \
@@ -73,10 +75,19 @@ DATABASE_URL=postgres://mytharus:...@HOST:5432/mytharus \
 ## Verifying
 
 ```bash
-npm test                                   # 175 tests — always run on SQLite, no DB needed
-# Postgres parity smoke (needs a *test* DB; URL must contain "test"):
+npm test                                   # full suite on SQLite, no DB needed (Postgres tests auto-skip)
+
+# Postgres-backed tests (db/pg.js edge cases + the SQLite->PG migration) — opt-in: the URL must
+# contain "test" so a real DB can never be truncated. Runs the same suite with the PG paths live:
+MYTHARUS_PG_TEST_URL=postgres://mytharus:mytharus_local_dev@127.0.0.1:5432/mytharus_test \
+  node --test server/pg.test.js server/migrate.test.js
+
+# quick ad-hoc parity check (script, not a test file):
 DATABASE_URL=postgres://mytharus:mytharus_local_dev@127.0.0.1:5432/mytharus_test npm run pg:smoke
 ```
+
+`server/withexchange.test.js` (SQLite) runs in the default `npm test` and covers the transactional
+read-modify-write primitive incl. the concurrent-no-lost-update case.
 
 ## Scaling status — what Postgres gets you, what's left
 

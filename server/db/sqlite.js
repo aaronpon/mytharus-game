@@ -114,19 +114,26 @@ export async function saveExchange(data) {
   ).run(JSON.stringify(data || {}));
 }
 
-// Transactional read-modify-write of the Grand Exchange row (multi-node-safe primitive).
-// SQLite is single-process, so we just run mutator() synchronously under the event loop —
-// no other request can interleave between the load and the save. Postgres uses SELECT ... FOR UPDATE.
-// `mutator(data)` receives the parsed exchange blob, returns { data, result }; we persist data, return result.
-export async function withExchange(mutator) {
-  const d = init();
-  const row = d.prepare("SELECT data FROM exchange WHERE id = 1").get();
-  let data = {};
-  try { data = JSON.parse((row && row.data) || "{}"); } catch { data = {}; }
-  const { data: next, result } = await mutator(data);
-  d.prepare("INSERT INTO exchange(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data")
-    .run(JSON.stringify(next || {}));
-  return result;
+// Transactional read-modify-write of the Grand Exchange row (matches the Postgres primitive).
+// `mutator(data)` receives the parsed exchange blob and returns { data, result }; we persist data
+// and return result. The mutator may await, which yields the event loop BETWEEN our read and write —
+// so we serialise calls through an in-process promise chain (SQLite has no row lock). Postgres uses
+// SELECT ... FOR UPDATE instead. Without this, concurrent callers would read the same blob and the
+// later writer would clobber the earlier (lost update).
+let exchangeChain = Promise.resolve();
+export function withExchange(mutator) {
+  const run = exchangeChain.then(async () => {
+    const d = init();
+    const row = d.prepare("SELECT data FROM exchange WHERE id = 1").get();
+    let data = {};
+    try { data = JSON.parse((row && row.data) || "{}"); } catch { data = {}; }
+    const { data: next, result } = await mutator(data);
+    d.prepare("INSERT INTO exchange(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data")
+      .run(JSON.stringify(next || {}));
+    return result;
+  });
+  exchangeChain = run.then(() => {}, () => {}); // keep the chain alive past success OR failure
+  return run;
 }
 
 // ---- admin Bond mints: append-only audit (the supply lever). ----

@@ -10,12 +10,14 @@
 // Safe to read the live SQLite file while the server runs (WAL). Idempotent under FORCE=1 (upserts);
 // bond_mints is replaced wholesale (append-only audit).
 import { DatabaseSync } from "node:sqlite";
+import { existsSync } from "node:fs";
 import pglib from "pg";
 
 const SQLITE = process.env.MYTHARUS_DB || "/home/ec2-user/mytharus-game/server/data/mytharus.db";
 const URL = process.env.DATABASE_URL || process.env.MYTHARUS_PG;
 const FORCE = process.env.FORCE === "1";
 if (!URL) { console.error("set DATABASE_URL to the target Postgres"); process.exit(1); }
+if (!existsSync(SQLITE)) { console.error(`source SQLite DB not found: ${SQLITE} (set MYTHARUS_DB)`); process.exit(1); }
 
 const sq = new DatabaseSync(SQLITE, { readOnly: true });
 const sel = (q) => { try { return sq.prepare(q).all(); } catch { return []; } };
@@ -44,16 +46,19 @@ try {
   await pg.query("BEGIN");
   let n;
 
+  // NB: avoid `| 0` — it truncates to 32-bit and would corrupt large coin balances and ms timestamps.
+  const int = (v) => Math.floor(Number(v) || 0);
+
   const accts = sel("SELECT name, coins, inv FROM accounts");
   for (const a of accts) await pg.query(
     "INSERT INTO accounts(name,coins,inv) VALUES($1,$2,$3::jsonb) ON CONFLICT(name) DO UPDATE SET coins=EXCLUDED.coins, inv=EXCLUDED.inv",
-    [a.name, a.coins | 0, a.inv || "{}"]);
+    [a.name, Math.max(0, int(a.coins)), a.inv || "{}"]);
   console.log(`accounts: ${accts.length}`);
 
   const worlds = sel("SELECT seed, mutations, day FROM world");
   for (const w of worlds) await pg.query(
     "INSERT INTO world(seed,mutations,day) VALUES($1,$2::jsonb,$3) ON CONFLICT(seed) DO UPDATE SET mutations=EXCLUDED.mutations, day=EXCLUDED.day",
-    [w.seed | 0, w.mutations || "{}", (w.day | 0) || 1]);
+    [int(w.seed), w.mutations || "{}", int(w.day) || 1]);
   console.log(`world rows: ${worlds.length}`);
 
   for (const t of ["market", "exchange"]) {
@@ -64,7 +69,7 @@ try {
 
   const mints = sel("SELECT by, target, qty, at FROM bond_mints ORDER BY id ASC");
   await pg.query("TRUNCATE bond_mints");
-  for (const m of mints) await pg.query(`INSERT INTO bond_mints("by",target,qty,at) VALUES($1,$2,$3,$4)`, [m.by, m.target, m.qty | 0, m.at | 0]);
+  for (const m of mints) await pg.query(`INSERT INTO bond_mints("by",target,qty,at) VALUES($1,$2,$3,$4)`, [m.by, m.target, Math.max(0, int(m.qty)), int(m.at)]);
   console.log(`bond_mints: ${mints.length}`);
 
   const names = sel("SELECT uname, addr FROM usernames");
