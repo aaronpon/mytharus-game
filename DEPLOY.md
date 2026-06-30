@@ -19,6 +19,24 @@ straight into `DATABASE_URL`.
 The schema **auto-migrates on first start** (idempotent `CREATE TABLE IF NOT EXISTS`); you never run
 DDL by hand.
 
+## Hosting the frontend on a CDN (Vercel, etc.)
+
+The frontend (`index.html`, `js/`, `css/`, `img/`) is **pure static — no build step**, so it can be
+served from any static host/CDN such as Vercel (deploy as "no framework", no build command).
+
+The **backend cannot go on Vercel** — the Colyseus server holds live WebSocket room state, which
+Vercel's serverless model can't host. Keep it on a persistent Node host (your VPS, Render, Railway,
+Fly…) and have the static frontend connect to it over `wss://`.
+
+Point the frontend at its backend in **`js/config.js`** (the one knob):
+```js
+window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://your-backend.example.com/mytharus-ws";
+```
+Then add that origin to the **`connect-src` CSP in `index.html`** (otherwise the browser blocks it).
+Resolution order in `net.js`: `window.MYTHARUS_WS` → `?ws=<url>` query → `localStorage["mytharus_ws"]`
+→ the committed default. If the backend stays at `jailmine.co.uk`, no change is needed. For staging
+vs prod, deploy two copies (each with its own `config.js`) or use the `?ws=` / localStorage override.
+
 ## Set up Postgres (pick one)
 
 All three produce the same `DATABASE_URL` — the app doesn't care which you used.

@@ -2,8 +2,28 @@
 // Loads colyseus.js from a CDN so there's no build step. Fails soft: if the
 // server is unreachable the game just stays single-player.
 
-const ENDPOINT = "wss://jailmine.co.uk/mytharus-ws";
+const PROD_ENDPOINT = "wss://jailmine.co.uk/mytharus-ws";
 const CDN = "https://esm.sh/colyseus.js@0.15.26";
+
+// Resolve the multiplayer backend URL (no build step — the frontend can be hosted anywhere, e.g.
+// Vercel, while the Colyseus server stays on a persistent Node host). Precedence, first wins:
+//   1. window.MYTHARUS_WS          — set by js/config.js (the per-deploy knob) or the host
+//   2. ?ws=<url> query param      — ad-hoc override (also remembered in localStorage)
+//   3. localStorage "mytharus_ws"  — sticky override for testing
+//   4. PROD_ENDPOINT              — the committed default
+// NOTE: whatever origin you pick must ALSO be allowed by the connect-src CSP in index.html.
+function resolveEndpoint() {
+  try {
+    if (typeof window !== "undefined" && window.MYTHARUS_WS) return String(window.MYTHARUS_WS);
+    if (typeof location !== "undefined") {
+      const q = new URLSearchParams(location.search).get("ws");
+      if (q) { try { localStorage.setItem("mytharus_ws", q); } catch {} return q; }
+    }
+    const ls = (() => { try { return localStorage.getItem("mytharus_ws"); } catch { return null; } })();
+    if (ls) return ls;
+  } catch {}
+  return PROD_ENDPOINT;
+}
 
 let ClientCtor = null;
 
@@ -78,7 +98,7 @@ export class Net {
         if (globalThis.Colyseus && globalThis.Colyseus.Client) ClientCtor = globalThis.Colyseus.Client;
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
-      this.client = new ClientCtor(ENDPOINT);
+      this.client = new ClientCtor(resolveEndpoint());
       this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "1_1" };
       this._left = false;
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
