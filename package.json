@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "test": "node --test server/*.test.js",
-    "e2e": "node e2e/smoke.mjs"
+    "e2e": "node e2e/smoke.mjs",
+    "db:setup": "bash scripts/db-setup.sh",
+    "pg:smoke": "node scripts/pg-smoke.mjs",
+    "pg:migrate": "node scripts/migrate-sqlite-to-pg.mjs"
   },
   "devDependencies": {
     "playwright": "^1.61.0"

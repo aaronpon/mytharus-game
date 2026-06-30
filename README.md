@@ -54,3 +54,10 @@ js/main.js        # input, game loop, inventory, economy, time
 ## Tech
 
 Vanilla JavaScript ES modules + Canvas 2D. Runs in any modern browser.
+
+## Multiplayer server & database
+
+The optional multiplayer/economy server lives in `server/` (Node + Colyseus, server-authoritative).
+It persists to **SQLite by default** (zero setup) or **PostgreSQL** when `DATABASE_URL` is set — the
+latter for multi-node / load-balanced / new-server deploys (Supabase drops in as the connection
+string). Setup, the SQLite→Postgres migration, and scaling notes are in **[DEPLOY.md](DEPLOY.md)**.

@@ -1,0 +1,34 @@
+# Optional: run Mytharus's Postgres in a container (alternative to scripts/db-setup.sh native install).
+# Brings up a Postgres with the SAME role/db/password the native setup uses, so DATABASE_URL is
+# identical either way:
+#   DATABASE_URL=postgres://mytharus:mytharus_local_dev@127.0.0.1:5432/mytharus
+#
+# Usage:  docker compose up -d        (then start the server with DATABASE_URL set)
+#         docker compose down         (stop; data persists in the named volume)
+#
+# NOTE: for a real Supabase project you don't need this file at all — just set DATABASE_URL to the
+# Supabase connection URI (see .env.example). To run the FULL local Supabase stack instead, use the
+# Supabase CLI (`supabase start`); this single-container Postgres is the lighter option.
+services:
+  db:
+    # official Postgres 17 (matches the local install). Swap to `supabase/postgres:15.8.1.060`
+    # if you want the Supabase-flavoured image with its bundled extensions.
+    image: postgres:17
+    container_name: mytharus-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mytharus
+      POSTGRES_PASSWORD: mytharus_local_dev
+      POSTGRES_DB: mytharus
+    ports:
+      - "127.0.0.1:5432:5432"   # localhost-only; the app schema auto-migrates on first start
+    volumes:
+      - mytharus-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mytharus -d mytharus"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mytharus-pgdata:

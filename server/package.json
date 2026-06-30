@@ -11,6 +11,7 @@
     "@colyseus/core": "^0.15.0",
     "@colyseus/schema": "^2.0.0",
     "@colyseus/ws-transport": "^0.15.0",
+    "pg": "^8.22.0",
     "viem": "^2.53.1"
   },
   "devDependencies": {

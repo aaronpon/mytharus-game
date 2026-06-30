@@ -1,171 +1,33 @@
-// Persistent store for the server-authoritative economy + world.
-// Uses Node's built-in SQLite (no native deps). Per-account Mytharus-coin balance
-// and inventory are persisted here so the browser never owns the truth.
+// Persistent store for the server-authoritative economy + world — BACKEND DISPATCHER.
 //
-// The public API is ASYNC (returns promises) even though the SQLite backend is synchronous.
-// This is deliberate: it lets us swap SQLite -> a networked DB (Postgres/Redis) for multi-server
-// scaling as a ONE-FILE change, without touching any call site. Callers MUST await these +
-// serialise read-modify-write per account (see withAccountLock in index.js) so that, once the
-// backend is truly async, concurrent operations can't race to dupe items or double-spend.
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+// Picks a backend by environment (one-line swap, no call-site changes — the API is identical):
+//   • DATABASE_URL (or MYTHARUS_PG) set  -> PostgreSQL (./db/pg.js)   — for multi-node / new-server deploys
+//   • otherwise                          -> SQLite     (./db/sqlite.js) — zero-setup local dev + the test suite
+//
+// Postgres is dynamically imported ONLY when selected, so the default (SQLite/test) path never needs
+// the `pg` package present. The public API is async; callers MUST await + serialise per-account
+// read-modify-write (see withAccountLock in index.js) so concurrent ops can't dupe items / double-spend.
+const usePg = !!(process.env.DATABASE_URL || process.env.MYTHARUS_PG);
+const backend = usePg ? await import("./db/pg.js") : await import("./db/sqlite.js");
 
-const DB_PATH = process.env.MYTHARUS_DB || "/home/ec2-user/mytharus-game/server/data/mytharus.db";
-let db = null;
+export const backendName = usePg ? "postgres" : "sqlite";
 
-function init() {
-  if (db) return db;
-  mkdirSync(dirname(DB_PATH), { recursive: true });
-  db = new DatabaseSync(DB_PATH);
-  if (!DB_PATH.startsWith("/tmp/")) { try { db.exec("PRAGMA journal_mode = WAL"); db.exec("PRAGMA synchronous = NORMAL"); } catch {} } // prod durability/concurrency (skip for /tmp test DBs)
-  db.exec(`CREATE TABLE IF NOT EXISTS accounts (
-    name  TEXT PRIMARY KEY,
-    coins INTEGER NOT NULL DEFAULT 0,
-    inv   TEXT    NOT NULL DEFAULT '{}'
-  );`);
-  db.exec(`CREATE TABLE IF NOT EXISTS world (
-    seed      INTEGER PRIMARY KEY,
-    mutations TEXT    NOT NULL DEFAULT '{}',
-    day       INTEGER NOT NULL DEFAULT 1
-  );`);
-  db.exec(`CREATE TABLE IF NOT EXISTS market (
-    id   INTEGER PRIMARY KEY CHECK (id = 1),
-    data TEXT    NOT NULL DEFAULT '{}'
-  );`);
-  db.exec(`CREATE TABLE IF NOT EXISTS exchange (
-    id   INTEGER PRIMARY KEY CHECK (id = 1),
-    data TEXT    NOT NULL DEFAULT '{}'
-  );`);
-  // append-only audit of admin Bond mints (the supply lever) — never updated/deleted
-  db.exec(`CREATE TABLE IF NOT EXISTS bond_mints (
-    id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    by     TEXT    NOT NULL,
-    target TEXT    NOT NULL,
-    qty    INTEGER NOT NULL,
-    at     INTEGER NOT NULL
-  );`);
-  db.exec(`CREATE TABLE IF NOT EXISTS usernames (
-    uname TEXT PRIMARY KEY COLLATE NOCASE,
-    addr  TEXT NOT NULL
-  );`);
-  return db;
-}
-
-const key = (name) => String(name || "").trim().toLowerCase();
-
-export async function getAccount(name) {
-  const row = init().prepare("SELECT coins, inv FROM accounts WHERE name = ?").get(key(name));
-  if (!row) return { name: key(name), coins: 0, inv: {} };
-  let inv = {};
-  try { inv = JSON.parse(row.inv || "{}"); } catch { inv = {}; }
-  return { name: key(name), coins: row.coins | 0, inv };
-}
-
-export async function saveAccount(name, coins, inv) {
-  init().prepare(
-    "INSERT INTO accounts(name, coins, inv) VALUES(?,?,?) " +
-    "ON CONFLICT(name) DO UPDATE SET coins = excluded.coins, inv = excluded.inv"
-  ).run(key(name), Math.max(0, Math.floor(coins || 0)), JSON.stringify(inv || {}));
-}
-
-// top accounts by wealth (coins) for the leaderboard
-export async function topAccounts(n) {
-  return init().prepare("SELECT name, coins FROM accounts ORDER BY coins DESC LIMIT ?").all(Math.max(1, Math.min(50, n | 0)));
-}
-
-export async function loadWorld(seed) {
-  const row = init().prepare("SELECT mutations, day FROM world WHERE seed = ?").get(seed | 0);
-  if (!row) return { mutations: {}, day: 1 };
-  let mutations = {};
-  try { mutations = JSON.parse(row.mutations || "{}"); } catch { mutations = {}; }
-  return { mutations, day: row.day | 0 || 1 };
-}
-
-export async function saveWorld(seed, mutations, day) {
-  init().prepare(
-    "INSERT INTO world(seed, mutations, day) VALUES(?,?,?) " +
-    "ON CONFLICT(seed) DO UPDATE SET mutations = excluded.mutations, day = excluded.day"
-  ).run(seed | 0, JSON.stringify(mutations || {}), day | 0 || 1);
-}
-
-// the single global marketplace row (listings + nextId)
-export async function loadMarket() {
-  const row = init().prepare("SELECT data FROM market WHERE id = 1").get();
-  if (!row) return {};
-  try { return JSON.parse(row.data || "{}"); } catch { return {}; }
-}
-export async function saveMarket(data) {
-  init().prepare(
-    "INSERT INTO market(id, data) VALUES(1, ?) " +
-    "ON CONFLICT(id) DO UPDATE SET data = excluded.data"
-  ).run(JSON.stringify(data || {}));
-}
-
-// the single global Grand Exchange row (orders + collection boxes + trades + guide)
-export async function loadExchange() {
-  const row = init().prepare("SELECT data FROM exchange WHERE id = 1").get();
-  if (!row) return {};
-  try { return JSON.parse(row.data || "{}"); } catch { return {}; }
-}
-export async function saveExchange(data) {
-  init().prepare(
-    "INSERT INTO exchange(id, data) VALUES(1, ?) " +
-    "ON CONFLICT(id) DO UPDATE SET data = excluded.data"
-  ).run(JSON.stringify(data || {}));
-}
-
-// ---- admin Bond mints: append-only audit (the supply lever). ----
-export async function logBondMint(by, target, qty, at) {
-  init().prepare("INSERT INTO bond_mints(by, target, qty, at) VALUES(?,?,?,?)")
-    .run(key(by), key(target), Math.max(0, Math.floor(qty || 0)), Math.floor(at || 0));
-}
-export async function bondMintedSince(ts) { // total Bonds minted at/after ts (for the per-period cap)
-  const row = init().prepare("SELECT COALESCE(SUM(qty),0) AS n FROM bond_mints WHERE at >= ?").get(Math.floor(ts || 0));
-  return row ? (row.n | 0) : 0;
-}
-export async function listBondMints(n) { // recent mints (audit view)
-  return init().prepare("SELECT by, target, qty, at FROM bond_mints ORDER BY id DESC LIMIT ?").all(Math.max(1, Math.min(200, n | 0)));
-}
-
-// ---- usernames: display names mapped to wallet addresses (case-insensitive unique) ----
-export function usernameOwner(uname) {
-  const r = init().prepare("SELECT addr FROM usernames WHERE uname = ?").get(String(uname || "").trim());
-  return r ? r.addr : null;
-}
-// reserved/abusive display names — block impersonation of staff + slurs (curated; expand as needed)
-const RESERVED_NAMES = new Set(["admin", "administrator", "mod", "moderator", "staff", "mytharus", "owner", "support", "system", "root"]);
-const SLUR_SUBSTR = ["nigger", "nigga", "faggot", "kike", "tranny", "wetback"]; // unambiguous -> substring match
-const SLUR_EXACT = ["coon", "spic", "chink", "rape", "retard", "fag"];          // risky as substrings (grape/tycoon) -> whole-name only
-function badName(u) {
-  const low = u.toLowerCase();
-  // map leet -> letters + strip separators so n1gg3r / a_d_m_i_n don't slip through
-  const norm = low.replace(/[_\s]/g, "").replace(/[1!|]/g, "i").replace(/3/g, "e").replace(/0/g, "o").replace(/[4@]/g, "a").replace(/[5$]/g, "s").replace(/7/g, "t");
-  if (RESERVED_NAMES.has(low) || RESERVED_NAMES.has(norm)) return true;
-  if (SLUR_EXACT.includes(norm)) return true;
-  return SLUR_SUBSTR.some((s) => norm.includes(s));
-}
-export function setUsername(addr, uname) {
-  const a = key(addr), u = String(uname || "").trim();
-  if (!/^[a-zA-Z0-9_]{3,16}$/.test(u)) return { ok: false, error: "3–16 letters, numbers or _" };
-  if (badName(u)) return { ok: false, error: "Please choose a different name" };
-  const d = init();
-  const owner = d.prepare("SELECT addr FROM usernames WHERE uname = ?").get(u);
-  if (owner && key(owner.addr) !== a) return { ok: false, error: "That name is taken" };
-  d.prepare("DELETE FROM usernames WHERE addr = ?").run(a); // clear this address's old name (allow change)
-  d.prepare("INSERT INTO usernames(uname, addr) VALUES(?,?)").run(u, a);
-  return { ok: true, name: u };
-}
-
-// LAUNCH reset: wipe accounts + economy but KEEP the world/map. Deliberate (no /tmp guard) — BACK UP first.
-export function resetForLaunch() {
-  init();
-  db.exec("DELETE FROM accounts; DELETE FROM exchange; DELETE FROM market; DELETE FROM bond_mints; DELETE FROM usernames;");
-}
-
-// test/maintenance helper
-export function _reset() {
-  if (!DB_PATH.startsWith("/tmp/")) throw new Error("store._reset() refused: not a /tmp test DB (prod-wipe safety)"); // a stray _reset must never wipe the live DB
-  init();
-  db.exec("DELETE FROM accounts; DELETE FROM world; DELETE FROM market; DELETE FROM exchange; DELETE FROM bond_mints;");
-}
+export const getAccount      = (...a) => backend.getAccount(...a);
+export const saveAccount     = (...a) => backend.saveAccount(...a);
+export const topAccounts     = (...a) => backend.topAccounts(...a);
+export const loadWorld       = (...a) => backend.loadWorld(...a);
+export const saveWorld       = (...a) => backend.saveWorld(...a);
+export const loadMarket      = (...a) => backend.loadMarket(...a);
+export const saveMarket      = (...a) => backend.saveMarket(...a);
+export const loadExchange    = (...a) => backend.loadExchange(...a);
+export const saveExchange    = (...a) => backend.saveExchange(...a);
+export const withExchange    = (...a) => backend.withExchange(...a);
+export const logBondMint     = (...a) => backend.logBondMint(...a);
+export const bondMintedSince = (...a) => backend.bondMintedSince(...a);
+export const listBondMints   = (...a) => backend.listBondMints(...a);
+// sync on SQLite (callers rely on this), async on Postgres — pass-through preserves each backend's shape
+export const usernameOwner   = (...a) => backend.usernameOwner(...a);
+export const setUsername     = (...a) => backend.setUsername(...a);
+export const resetForLaunch  = (...a) => backend.resetForLaunch(...a);
+export const _reset          = (...a) => backend._reset(...a);
+export const close           = (...a) => (backend.close ? backend.close(...a) : Promise.resolve());

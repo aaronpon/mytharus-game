@@ -675,10 +675,11 @@ class MytharusRoom extends Room {
     this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
     this.onMessage("econ_consume", this.onEcon((p, a, m) => econ.take(a, String(m.id || ""), 1))); // eat one
     // pick a display username (wallet account = address; username is the human-facing name). Unique, validated.
-    this.onMessage("set_username", (client, m) => {
+    this.onMessage("set_username", async (client, m) => {
       const acct = this.accts.get(client.sessionId), addr = this.acctKeys.get(client.sessionId);
       if (!acct || !addr) return; // authed players only
-      const r = store.setUsername(addr, String((m && m.name) || ""));
+      const r = await store.setUsername(addr, String((m && m.name) || "")); // sync on SQLite, async on Postgres
+
       if (!r.ok) { client.send("username_err", { error: r.error }); return; }
       acct.inv.username = r.name; markAcctDirty(addr, acct);
       const pl = this.state.players.get(client.sessionId); if (pl) pl.name = r.name.slice(0, 16); // live display update
