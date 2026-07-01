@@ -116,6 +116,16 @@ function scheduleExchangeSync() { // coalesce DB writes (anti-DoS); at most ~4/s
   geSyncTimer = setTimeout(() => { geSyncTimer = null; persistExchangeG(); }, 250);
   if (geSyncTimer.unref) geSyncTimer.unref();
 }
+// Immediate, AWAITED persistence for escrow-bearing ops. SECURITY: the debounced schedulers persist
+// the order/listing (~250ms) while the account debit rides the ~1.5s dirty-flush. A hard crash in
+// that gap leaves the escrow RECORD durable but not the matching debit — so a later cancel/collect
+// refunds value that was never actually spent (a dupe/mint). The escrow handlers use these to force
+// a durable write in the SAFE order so no crash window can dupe (worst case is a rare, self-only loss).
+const persistMarketNow = () => store.saveMarket(serializeMarket(MARKET));
+const persistExchangeNow = () => store.saveExchange(ge.serialize(EXCHANGE));
+// SECURITY: serialize Bond mints process-wide so the per-window cap's read-check-mint-log can't
+// interleave (concurrent mints all read the same pre-mint SUM and each pass the cap = TOCTOU bypass).
+let bondMintChain = Promise.resolve();
 // notify any ONLINE counterparties that their collection box changed (badge/refresh), without
 // a cross-account write — the proceeds already live in EXCHANGE.boxes, claimed via ge_collect.
 function notifyBoxes(keys) {
@@ -368,7 +378,7 @@ class MytharusRoom extends Room {
       };
       drain(inv.items, ""); drain(inv.produce, "p_"); drain(inv.fish, "f_"); drain(inv.seeds, "s_"); // seeds drop too (everything goes)
       const eq = econ.stripEquipment(acct); for (const k in eq) { loot[k] = 1; total++; } // armour/weapons/picks/tools drop too
-      const droppedCoins = acct.coins | 0; if (droppedCoins > 0) { acct.coins = 0; total += 1; } // CARRIED coins drop whole into the tomb (banked coins stay safe); this only runs in dangerous realms
+      const droppedCoins = Math.floor(acct.coins) || 0; if (droppedCoins > 0) { acct.coins = 0; total += 1; } // CARRIED coins drop whole into the tomb (banked coins stay safe); this only runs in dangerous realms (no `|0`: don't wrap huge balances)
       if (total <= 0) return;
       const id = String(this.tombSeq++);
       const ownerKey = this.acctKeys.get(client.sessionId) || p.name; // grace check by ACCOUNT, not spoofable display name
@@ -402,7 +412,7 @@ class MytharusRoom extends Room {
     this.onMessage("leaderboard", async (client) => {
       if (this._flood(client)) return;
       let rows = [];
-      try { rows = (await store.topAccounts(10)).map((r) => ({ name: r.name, coins: r.coins | 0 })); } catch { rows = []; }
+      try { rows = (await store.topAccounts(10)).map((r) => ({ name: r.name, coins: Number(r.coins) || 0 })); } catch { rows = []; }
       client.send("leaderboard", { rows });
     });
 
@@ -435,7 +445,7 @@ class MytharusRoom extends Room {
       if (this._flood(client)) return;
       const acct = this.accts.get(client.sessionId); if (!acct) { client.send("friends", { list: [] }); return; }
       acct.inv.friends = Array.isArray(acct.inv.friends) ? acct.inv.friends : [];
-      const op = String((m && m.op) || ""), name = String((m && m.name) || "").trim().slice(0, 24);
+      const op = String((m && m.op) || ""), name = String((m && m.name) || "").trim().replace(/[^a-zA-Z0-9_]/g, "").slice(0, 24); // SECURITY: friend names are usernames — strip anything that could be HTML (defense in depth)
       if (op === "add" && name && acct.inv.friends.length < 50 && !acct.inv.friends.some((f) => f.toLowerCase() === name.toLowerCase())) acct.inv.friends.push(name);
       else if (op === "remove" && name) acct.inv.friends = acct.inv.friends.filter((f) => f.toLowerCase() !== name.toLowerCase());
       markAcctDirty(acct.name, acct); // debounced flush (~1.5s)
@@ -447,7 +457,7 @@ class MytharusRoom extends Room {
       if (now - (this.dmTimes.get(client.sessionId) || 0) < 800) return; // ~1 DM / 0.8s, anti-spam
       this.dmTimes.set(client.sessionId, now);
       const from = this.state.players.get(client.sessionId); if (!from) return;
-      const to = String((m && m.to) || "").trim(), text = String((m && m.text) || "").slice(0, 200);
+      const to = String((m && m.to) || "").trim(), text = String((m && m.text) || "").replace(/[<>]/g, "").slice(0, 200); // SECURITY: strip tag delimiters server-side (defense in depth; client also escapes)
       if (!to || !text) return;
       const e = ONLINE.get(to.toLowerCase());
       if (e && e.client && e.client !== client) { e.client.send("dm", { from: from.name, text }); client.send("dm", { to, text, self: true }); }
@@ -515,11 +525,13 @@ class MytharusRoom extends Room {
       const a = this.state.players.get(client.sessionId);
       const t = m && this.state.players.get(String(m.target || ""));
       if (!a || !t || t === a) return;
+      if (!t.connected) return; // SECURITY: don't let a disconnected player (in reconnection grace) be finished off while frozen
       const now = Date.now();
       if (a._pvpAt && now - a._pvpAt < PVP_COOLDOWN * 1000) return;
       const la = livePos(a), lt = livePos(t);
       const deepWildPvp = this.world.isDeep && this.world.deepKind === "wild"; // the whole Deep Wilderness chain (Wilderness 2-4) is PvP
       if (!deepWildPvp && (!inPvpZone(Math.round(la.x), Math.round(la.y)) || !inPvpZone(Math.round(lt.x), Math.round(lt.y)))) return;
+      if (this.world.inSafe && (this.world.inSafe(Math.round(la.x), Math.round(la.y)) || this.world.inSafe(Math.round(lt.x), Math.round(lt.y)))) return; // SECURITY: the safe entrance pocket (mobs respect it) is PvP-safe too
       if (Math.hypot(la.x - lt.x, la.y - lt.y) > 2.0) return;
       a._pvpAt = now;
       const aA = this.accts.get(client.sessionId), tA = this.accts.get(String(m.target || ""));
@@ -676,6 +688,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_consume", this.onEcon((p, a, m) => econ.take(a, String(m.id || ""), 1))); // eat one
     // pick a display username (wallet account = address; username is the human-facing name). Unique, validated.
     this.onMessage("set_username", async (client, m) => {
+      if (this._flood(client)) return; // SECURITY: was unthrottled — each call awaits a DB write/uniqueness check
       const acct = this.accts.get(client.sessionId), addr = this.acctKeys.get(client.sessionId);
       if (!acct || !addr) return; // authed players only
       const r = await store.setUsername(addr, String((m && m.name) || "")); // sync on SQLite, async on Postgres
@@ -796,7 +809,7 @@ class MytharusRoom extends Room {
     // ---- player marketplace (GLOBAL across all maps — uses the shared MARKET) ----
     // LIST: escrow the items out of the seller's SERVER inventory (can't list what you
     // don't own — closes the consignment edge). Roll back the listing if the take fails.
-    this.onMessage("market_list", (client, m) => {
+    this.onMessage("market_list", async (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       const key = this.acctKeys.get(client.sessionId);
@@ -808,8 +821,10 @@ class MytharusRoom extends Room {
         cancelListing(MARKET, key, r.listing.id); // undo the listing — they didn't own the goods
         return client.send("market_error", { error: "no_items" });
       }
-      this.afterEcon(client, p, acct); // inventory dropped
-      scheduleMarketSync();
+      this.afterEcon(client, p, acct); // inventory dropped (snapshot + schema mirror)
+      await persistAcct(key, acct);    // SECURITY: escrow debit durable BEFORE the listing record...
+      await persistMarketNow();        // ...so a crash can't leave a listing whose items are still in the acct (dupe)
+      scheduleMarketSync();            // coalesced broadcast (durability already forced above)
       client.send("market_note", { kind: "listed", item: r.listing.item, qty: r.listing.qty, price: r.listing.price });
     });
 
@@ -821,7 +836,7 @@ class MytharusRoom extends Room {
     });
 
     // CANCEL: return the escrowed goods to the seller's server inventory
-    this.onMessage("market_cancel", (client, m) => {
+    this.onMessage("market_cancel", async (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       const key = this.acctKeys.get(client.sessionId);
@@ -829,9 +844,11 @@ class MytharusRoom extends Room {
       if (!p || !key || !acct || !m) return client.send("market_error", { error: "auth" });
       const r = cancelListing(MARKET, key, m.id);
       if (r.error) return client.send("market_error", { error: r.error });
+      await persistMarketNow();        // SECURITY: listing removal durable BEFORE the item refund...
       econ.give(acct, r.item, r.qty);
       this.afterEcon(client, p, acct);
-      scheduleMarketSync();
+      await persistAcct(key, acct);    // ...so a crash can't return items while the listing still exists (dupe)
+      broadcastMarketG();
       client.send("market_note", { kind: "returned", item: r.item, qty: r.qty });
     });
 
@@ -848,47 +865,52 @@ class MytharusRoom extends Room {
       acct.coins -= r.cost;                 // debit buyer (shared in-memory acct, atomic)
       econ.give(acct, r.item, r.qty);       // buyer receives the goods (server-owned)
       this.afterEcon(client, p, acct);
-      await creditSellerG(r.seller, r.cost); // pay the seller (any map, or offline) — awaited so coins are conserved
-      scheduleMarketSync();
+      await persistMarketNow();             // SECURITY: listing decrement durable BEFORE the buyer's goods...
+      await persistAcct(key, acct);         // ...so a crash can't leave the item re-buyable after it was handed out (dupe)
+      await creditSellerG(r.seller, r.cost); // pay the seller (any map/offline; persists them) — last, so worst-case crash is a self-loss not a dupe
+      broadcastMarketG();
       client.send("market_note", { kind: "bought", item: r.item, qty: r.qty, cost: r.cost });
     });
 
     // ---- GRAND EXCHANGE (order-matching) — server-authoritative; escrow + matching + collection boxes ----
-    this.onMessage("ge_offer", (client, m) => {
+    this.onMessage("ge_offer", async (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
       const r = ge.placeOffer(EXCHANGE, acct, key, p.name, m, Date.now()); // escrows from acct + matches into collection boxes
       if (r.error) return client.send("ge_error", { error: r.error });
       this.afterEcon(client, p, acct);             // escrow (coins/items) deducted from the placer
+      await persistAcct(key, acct);                // SECURITY: escrow debit durable BEFORE the order/boxes record...
+      await persistExchangeNow();                  // ...so a crash can't leave an order whose escrow was never taken (dupe on cancel)
       notifyBoxes(r.affected);                      // refresh online counterparties' collection-box view
-      scheduleExchangeSync();
       client.send("ge_note", { kind: "offer", id: r.order.id, side: r.order.side, item: r.order.item, filled: r.filled });
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
       client.send("ge", ge.viewBook(EXCHANGE, r.order.item));
     });
-    this.onMessage("ge_cancel", (client, m) => {
+    this.onMessage("ge_cancel", async (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
       const r = ge.cancelOffer(EXCHANGE, acct, key, m.id | 0); // refunds the unmatched escrow to acct
       if (r.error) return client.send("ge_error", { error: r.error });
+      await persistExchangeNow();                  // SECURITY: order removal durable BEFORE the escrow refund...
       this.afterEcon(client, p, acct);
-      scheduleExchangeSync();
+      await persistAcct(key, acct);                // ...so a crash can't refund escrow while the order still exists (dupe)
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
     });
-    this.onMessage("ge_collect", (client) => {
+    this.onMessage("ge_collect", async (client) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct) return client.send("ge_error", { error: "auth" });
       const r = ge.collect(EXCHANGE, acct, key); // moves the collection box onto the account
+      await persistExchangeNow();                  // SECURITY: box cleared durable BEFORE the account credit...
       this.afterEcon(client, p, acct);
-      scheduleExchangeSync();
+      await persistAcct(key, acct);                // ...so a crash can't credit the box while it's still collectable (dupe)
       client.send("ge_note", { kind: "collected", coins: r.coins, items: r.items });
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
     });
     this.onMessage("ge_query", (client, m) => { if (this._flood(client)) return; client.send("ge", ge.viewBook(EXCHANGE, String((m && m.item) || ""))); });
-    this.onMessage("ge_prices", (client, m) => { if (this._flood(client)) return; const items = (Array.isArray(m && m.items) ? m.items : []).filter(ge.geTradeable).slice(0, 300); client.send("ge_prices", { prices: ge.viewPrices(EXCHANGE, items) }); }); // bulk guide/buy/sell for the marketplace grid
+    this.onMessage("ge_prices", (client, m) => { if (this._flood(client)) return; const items = (Array.isArray(m && m.items) ? m.items : []).slice(0, 300).filter(ge.geTradeable); client.send("ge_prices", { prices: ge.viewPrices(EXCHANGE, items) }); }); // SECURITY: slice BEFORE filter — a multi-million-element client array must not be walked in full (event-loop DoS across all rooms)
     this.onMessage("ge_mine", (client) => {
       if (this._flood(client)) return;
       const key = this.acctKeys.get(client.sessionId); if (!key) return;
@@ -903,14 +925,19 @@ class MytharusRoom extends Room {
       let qty = Math.floor(Number(m && m.qty) || 0);
       if (!target || !(qty >= 1)) return client.send("ge_error", { error: "bad_mint" });
       qty = Math.min(qty, BOND_MINT_MAX_PER_CALL);                       // per-call cap
-      const already = await store.bondMintedSince(Date.now() - BOND_MINT_WINDOW_MS); // per-window cap from the audit log
-      if (already + qty > BOND_MINT_CAP) return client.send("ge_error", { error: "cap" });
-      await giveBondG(target, qty);                                      // credit the target (online any map, or offline)
-      await store.logBondMint(key, target, qty, Date.now());            // append-only audit row (never deleted)
-      client.send("ge_note", { kind: "minted", target, qty, mintedWindow: already + qty, cap: BOND_MINT_CAP });
+      // serialize the whole read-check-mint-log so concurrent mints can't each pass a stale cap check (TOCTOU)
+      bondMintChain = bondMintChain.then(async () => {
+        const already = await store.bondMintedSince(Date.now() - BOND_MINT_WINDOW_MS); // per-window cap from the audit log
+        if (already + qty > BOND_MINT_CAP) return client.send("ge_error", { error: "cap" });
+        await giveBondG(target, qty);                                    // credit the target (online any map, or offline)
+        await store.logBondMint(key, target, qty, Date.now());          // append-only audit row (never deleted)
+        client.send("ge_note", { kind: "minted", target, qty, mintedWindow: already + qty, cap: BOND_MINT_CAP });
+      });
+      await bondMintChain.catch(() => {});
     });
 
     const num = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : null;
+    const MOVE_MAX_PER_SEC = 20; // hard cap on total displacement per rolling second (generous vs ~12/s mounted)
     this.onMessage("move", (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
@@ -928,11 +955,21 @@ class MytharusRoom extends Room {
           const dist = Math.hypot(nx - last.x, ny - last.y);
           if (dist > maxD) { const s = maxD / dist; fx = last.x + (nx - last.x) * s; fy = last.y + (ny - last.y) * s; }
         }
+        // SECURITY: the per-message "+2" slack compounds across packets (up to 60/s) into a huge
+        // sustained speed (~130 tiles/s). Also cap TOTAL displacement over a rolling 1s window so a
+        // packet flood can't stack the slack — this is the real per-second speed limit.
+        let wt = (last && last.wt) || now, wd = (last && last.wd) || 0;
+        if (now - wt >= 1000) { wt = now; wd = 0; } // roll the window
+        if (last) {
+          const step0 = Math.hypot(fx - last.x, fy - last.y);
+          if (wd + step0 > MOVE_MAX_PER_SEC) { const rem = Math.max(0, MOVE_MAX_PER_SEC - wd), s2 = step0 > 0 ? rem / step0 : 0; fx = last.x + (fx - last.x) * s2; fy = last.y + (fy - last.y) * s2; }
+        }
+        const step = last ? Math.hypot(fx - last.x, fy - last.y) : 0;
         p.x = fx; p.y = fy;
         p.vx = Math.max(-9, Math.min(9, Number(m.vx) || 0)); // clamped velocity (dead-reckoning); ~9 > max mounted speed
         p.vy = Math.max(-9, Math.min(9, Number(m.vy) || 0));
         p.mt = now; // anchor time, so livePos() extrapolates from here
-        this.lastMove.set(client.sessionId, { x: fx, y: fy, t: now });
+        this.lastMove.set(client.sessionId, { x: fx, y: fy, t: now, wt, wd: wd + step });
       }
       if (typeof m.facing === "number" && Number.isFinite(m.facing)) p.facing = m.facing & 3;
       if (typeof m.moving === "boolean") p.moving = m.moving;
@@ -1104,8 +1141,29 @@ class MytharusRoom extends Room {
       if (cl < need) throw new Error("combat_gate:" + need);
     }
     const p = new Player();
-    p.x = typeof options.x === "number" ? options.x : 40;
-    p.y = typeof options.y === "number" ? options.y : 36;
+    // SECURITY: never trust an arbitrary client spawn. An unclamped join position let a client
+    // appear on ANY tile and bypass every proximity gate (spawn-on-a-victim to gank, or on a tomb
+    // to loot). Clamp to this room's bounds; and on the instanced danger maps (deep wilds / volcano
+    // / cave) force the safe entrance pocket so you can't spawn onto a target or a tombstone.
+    {
+      let sx = (typeof options.x === "number" && Number.isFinite(options.x)) ? options.x : (this.bx0 + this.bx1) / 2;
+      let sy = (typeof options.y === "number" && Number.isFinite(options.y)) ? options.y : (this.by0 + this.by1) / 2;
+      const instanced = this.world.isDeep || this.mapId === "cave" || this.mapId === "volcano";
+      if (instanced) {
+        // Instanced danger maps (deep wilds / cave / volcano) are the PvP + tomb-loot arena: clamp to
+        // the room and FORCE the safe entrance pocket, so a client can't spawn onto a target or a tomb.
+        sx = Math.max(this.bx0, Math.min(this.bx1, sx));
+        sy = Math.max(this.by0, Math.min(this.by1, sy));
+        const sf = this.world.safe;
+        if (sf && !(sx >= sf.x0 && sx <= sf.x1 && sy >= sf.y0 && sy <= sf.y1)) { sx = (sf.x0 + sf.x1) / 2; sy = (sf.y0 + sf.y1) / 2; }
+      } else {
+        // Continuous overworld (cells share one world): just keep the spawn inside the world so a
+        // client can't warp to absurd coords; the move handler re-clamps thereafter.
+        sx = Math.max(0, Math.min(this.world.w, sx));
+        sy = Math.max(0, Math.min(this.world.h, sy));
+      }
+      p.x = sx; p.y = sy;
+    }
     p.vx = 0; p.vy = 0; p.mt = Date.now(); // dead-reckoning anchor starts at the spawn
     p.facing = 0;
     p.moving = false;

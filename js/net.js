@@ -6,22 +6,15 @@ const PROD_ENDPOINT = "wss://jailmine.co.uk/mytharus-ws";
 const CDN = "https://esm.sh/colyseus.js@0.15.26";
 
 // Resolve the multiplayer backend URL (no build step — the frontend can be hosted anywhere, e.g.
-// Vercel, while the Colyseus server stays on a persistent Node host). Precedence, first wins:
-//   1. window.MYTHARUS_WS          — set by js/config.js (the per-deploy knob) or the host
-//   2. ?ws=<url> query param      — ad-hoc override (also remembered in localStorage)
-//   3. localStorage "mytharus_ws"  — sticky override for testing
-//   4. PROD_ENDPOINT              — the committed default
-// NOTE: whatever origin you pick must ALSO be allowed by the connect-src CSP in index.html.
+// Vercel, while the Colyseus server stays on a persistent Node host). It comes ONLY from js/config.js
+// (window.MYTHARUS_WS), which is served from our own origin, else the committed default.
+//
+// SECURITY: we deliberately do NOT honour a `?ws=` query param or a localStorage override. Those are
+// attacker-injectable (a crafted link) and the client sends the wallet auth token to this endpoint on
+// join — so an override could exfiltrate the token to a hostile server if the CSP connect-src were
+// ever relaxed. To point at a different backend, set it in js/config.js (see DEPLOY.md).
 function resolveEndpoint() {
-  try {
-    if (typeof window !== "undefined" && window.MYTHARUS_WS) return String(window.MYTHARUS_WS);
-    if (typeof location !== "undefined") {
-      const q = new URLSearchParams(location.search).get("ws");
-      if (q) { try { localStorage.setItem("mytharus_ws", q); } catch {} return q; }
-    }
-    const ls = (() => { try { return localStorage.getItem("mytharus_ws"); } catch { return null; } })();
-    if (ls) return ls;
-  } catch {}
+  try { if (typeof window !== "undefined" && window.MYTHARUS_WS) return String(window.MYTHARUS_WS); } catch { /* ignore */ }
   return PROD_ENDPOINT;
 }
 

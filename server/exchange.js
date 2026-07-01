@@ -106,7 +106,7 @@ export function placeOffer(x, acct, acctKey, name, m, now) {
   // ESCROW up front from the placer's account
   if (side === "buy") {
     const cost = qty * price;
-    if ((acct.coins | 0) < cost) return { error: "coins" };
+    if (acct.coins < cost) return { error: "coins" }; // no `|0`: it wraps a whale's balance negative -> can't place an affordable buy
     acct.coins -= cost;
   } else {
     if (!econ.take(acct, item, qty)) return { error: "no_items" };
@@ -134,7 +134,7 @@ export function cancelOffer(x, acct, acctKey, id) {
 export function collect(x, acct, acctKey) {
   const b = x.boxes[acctKey];
   if (!b || (!(b.coins > 0) && !Object.keys(b.items).some((k) => b.items[k] > 0))) return { ok: true, coins: 0, items: {} };
-  const got = { coins: b.coins | 0, items: {} };
+  const got = { coins: Math.floor(b.coins) || 0, items: {} };
   if (got.coins > 0) acct.coins += got.coins;
   for (const id in b.items) { const n = b.items[id] | 0; if (n > 0) { econ.give(acct, id, n); got.items[id] = n; } }
   delete x.boxes[acctKey];
@@ -168,11 +168,11 @@ export function viewPrices(x, items) {
 }
 export function viewMine(x, acctKey) {
   const b = x.boxes[acctKey] || { coins: 0, items: {} };
-  return { orders: x.orders.filter((o) => o.acct === acctKey).map(pubOrder), box: { coins: b.coins | 0, items: { ...b.items } } };
+  return { orders: x.orders.filter((o) => o.acct === acctKey).map(pubOrder), box: { coins: Math.floor(b.coins) || 0, items: { ...b.items } } };
 }
 export function boxValue(x, acctKey) { // is there anything to collect? (for the badge)
   const b = x.boxes[acctKey]; if (!b) return false;
-  return (b.coins | 0) > 0 || Object.keys(b.items).some((k) => b.items[k] > 0);
+  return (b.coins || 0) > 0 || Object.keys(b.items).some((k) => b.items[k] > 0);
 }
 
 // One-time migration: fold legacy marketplace listings into GE SELL offers (items already escrowed

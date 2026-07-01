@@ -32,10 +32,12 @@ Point the frontend at its backend in **`js/config.js`** (the one knob):
 ```js
 window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://your-backend.example.com/mytharus-ws";
 ```
-Then add that origin to the **`connect-src` CSP in `index.html`** (otherwise the browser blocks it).
-Resolution order in `net.js`: `window.MYTHARUS_WS` → `?ws=<url>` query → `localStorage["mytharus_ws"]`
-→ the committed default. If the backend stays at `jailmine.co.uk`, no change is needed. For staging
-vs prod, deploy two copies (each with its own `config.js`) or use the `?ws=` / localStorage override.
+Then add that origin to the **`connect-src` CSP in `index.html`** (otherwise the browser blocks it),
+and set the anti-clickjacking header at your host/CDN (see `.htaccess` for the Apache equivalent).
+`net.js` takes the backend URL **only** from `window.MYTHARUS_WS` (this file), else the committed
+default — it deliberately ignores any `?ws=` query / localStorage override so a crafted link can't
+redirect the socket (and the auth token) to a hostile server. If the backend stays at `jailmine.co.uk`,
+no change is needed. For staging vs prod, deploy two copies, each with its own `config.js`.
 
 ## Set up Postgres (pick one)
 
@@ -96,9 +98,10 @@ DATABASE_URL=postgres://mytharus:...@HOST:5432/mytharus \
 npm test                                   # full suite on SQLite, no DB needed (Postgres tests auto-skip)
 
 # Postgres-backed tests (db/pg.js edge cases + the SQLite->PG migration) — opt-in: the URL must
-# contain "test" so a real DB can never be truncated. Runs the same suite with the PG paths live:
-MYTHARUS_PG_TEST_URL=postgres://mytharus:mytharus_local_dev@127.0.0.1:5432/mytharus_test \
-  node --test server/pg.test.js server/migrate.test.js
+# contain "test" so a real DB can never be truncated. Run them SEPARATELY (they share the one test DB):
+export MYTHARUS_PG_TEST_URL=postgres://mytharus:mytharus_local_dev@127.0.0.1:5432/mytharus_test
+node --test server/pg.test.js
+node --test server/migrate.test.js
 
 # quick ad-hoc parity check (script, not a test file):
 DATABASE_URL=postgres://mytharus:mytharus_local_dev@127.0.0.1:5432/mytharus_test npm run pg:smoke

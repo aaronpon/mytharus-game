@@ -11,6 +11,20 @@ import { sign } from "./token.js";
 const ALLOWED_DOMAINS = new Set(
   (process.env.MYTHARUS_DOMAINS || "game.jailmine.co.uk,jailmine.co.uk,localhost").split(",").map((s) => s.trim()).filter(Boolean)
 );
+// Browser ORIGINS allowed to read auth responses. SECURITY: with `Access-Control-Allow-Origin: *`
+// an attacker page could fetch a nonce and READ BACK the token after phishing a signature, taking
+// over the account. We only echo ACAO for an allowlisted origin, so a cross-site page can't read the
+// response — and we reject the request outright. Same-origin/native requests send no Origin (allowed);
+// localhost is allowed for dev. Override in prod with MYTHARUS_ORIGINS.
+const ALLOWED_ORIGINS = new Set(
+  (process.env.MYTHARUS_ORIGINS || "https://jailmine.co.uk,https://game.jailmine.co.uk").split(",").map((s) => s.trim()).filter(Boolean)
+);
+function originAllowed(origin) {
+  if (!origin) return true;                       // no Origin header: same-origin GET or a non-browser client
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  try { const h = new URL(origin).hostname; if (h === "localhost" || h === "127.0.0.1") return true; } catch { /* malformed origin */ }
+  return false;
+}
 const NONCE_TTL = 5 * 60 * 1000; // 5 min
 const nonces = new Map(); // nonce -> issuedAt (single-use, expiring)
 function gcNonces() {
@@ -33,13 +47,15 @@ function clientIp(req) {
   const xff = String(req.headers["x-forwarded-for"] || "");
   return xff.split(",").pop().trim() || req.socket.remoteAddress || "?";
 }
-function cors(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+function cors(req, res) {
+  const origin = req && req.headers && req.headers.origin;
+  if (origin && originAllowed(origin)) { res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin"); }
+  // NB: no ACAO for a disallowed/absent origin -> a cross-site attacker can't READ the response
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
 }
-function send(res, code, obj) {
-  cors(res);
+function send(req, res, code, obj) {
+  cors(req, res);
   res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); // never cache: a cached /nonce = "used nonce" on the next login
   res.end(JSON.stringify(obj));
 }
@@ -59,45 +75,50 @@ function parseSiwe(message) {
 export function createAuthServer() {
   return http.createServer((req, res) => {
     const path = (req.url || "").split("?")[0].replace(/\/+$/, "") || "/"; // strip query (the client cache-busts /nonce?t=...)
-    if (req.method === "OPTIONS") { cors(res); res.writeHead(204); res.end(); return; }
-    if (path === "/health") return send(res, 200, { ok: true });
+    if (req.method === "OPTIONS") { cors(req, res); res.writeHead(204); res.end(); return; }
+    if (path === "/health") return send(req, res, 200, { ok: true });
+
+    // SECURITY: reject any browser request whose Origin isn't ours (blocks the cross-site phishing
+    // flow at the source — the attacker can neither fetch a usable nonce nor POST a verify).
+    if (req.headers.origin && !originAllowed(req.headers.origin)) return send(req, res, 403, { ok: false, error: "Forbidden origin" });
 
     // issue a single-use nonce for a sign-in attempt
     if (path === "/nonce") {
-      if (rateLimited(clientIp(req))) return send(res, 429, { ok: false, error: "Too many attempts — wait a minute" });
+      if (rateLimited(clientIp(req))) return send(req, res, 429, { ok: false, error: "Too many attempts — wait a minute" });
       gcNonces();
       const nonce = crypto.randomBytes(16).toString("hex");
       nonces.set(nonce, Date.now());
-      return send(res, 200, { ok: true, nonce });
+      return send(req, res, 200, { ok: true, nonce });
     }
 
     // verify a signed SIWE message -> issue the address-keyed session token
     if (req.method === "POST" && path === "/verify") {
-      if (rateLimited(clientIp(req))) return send(res, 429, { ok: false, error: "Too many attempts — wait a minute" });
+      if (rateLimited(clientIp(req))) return send(req, res, 429, { ok: false, error: "Too many attempts — wait a minute" });
       let body = "";
       req.on("data", (c) => { body += c; if (body.length > 8000) req.destroy(); });
       req.on("end", async () => {
         try {
           const { message, signature } = JSON.parse(body || "{}");
           const { domain, addr, nonce, exp } = parseSiwe(message);
-          if (!addr || !nonce || !signature || !message) return send(res, 400, { ok: false, error: "Bad request" });
-          if (!ALLOWED_DOMAINS.has(domain)) return send(res, 401, { ok: false, error: "Untrusted domain" });
+          if (!addr || !nonce || !signature || !message) return send(req, res, 400, { ok: false, error: "Bad request" });
+          if (!ALLOWED_DOMAINS.has(domain)) return send(req, res, 401, { ok: false, error: "Untrusted domain" });
+          if (!exp) return send(req, res, 401, { ok: false, error: "Message must set an expiration" }); // SECURITY: require message-level expiry (don't rely only on the nonce TTL)
+          if (Date.now() > Date.parse(exp)) return send(req, res, 401, { ok: false, error: "Message expired" });
           const issued = nonces.get(nonce);
-          if (issued === undefined) return send(res, 401, { ok: false, error: "Invalid or used nonce" }); // replay/forgery guard
-          if (Date.now() - issued > NONCE_TTL) { nonces.delete(nonce); return send(res, 401, { ok: false, error: "Nonce expired" }); }
-          if (exp && Date.now() > Date.parse(exp)) return send(res, 401, { ok: false, error: "Message expired" });
+          if (issued === undefined) return send(req, res, 401, { ok: false, error: "Invalid or used nonce" }); // replay/forgery guard
+          if (Date.now() - issued > NONCE_TTL) { nonces.delete(nonce); return send(req, res, 401, { ok: false, error: "Nonce expired" }); }
           // the signature must recover to the address claimed in the message (viem; never trust a separate client address)
           const valid = await verifyMessage({ address: addr, message, signature });
-          if (!valid) return send(res, 401, { ok: false, error: "Bad signature" });
+          if (!valid) return send(req, res, 401, { ok: false, error: "Bad signature" });
           nonces.delete(nonce); // single-use: consume only on success (a captured message can't be replayed)
           const a = String(addr).toLowerCase();
-          return send(res, 200, { ok: true, address: a, token: sign(a) });
+          return send(req, res, 200, { ok: true, address: a, token: sign(a) });
         } catch {
-          return send(res, 400, { ok: false, error: "Verification failed" });
+          return send(req, res, 400, { ok: false, error: "Verification failed" });
         }
       });
       return;
     }
-    send(res, 404, { ok: false, error: "Not found" });
+    send(req, res, 404, { ok: false, error: "Not found" });
   });
 }

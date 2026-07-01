@@ -111,11 +111,14 @@ export async function saveWorld(seed, mutations, day) {
   );
 }
 
+const BLOB_TABLES = new Set(["market", "exchange"]); // whitelist: `table` is interpolated into SQL, so never let it be caller-derived
 async function loadBlob(p, table) {
+  if (!BLOB_TABLES.has(table)) throw new Error("bad blob table");
   const r = await p.query(`SELECT data FROM ${table} WHERE id = 1`);
   return r.rows[0] && r.rows[0].data && typeof r.rows[0].data === "object" ? r.rows[0].data : {};
 }
 async function saveBlob(p, table, data) {
+  if (!BLOB_TABLES.has(table)) throw new Error("bad blob table");
   await p.query(
     `INSERT INTO ${table}(id, data) VALUES(1, $1::jsonb) ON CONFLICT(id) DO UPDATE SET data = EXCLUDED.data`,
     [JSON.stringify(data || {})]

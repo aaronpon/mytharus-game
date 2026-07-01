@@ -6,6 +6,7 @@
 // browser will block the connection.
 //
 // Leave it as-is to use the production server. For staging vs prod on the same files, deploy two
-// copies (each with its own value here), or override at runtime with ?ws=<url> / localStorage.
-// Resolution order in net.js: window.MYTHARUS_WS > ?ws= query > localStorage "mytharus_ws" > default.
+// copies (each with its own value here). SECURITY: net.js takes the backend URL ONLY from here —
+// it ignores any ?ws= query / localStorage override, so a crafted link can't redirect the socket
+// (and the auth token) to a hostile server.
 window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://jailmine.co.uk/mytharus-ws";

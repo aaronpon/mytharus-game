@@ -58,7 +58,7 @@ export async function getAccount(name) {
   if (!row) return { name: key(name), coins: 0, inv: {} };
   let inv = {};
   try { inv = JSON.parse(row.inv || "{}"); } catch { inv = {}; }
-  return { name: key(name), coins: row.coins | 0, inv };
+  return { name: key(name), coins: Number(row.coins) || 0, inv }; // NOT `| 0`: that wraps balances > 2^31 to negative -> next save clamps to 0 = balance destroyed
 }
 
 export async function saveAccount(name, coins, inv) {
