@@ -19,6 +19,61 @@ straight into `DATABASE_URL`.
 The schema **auto-migrates on first start** (idempotent `CREATE TABLE IF NOT EXISTS`); you never run
 DDL by hand.
 
+## Deploying the full stack (server + client)
+
+The stack is: a Node/Colyseus process (the game **and** the SIWE auth server, started together by
+`server/index.js`) behind a web server that serves the static client and reverse-proxies the WS + auth.
+
+### Update an existing server (the normal deploy)
+```bash
+cd /path/to/mytharus-game
+git pull
+(cd server && npm install)                 # only if server deps changed
+npm install                                 # only if root deps (scripts) changed
+sudo systemctl restart mytharus-server       # picks up server/*.js + auth.js (runs from the repo dir)
+# client: copy the changed static files to the web docroot and BUMP the ?v= cache-busts (already
+# bumped in git) so returning players don't run stale code:
+cp index.html js/main.js js/net.js js/config.js .htaccess /var/www/html/mytharus/
+```
+Verify: `journalctl -u mytharus-server -n 20` (no boot error), then load the site and hard-refresh.
+
+⚠️ **The token secret** lives at `server/data/secret` (git-ignored, 0600). It is NOT in git — **copy
+it to the new server**, or every existing player's saved login is invalidated on cutover.
+
+### Fresh server from scratch
+1. **Node 22** + `git clone` the repo. `(cd server && npm install)` and `npm install` (root, for the scripts).
+2. **systemd** unit for the Node process (game :2567 + auth :2568):
+   ```ini
+   [Service]
+   User=<user>
+   WorkingDirectory=/path/to/mytharus-game/server
+   ExecStart=/path/to/node index.js
+   Environment=PORT=2567
+   Environment=MYTHARUS_ADMINS=0x...           # admin wallet(s) — Bond mint etc.
+   Environment=MYTHARUS_ORIGINS=https://your-domain            # SIWE CORS allowlist (defaults to jailmine)
+   Environment=MYTHARUS_DOMAINS=your-domain                    # SIWE message domain allowlist
+   # Environment=DATABASE_URL=postgres://...   # set to use Postgres instead of SQLite (see above)
+   Restart=always
+   ```
+   Copy `server/data/secret` from the old host (or a fresh one is generated — see the warning above).
+3. **Web server** — serve the client from a docroot and proxy the two backends. Apache example
+   (this repo's live config), nginx is equivalent:
+   ```apache
+   # static client
+   DocumentRoot /var/www/html          # site root; the game lives under /mytharus
+   # never long-cache the game code (see zz-mytharus-cache.conf): Cache-Control no-cache on /var/www/html/mytharus *.js/css/html
+   # game WebSocket + HTTP matchmaking (one rule, upgrades to WS)
+   ProxyPass        /mytharus-ws/   http://127.0.0.1:2567/  upgrade=websocket
+   ProxyPassReverse /mytharus-ws/   http://127.0.0.1:2567/
+   # SIWE auth
+   ProxyPass        /mytharus-auth/ http://127.0.0.1:2568/
+   ProxyPassReverse /mytharus-auth/ http://127.0.0.1:2568/
+   ```
+   The client points at `wss://<domain>/mytharus-ws` via `js/config.js`, and at `https://<domain>/mytharus-auth`
+   (hardcoded `AUTH_BASE` in `js/main.js` — update it if the domain changes). Set `X-Frame-Options: DENY`
+   (see `.htaccess`).
+4. Copy the client static files into the docroot (`/var/www/html/mytharus`), start the service, done.
+
 ## Hosting the frontend on a CDN (Vercel, etc.)
 
 The frontend (`index.html`, `js/`, `css/`, `img/`) is **pure static — no build step**, so it can be
