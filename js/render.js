@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=78";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=79";
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -35,6 +35,12 @@ function makeCanvas(w, h) {
 }
 
 // ---- bright voxel palette ----
+// interior far walls: tall plaster backdrop (value-separated from the #9c7142 wood floor) that
+// paintings/windows/sconces hang on; near walls stay a low border so the camera sees into the room.
+// Walls are THIN slabs (INWALL_D of a tile deep) hugging the tile's outer edge, so the top face
+// reads as a wall cap, not a tile-wide ledge.
+const INWALL_H = 24, INWALL_D = 0.35, INWALL_COL = "#cfbc93", INWALL_CAP = "#7c5a38";
+
 const PAL = {
   bg: "#2b8a4a",
   grassTop: ["#5cbd47", "#54b441", "#63c451", "#4fae3d"],
@@ -827,6 +833,55 @@ export class Renderer {
     ctx.restore();
   }
 
+  // ---- interior wall-face helpers ----
+  // Interiors hang art on the room-facing FACE of the tall far walls: the y=0 row faces the room
+  // with its "left" side, the x=0 column with its "right" side (the projection puts +gy down-left,
+  // +gx down-right). Returns a param mapper (u∈[0,1] across the face, H in z-units up) → screen pt,
+  // so paintings/windows draw skewed onto the wall plane instead of floating over the top. The face
+  // plane sits INWALL_D into the tile (the room side of the thin wall slab).
+  _wallFace(cx, cy, z, side) {
+    const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z, D = INWALL_D;
+    return side === "right"
+      ? (u, H) => [cx + (D - u) * hw, cy + (u - 1 + D) * hh - H * z]
+      : (u, H) => [cx + (u - D) * hw, cy + (u - 1 + D) * hh - H * z];
+  }
+  _faceQuad(pt, u0, H0, u1, H1, fill) {
+    const ctx = this.ctx;
+    const a = pt(u0, H0), b = pt(u1, H0), c = pt(u1, H1), d = pt(u0, H1);
+    ctx.fillStyle = fill;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]);
+    ctx.closePath(); ctx.fill();
+  }
+  // tall far-wall slab (light plaster, clearly lighter than the wood floor, dark cap) — the
+  // backdrop that windows/paintings/sconces mount onto. A thin slab hugging the tile's outer edge
+  // (not a full-tile block, whose top face read as a thick ledge). The room-facing face is
+  // repainted in warm plaster (face() cools side faces toward sky-blue — right for outdoor voxels,
+  // wrong for a lamplit room) with a wood baseboard where it meets the floor.
+  _tallWall(cx, cy, z, side, trim = false) {
+    const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z, o = (1 - INWALL_D) / 2;
+    // trim: at the far corner tile the second (column) slab is SHORTENED to butt against the row
+    // slab instead of overlapping it — the overlap drew the column's cool-tinted side over the
+    // row's warm plaster face, which read as a broken joint
+    const len = trim ? 1 - INWALL_D : 1, lc = trim ? INWALL_D / 2 : 0;
+    let sx, sy, w, d;
+    if (side === "right") { // x=0 column, runs along +gy
+      w = INWALL_D; d = len;
+      sx = cx + (-o - lc) * hw; sy = cy + (-o + lc) * hh;
+    } else {                // y=0 row, runs along +gx
+      w = len; d = INWALL_D;
+      sx = cx + (o + lc) * hw; sy = cy + (-o + lc) * hh;
+    }
+    this.boxR(sx, sy, z, w, d, INWALL_H, INWALL_COL, true);
+    this.boxR(sx, sy - INWALL_H * z, z, w, d, 0.8, INWALL_CAP, true);
+    const pt = this._wallFace(cx, cy, z, side);
+    const u0 = trim ? INWALL_D : 0; // trimmed slab's face starts where the row slab ends
+    const top = pt(u0, INWALL_H), bot = pt(1, 0);
+    const g = this.ctx.createLinearGradient(0, top[1], 0, bot[1]);
+    g.addColorStop(0, "#e6d7b2"); g.addColorStop(1, "#b7a37c");
+    this._faceQuad(pt, u0, 0, 1, INWALL_H, g);
+    this._faceQuad(pt, u0, 0, 1, 2.2, "#7c5a38"); // baseboard
+  }
+
   _prop(cx, cy, z, p, gx, gy) {
     if (p.type === "campfire") {
       const ctx = this.ctx;
@@ -844,54 +899,116 @@ export class Renderer {
       return;
     }
     if (p.type === "wall") {
-      // a low, clean room border (Pokémon-style) instead of a tall raised block; box() bakes the AO gradient + warm-top/cool-side shading
-      const H = p.inner ? 5 : 4; // back wall a touch taller for depth, sides/front lower
-      this.box(cx, cy, z, H, "#b59873", 1, true);          // warm wood-trim border
-      this.box(cx, cy - H * z, z, 0.5, "#7c5a38", 1, true); // slim darker cap along the top edge
+      if (p.inner) { // far walls: full-height backdrop (the (0,0) corner shows both faces)
+        this._tallWall(cx, cy, z, gy === 0 ? "left" : "right");
+        if (gx === 0 && gy === 0) this._tallWall(cx, cy, z, "right", true); // mitered corner joint
+        return;
+      }
+      // near walls: a low thin border slab hugging the OUTER tile edge, so the camera sees in and
+      // the top face doesn't read as a tile-wide ledge. Corner tiles get both slabs.
+      const H = 4, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z, o = (1 - INWALL_D) / 2;
+      const W = this.world || {};
+      const nearY = gy === W.h - 1, nearX = gx === W.w - 1;
+      if (nearY) {
+        this.boxR(cx - o * hw, cy + o * hh, z, 1, INWALL_D, H, "#b59873", true);
+        this.boxR(cx - o * hw, cy + o * hh - H * z, z, 1, INWALL_D, 0.5, "#7c5a38", true);
+      }
+      if (nearX) { // at the near corner tile the column slab is shortened to butt against the row slab (mitre, no overlap)
+        const lc = nearY ? INWALL_D / 2 : 0, dl = nearY ? 1 - INWALL_D : 1;
+        this.boxR(cx + (o + lc) * hw, cy + (o - lc) * hh, z, INWALL_D, dl, H, "#b59873", true);
+        this.boxR(cx + (o + lc) * hw, cy + (o - lc) * hh - H * z, z, INWALL_D, dl, 0.5, "#7c5a38", true);
+      }
+      if (!nearY && !nearX) { // fallback for any non-perimeter wall prop
+        this.box(cx, cy, z, H, "#b59873", 1, true);
+        this.box(cx, cy - H * z, z, 0.5, "#7c5a38", 1, true);
+      }
       return;
     }
     if (p.type === "window") {
-      const ctx = this.ctx, H = 7;
-      this.box(cx, cy, z, H, "#cbb288", 1, true);             // low wall around the window (matches the room border, not a tall block)
-      const wy = cy - 4.5 * z, ww = 8 * z, wh = 5 * z;
-      const g = ctx.createLinearGradient(cx, wy - wh / 2, cx, wy + wh / 2);
-      g.addColorStop(0, "#d4ecf6"); g.addColorStop(1, "#6fa6c4");
-      ctx.fillStyle = g; ctx.fillRect(cx - ww / 2, wy - wh / 2, ww, wh);   // glass
-      ctx.strokeStyle = "#5a4632"; ctx.lineWidth = Math.max(1, 1.4 * z); ctx.strokeRect(cx - ww / 2, wy - wh / 2, ww, wh); // frame
-      ctx.beginPath(); ctx.moveTo(cx, wy - wh / 2); ctx.lineTo(cx, wy + wh / 2); ctx.moveTo(cx - ww / 2, wy); ctx.lineTo(cx + ww / 2, wy); ctx.stroke(); // mullions
-      ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = Math.max(1, 1.6 * z);
-      ctx.beginPath(); ctx.moveTo(cx - ww / 2, wy + wh / 2); ctx.lineTo(cx + ww * 0.1, wy - wh / 2); ctx.stroke(); // reflection streak
+      const ctx = this.ctx;
+      this._tallWall(cx, cy, z, gy === 0 ? "left" : "right");
+      const pt = this._wallFace(cx, cy, z, gy === 0 ? "left" : "right");
+      this._faceQuad(pt, 0.26, 9.2, 0.74, 19.0, "#5a4632");   // frame
+      this._faceQuad(pt, 0.30, 10, 0.70, 18.2, "#8fc0da");    // glass
+      this._faceQuad(pt, 0.30, 14.5, 0.70, 18.2, "#c8e6f2");  // sky-lit upper pane
+      this._faceQuad(pt, 0.48, 10, 0.52, 18.2, "#5a4632");    // vertical mullion
+      this._faceQuad(pt, 0.30, 13.8, 0.70, 14.6, "#5a4632");  // horizontal mullion
+      this._faceQuad(pt, 0.22, 8.4, 0.78, 9.4, "#8a6038");    // sill
+      const s = pt(0.5, 14); // soft daylight spilling in
+      const gl = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], 14 * z);
+      gl.addColorStop(0, "rgba(215,240,255,0.22)"); gl.addColorStop(1, "rgba(215,240,255,0)");
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(s[0], s[1], 14 * z, 0, 7); ctx.fill();
       return;
     }
     if (p.type === "painting") {
       const ctx = this.ctx;
-      this.box(cx, cy, z, 7, "#d8c3a0", 1, true);            // low wall (matches the room border)
-      const py = cy - 4.5 * z, pw = 6 * z, ph = 4.5 * z;
-      ctx.fillStyle = "#8a6038"; ctx.fillRect(cx - pw / 2 - 1.5 * z, py - ph / 2 - 1.5 * z, pw + 3 * z, ph + 3 * z); // frame
-      const g = ctx.createLinearGradient(cx, py - ph / 2, cx, py + ph / 2);
-      g.addColorStop(0, "#7fb6e0"); g.addColorStop(0.6, "#a7d08a"); g.addColorStop(1, "#5a8a4a"); // little landscape
-      ctx.fillStyle = g; ctx.fillRect(cx - pw / 2, py - ph / 2, pw, ph);
-      ctx.fillStyle = "#e8d24a"; ctx.beginPath(); ctx.arc(cx + pw * 0.22, py - ph * 0.2, 1.6 * z, 0, 7); ctx.fill(); // sun
+      this._tallWall(cx, cy, z, gy === 0 ? "left" : "right");
+      const pt = this._wallFace(cx, cy, z, gy === 0 ? "left" : "right");
+      this._faceQuad(pt, 0.24, 9.4, 0.76, 20.0, "#3c2812");   // outer frame (dark, reads against the plaster)
+      this._faceQuad(pt, 0.28, 10.2, 0.72, 19.2, "#8a6038");  // inner frame
+      this._faceQuad(pt, 0.32, 11, 0.68, 18.4, "#8fc2e6");    // sky
+      this._faceQuad(pt, 0.32, 11, 0.68, 14.2, "#5a8a4a");    // meadow
+      this._faceQuad(pt, 0.36, 12.6, 0.55, 15.4, "#79aa60");  // hill
+      const s = pt(0.60, 16.6);
+      ctx.fillStyle = "#f0d84a"; ctx.beginPath(); ctx.arc(s[0], s[1], 1.6 * z, 0, 7); ctx.fill(); // sun
       return;
     }
     if (p.type === "lamp") {
       const ctx = this.ctx;
-      this.box(cx, cy, z, 7, "#cbb288", 1, true);            // low wall (matches the room border)
       const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 5);
-      const gy = cy - 4.5 * z, gl = ctx.createRadialGradient(cx, gy, 0, cx, gy, 12 * z);
+      if (gy === 0 || gx === 0) { // on a far wall -> mounted sconce
+        this._tallWall(cx, cy, z, gy === 0 ? "left" : "right");
+        const pt = this._wallFace(cx, cy, z, gy === 0 ? "left" : "right");
+        this._faceQuad(pt, 0.44, 12, 0.56, 13.2, "#5a4632");  // bracket plate
+        this._faceQuad(pt, 0.475, 13.2, 0.525, 15, "#5a4632"); // stem
+        const s = pt(0.5, 16);
+        const gl = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], 12 * z);
+        gl.addColorStop(0, `rgba(255,214,140,${0.5 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
+        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(s[0], s[1], 12 * z, 0, 7); ctx.fill(); // warm glow
+        ctx.fillStyle = "#ffe7a8"; ctx.beginPath(); ctx.arc(s[0], s[1], 2.2 * z, 0, 7); ctx.fill(); // flame
+        return;
+      }
+      // freestanding lamp post (church nave sconces, altar candles)
+      this._shadow(cx, cy, z, 5);
+      this.box(cx, cy, z, 12, "#5a4632", 0.16, true);          // post
+      this.box(cx, cy - 12 * z, z, 3, "#8a6038", 0.3, true);   // lantern housing
+      const ly = cy - 14 * z;
+      const gl = ctx.createRadialGradient(cx, ly, 0, cx, ly, 12 * z);
       gl.addColorStop(0, `rgba(255,214,140,${0.5 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
-      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, gy, 12 * z, 0, 7); ctx.fill(); // warm glow
-      this.box(cx, cy - 5 * z, z, 2, "#5a4632", 0.3, true);   // bracket
-      ctx.fillStyle = "#ffe7a8"; ctx.beginPath(); ctx.arc(cx, gy, 2.4 * z, 0, 7); ctx.fill(); // flame/bulb
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, ly, 12 * z, 0, 7); ctx.fill(); // warm glow
+      ctx.fillStyle = "#ffe7a8"; ctx.beginPath(); ctx.arc(cx, ly, 2.2 * z, 0, 7); ctx.fill(); // flame
       return;
     }
     if (p.type === "table") {
-      this.box(cx, cy, z, 8, "#8a5e34", 0.5, true);
-      this.box(cx, cy - 8 * z, z, 2, "#a8763f", 0.6, true);
+      this._shadow(cx, cy, z, 9);
+      const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+      // four corner legs (back first — painter's order), then the overhanging top; visible legs
+      // under the overhang are what make it read "table", not "floating slab"
+      for (const [dx, dy] of [[-0.26, -0.26], [0.26, -0.26], [-0.26, 0.26], [0.26, 0.26]])
+        this.box(cx + (dx - dy) * hw, cy + (dx + dy) * hh, z, 6, "#6e4a26", 0.11, true);
+      this.boxR(cx, cy - 6 * z, z, 0.9, 0.9, 1.6, "#a8763f", true);
       return;
     }
     if (p.type === "rug") {
-      this.flat(cx, cy, z, p.color || "#b5564a", p.edge || "rgba(120,40,30,0.5)", 0.86); // per-room carpet colours (bank blue / apothecary purple / smithy slate)
+      if (p.big) { // one large oval rug spanning ~2 tiles (replaces the old pair of offset diamond tiles that read as a glitch)
+        const ctx = this.ctx, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+        // anchored on the UP-LEFT tile of the pair and extended down-right, so the painter's
+        // depth-sort draws players standing on either tile after (on top of) the rug
+        const mx = cx + hw / 2, my = cy + hh / 2;
+        const oval = (r, fill) => {
+          ctx.save(); ctx.translate(mx, my); ctx.scale(1, TILE_H / TILE_W);
+          ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        };
+        oval(1.5 * hw * 0.62, p.edge2 || "#7a2c24");   // border ring
+        oval(1.5 * hw * 0.54, p.color || "#a8443a");   // body
+        oval(1.5 * hw * 0.30, p.color2 || "#c9705f");  // centre medallion
+        return;
+      }
+      // single tile / runner segment: bordered inset mat (border as a fill, not a stroke, so a
+      // runner line of these reads as deliberate mats rather than misaligned floor decals)
+      this.flat(cx, cy, z, p.edge || "rgba(120,40,30,0.9)", null, 0.84);
+      this.flat(cx, cy, z, p.color || "#b5564a", null, 0.66);
       return;
     }
     if (p.type === "mat") {
@@ -914,9 +1031,18 @@ export class Renderer {
     }
     if (p.type === "shelf") {
       this._shadow(cx, cy, z, 8);
-      this.box(cx, cy, z, 22, "#6b4a2a", 0.85, true);           // tall cabinet
-      const ctx = this.ctx, cols = ["#d23b32", "#3a9ad8", "#e8c33a", "#5fb84a", "#c98ce0"];
-      for (let r = 0; r < 3; r++) for (let cI = 0; cI < 3; cI++) { ctx.fillStyle = cols[(r * 3 + cI) % cols.length]; ctx.fillRect(cx - 6 * z + cI * 4 * z, cy - (6 + r * 6) * z, 3 * z, 3 * z); } // goods
+      this.box(cx, cy, z, 22, "#5a3e22", 0.85, true);           // tall cabinet carcass
+      // wares live ON the room-facing face, skewed with it — not as flat screen-space squares
+      // straddling the corner (those read as a floating UI grid, not stocked shelves)
+      const s = 0.85, shw = (TILE_W / 2) * z * s, shh = (TILE_H / 2) * z * s;
+      const pt = (u, H) => [cx - shw + u * shw, cy + u * shh - H * z];
+      this._faceQuad(pt, 0.07, 2.5, 0.93, 20.5, "#3c2812");     // recessed interior
+      const cols = ["#d23b32", "#3a9ad8", "#e8c33a", "#5fb84a", "#c98ce0"];
+      for (let r = 0; r < 3; r++) {
+        const b = 3.4 + r * 5.8;
+        this._faceQuad(pt, 0.07, b, 0.93, b + 0.8, "#8a5e34"); // shelf board
+        for (let c = 0; c < 3; c++) this._faceQuad(pt, 0.16 + c * 0.26, b + 0.8, 0.34 + c * 0.26, b + 4.2, cols[(r * 3 + c) % cols.length]); // goods on the board
+      }
       return;
     }
     if (p.type === "rack") {
@@ -952,21 +1078,31 @@ export class Renderer {
       return;
     }
     if (p.type === "crate") {
+      // near-cube proportions (a 0.66-tile-wide, 8z-tall box read as a flat slab)
       this._shadow(cx, cy, z, 6);
-      this.box(cx, cy, z, 8, "#9c7142", 0.66, true);
-      const ctx = this.ctx; ctx.strokeStyle = "rgba(70,48,26,0.7)"; ctx.lineWidth = Math.max(1, z); ctx.strokeRect(cx - 4 * z, cy - 7 * z, 8 * z, 6 * z);
+      this.box(cx, cy, z, 9, "#9c7142", 0.42, true);
+      // lid: inset diamond outline on the top face (iso-correct, not a screen-space square)
+      const ctx = this.ctx, lrx = 0.3 * (TILE_W / 2) * z, lry = 0.3 * (TILE_H / 2) * z, ty = cy - 9 * z;
+      ctx.strokeStyle = "rgba(70,48,26,0.7)"; ctx.lineWidth = Math.max(1, z);
+      ctx.beginPath(); ctx.moveTo(cx, ty - lry); ctx.lineTo(cx + lrx, ty); ctx.lineTo(cx, ty + lry); ctx.lineTo(cx - lrx, ty); ctx.closePath(); ctx.stroke();
       return;
     }
     if (p.type === "barrel") {
+      // barrel proportions: taller than wide, bulging middle, hoops at the seams
+      // (a 0.6-tile-wide, 9z-tall box read as a slab with an "8" floating on top)
       this._shadow(cx, cy, z, 6);
-      this.box(cx, cy, z, 9, "#8a5e34", 0.6, true);
-      const ctx = this.ctx; ctx.strokeStyle = "#5a3a1c"; ctx.lineWidth = Math.max(1, 1.2 * z);
-      for (const yy of [-2, -6]) { ctx.beginPath(); ctx.ellipse(cx, cy + yy * z, 5 * z, 2.2 * z, 0, 0, 7); ctx.stroke(); }
+      this.box(cx, cy, z, 2.5, "#6e4a26", 0.30, true);            // base
+      this.box(cx, cy - 2.5 * z, z, 6, "#8a5e34", 0.36, true);    // bulging middle
+      this.box(cx, cy - 8.5 * z, z, 2.5, "#6e4a26", 0.30, true);  // top rim
+      const ctx = this.ctx, brx = 0.34 * (TILE_W / 2) * z, bry = 0.34 * (TILE_H / 2) * z;
+      ctx.strokeStyle = "#3f2c16"; ctx.lineWidth = Math.max(1, 1.2 * z);
+      for (const yy of [-2.5, -8.5]) { ctx.beginPath(); ctx.ellipse(cx, cy + yy * z, brx, bry, 0, 0, 7); ctx.stroke(); } // iron hoops around the seams
       return;
     }
     if (p.type === "chair") {
-      this.box(cx, cy, z, 5, "#7a5230", 0.4, true);            // seat
-      this.box(cx, cy - 5 * z, z, 5, "#8a5e34", 0.34, true);   // back
+      this._shadow(cx, cy, z, 5);
+      this.box(cx, cy, z, 5, "#6e4626", 0.4, true);            // seat (darker than the floor)
+      this.box(cx - 4 * z, cy - 7 * z, z, 7, "#7d5730", 0.3, true); // backrest offset to the rear corner -> an L silhouette, not a stack of cubes
       return;
     }
     if (p.type === "cauldron") { // the apothecary's bubbling brew — iron pot, green surface, rising bubbles
@@ -1003,6 +1139,7 @@ export class Renderer {
       return;
     }
     if (p.type === "plant") {
+      this._shadow(cx, cy, z, 5);
       this.box(cx, cy, z, 4, "#9a5a30", 0.34, true);           // pot
       this.box(cx, cy - 4 * z, z, 6, "#3f9a34", 0.42, true);   // foliage
       this.box(cx - 2 * z, cy - 7 * z, z, 3, "#54b441", 0.3, true);
@@ -1225,9 +1362,11 @@ export class Renderer {
 
   _bed(cx, cy, z) {
     this._shadow(cx, cy, z, 15);
-    this.box(cx, cy, z, 5, "#7a4f33", 0.92, true);
-    this.box(cx, cy - 5 * z, z, 4, "#c23b3b", 0.8);
-    this.box(cx - 9 * z, cy - 9 * z, z, 4, "#e6e2d2", 0.32, true);
+    this.box(cx, cy, z, 5, "#5f3d24", 0.92, true);                 // frame (darker than the floor)
+    this.box(cx - 13 * z, cy - 7 * z, z, 9, "#4e3018", 0.36, true); // headboard behind the pillow
+    this.box(cx, cy - 5 * z, z, 4, "#c23b3b", 0.8);                 // mattress + red blanket
+    this.box(cx + 5 * z, cy - 7 * z, z, 2.4, "#a03232", 0.5);       // folded blanket band lying ON the mattress at the foot
+    this.box(cx - 9 * z, cy - 9 * z, z, 4, "#e6e2d2", 0.32, true);  // pillow
   }
 
   _bin(cx, cy, z) {

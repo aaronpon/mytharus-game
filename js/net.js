@@ -174,6 +174,7 @@ export class Net {
     room.onMessage("event", (m) => { if (this.onEvent) this.onEvent(m); }); // room-wide world events, e.g. {kind:"bloodmoon", until}
     room.onMessage("leaderboard", (m) => { if (this.onLeaderboard) this.onLeaderboard(m.rows || []); });
     room.onMessage("youare", (m) => { if (this.onYouAre) this.onYouAre(m); }); // wallet identity + whether to prompt for a username
+    room.onMessage("authfail", () => { if (this.onAuthFail) this.onAuthFail(); }); // the join carried a token the server rejected -> stored session is dead (re-login required)
     room.onMessage("username_err", (m) => { if (this.onUsernameErr) this.onUsernameErr(m); });
     room.onMessage("spin", (m) => { if (this.onSpin) this.onSpin(m); });
     room.onMessage("online", (m) => { if (this.onOnline) this.onOnline(m.names || []); });

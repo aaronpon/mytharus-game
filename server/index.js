@@ -7,7 +7,7 @@ import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
 import { CROPS, FISH, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap, CHURCH_ALTAR } from "../js/world.js";
 import * as store from "./store.js";
-import { verify } from "./token.js";
+import { verify, sign } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
 import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
 import * as ge from "./exchange.js";
@@ -1475,12 +1475,17 @@ class MytharusRoom extends Room {
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
-      client.send("youare", { addr: authed, username: acct.inv.username || null }); // wallet identity; client prompts for a username on first join (username null)
+      client.send("youare", { addr: authed, username: acct.inv.username || null, token: sign(authed) }); // wallet identity + a FRESH token (sliding session: every authed join/map-switch renews the 12h TTL, so an active player never expires mid-session); client prompts for a username on first join (username null)
       if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // admin flag + tile/building edits + already-depleted resource nodes (so a joiner sees stumps)
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
       p.coins = 0; // guests have no economy (can't buy/sell/persist)
+      // A token WAS presented but failed verification (expired, or signed with a pre-restart secret).
+      // Without this signal the client's stored session still looks valid (it can only check the
+      // expiry, not the signature) and the player silently plays as a guest until the first
+      // account-gated action fails ("Log in to trade"). Tell them the session is dead instead.
+      if (options.token) client.send("authfail", {});
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
       if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // guests see edits + depleted nodes, can't make them
     }

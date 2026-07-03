@@ -1,7 +1,7 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=122";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=123";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=112";
-import { Net } from "./net.js?v=118";
+import { Renderer } from "./render.js?v=113";
+import { Net } from "./net.js?v=119";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -636,6 +636,23 @@ function showConnLost(mode) {
   connEl.style.display = "flex";
 }
 function hideConnLost() { connLost = false; if (connEl) connEl.style.display = "none"; }
+// The server rejected our stored token at join (expired, or the server's signing secret rotated) —
+// we're connected but as a GUEST: no account, no economy, "Log in to trade" everywhere. The client
+// can't detect this itself (it can only read the token's expiry, not verify the signature), so this
+// is driven by the server's "authfail" message. Clear the dead session and force a re-login.
+function showSessionExpired() {
+  clearAuth();
+  connLost = true; // pause the world — playing on as an anonymous guest would just lose progress
+  if (!connEl) {
+    connEl = document.createElement("div");
+    connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.74);color:#e8ecdd;font:600 19px Cinzel, serif;text-align:center;backdrop-filter:blur(2px)";
+    document.body.appendChild(connEl);
+  }
+  connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">🔑</div>Session expired<br><span style="font:400 14px Cinzel, serif;opacity:.82">Your login is no longer valid — sign in again to trade and keep progress</span><br><button id="conn-relogin" style="margin-top:14px;padding:9px 22px;font:700 15px Cinzel, serif;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:8px;cursor:pointer">Log in</button></div>`;
+  const rb = connEl.querySelector("#conn-relogin");
+  if (rb) rb.onclick = () => location.reload(); // auth is cleared -> the reload lands on the login screen
+  connEl.style.display = "flex";
+}
 
 addEventListener("keydown", (e) => {
   if (dialogOpen) { // NPC dialog captures input: space/enter advances, Esc closes
@@ -2178,7 +2195,8 @@ if (unameInput) unameInput.addEventListener("keydown", (e) => { if (e.key === "E
 async function beginGame(name, token) {
   username = (name || "farmer").slice(0, 16);
   // wire net callbacks BEFORE connecting
-  net.onYouAre = (d) => { if (d && d.username) { username = String(d.username).slice(0, 16); if (typeof player !== "undefined") player.name = username; hideUnameModal(); } else { showUnameModal(); } }; // first join with no username -> prompt
+  net.onYouAre = (d) => { if (d && d.token && d.addr) saveAuth(d.token, d.addr); if (d && d.username) { username = String(d.username).slice(0, 16); if (typeof player !== "undefined") player.name = username; hideUnameModal(); } else { showUnameModal(); } }; // store the server-refreshed token (sliding 12h session), then: first join with no username -> prompt
+  net.onAuthFail = () => showSessionExpired(); // stored token rejected at join -> we're a guest; force a clean re-login
   net.onUsernameErr = (e) => { if (unameErr) unameErr.textContent = (e && e.error) || "Try another name"; };
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);

@@ -634,7 +634,7 @@ const INTERIOR_FURNISH = {
   house: [ // cosy home: dining nook + dresser, bookshelf, centre rug, pantry corner (bed added separately at 2,1)
     ["window", 2, 0], ["painting", 4, 0], ["lamp", 6, 0],
     ["table", 5, 1], ["chair", 6, 1], ["chair", 5, 2], ["shelf", 7, 1],
-    ["rug", 3, 3], ["rug", 4, 3],
+    ["rug", 3, 3, { big: true }], // one large oval rug spanning (3,3)-(4,3); anchored up-left so depth-sort keeps players on top
     ["plant", 1, 3], ["crate", 1, 4], ["barrel", 1, 5],
   ],
   store: [ // general store: stocked shelves behind a teller counter line, crates + barrels of goods
@@ -688,8 +688,11 @@ export function makeInterior(kind = "house", face = "sw") {
   const spawnInside = east ? { x: w - 2, y: h >> 1 } : { x: w >> 1, y: h - 2 }; // 1 tile inside the doorway
   const put = (x, y, t, extra) => { props[idx(x, y)] = Object.assign({ type: t }, extra); };
 
+  // inner = the two FAR edges (y=0 row + x=0 column) — rendered as tall backdrop walls the art
+  // hangs on; the two near edges stay low so the camera sees into the room. The y-loop starts at 1
+  // so it doesn't downgrade the (w-1, 0) corner the x-loop already marked tall.
   for (let x = 0; x < w; x++) { props[idx(x, 0)] = { type: "wall", inner: true }; props[idx(x, h - 1)] = { type: "wall" }; }
-  for (let y = 0; y < h; y++) { props[idx(0, y)] = { type: "wall" }; props[idx(w - 1, y)] = { type: "wall" }; }
+  for (let y = 1; y < h; y++) { props[idx(0, y)] = { type: "wall", inner: true }; props[idx(w - 1, y)] = { type: "wall" }; }
   // furnish the room from the per-kind layout (see INTERIOR_FURNISH above)
   for (const f of INTERIOR_FURNISH[kind] || INTERIOR_FURNISH.house) put(f[1], f[2], f[0], f[3]);
   put(exit.x, exit.y, "mat"); // doorway out (overwrites the wall segment; placed AFTER furnishing so nothing covers it)
