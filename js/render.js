@@ -17,7 +17,7 @@ const HOUSE_THEME = {
   store:   { wall: "#e4cc9c", wallR: "#c6aa74", base: "#a78a58", roof: "#2e3330", roofR: "#3a423c", roofE: "#232824", door: "#6a4a28", trim: "#fff0d0", glass: "#ffd97a", post: "#d8c089", sign: "store", awning: ["#2c6c38", "#fff0d0"], finial: "#e6c64e", flat: true, winStyle: "tall" },
   armory:  { wall: "#9aa0a6", wallR: "#7b8187", base: "#5d6368", roof: "#33363c", roofR: "#3e4248", roofE: "#26282c", door: "#3a3a40", trim: "#c4c8cc", glass: "#ffd27a", post: "#abb1b7", sign: "armory", awning: ["#36393e", "#c4c8cc"], finial: "#c4c8cc", flat: true, winStyle: "tall" },
   apothecary: { wall: "#b9c8a4", wallR: "#99a986", base: "#6d7c5e", roof: "#3a3046", roofR: "#463a54", roofE: "#2c2436", door: "#4a3a5c", trim: "#ece4cc", glass: "#c8f0a0", post: "#c4cfae", sign: "apothecary", awning: ["#5a3a7c", "#ece4cc"], finial: "#b88ae0", flat: true, winStyle: "square" }, // the Potions Master's herbalist shop — sage walls, plum roof, glowing green glass
-  church:  { wall: "#c9cbd2", wallR: "#a7aab2", base: "#7c7f88", roof: "#3a4152", roofR: "#2f3543", roofE: "#242935", door: "#5a4326", trim: "#e8e2d0", glass: "#a8c8f0", post: "#d6d8dc", sign: "church", finial: "#e6c64e", cross: true, arch: true, winStyle: "tall" }, // grey stone chapel — slate hip roof, gilded rooftop cross, tall arched blue-glass windows
+  church:  { wall: "#c9cbd2", wallR: "#a7aab2", base: "#7c7f88", roof: "#3a4152", roofR: "#2f3543", roofE: "#242935", door: "#5a4326", trim: "#e8e2d0", glass: "#a8c8f0", post: "#d6d8dc", sign: "church", finial: "#e6c64e", spire: true, arch: true, winStyle: "tall" }, // grey stone temple — slate hip roof, belfry + tapering spire with a gilded orb (no cross), tall arched blue-glass windows, lunette over the door
   lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#30522d", "#caa45a"], winStyle: "square" },
   hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#ffcf6a", post: "#8a7e64", winStyle: "wide" },
 };
@@ -1119,14 +1119,18 @@ export class Renderer {
       for (let i = 0; i < 3; i++) { const ph = (t * 1.4 + i * 0.8 + gx) % 2; ctx.beginPath(); ctx.arc(cx + (i - 1) * 2.6 * z, cy - (8 + ph * 5 + bob) * z, (1.5 - ph * 0.5) * z, 0, 7); ctx.fill(); } // bubbles float up + shrink
       return;
     }
-    if (p.type === "altar") { // the church altar — tiered stone block, gold cross on the face, twin flickering candles (pray here to recharge)
+    if (p.type === "altar") { // the temple altar — tiered stone block, gilded sun-disc on the face, twin flickering candles (pray here to recharge)
       const ctx = this.ctx;
       this._shadow(cx, cy, z, 10);
       this.box(cx, cy, z, 4, "#6e7178", 1.15, true);             // stone plinth
       this.box(cx, cy - 4 * z, z, 6, "#8a8e96", 0.95, true);     // altar body
       this.box(cx, cy - 10 * z, z, 1.6, "#a8acb4", 1.2, true);   // pale slab top
       ctx.fillStyle = "#e8e2d0"; ctx.fillRect(cx - 2.2 * z, cy - 11.4 * z, 4.4 * z, 8 * z); // cloth runner draped down the front
-      ctx.fillStyle = "#e6c64e"; ctx.fillRect(cx - 0.8 * z, cy - 10 * z, 1.6 * z, 5.2 * z); ctx.fillRect(cx - 2 * z, cy - 8.6 * z, 4 * z, 1.4 * z); // gold cross on the runner
+      // gilded sun-disc with rays on the runner (temple iconography — no cross)
+      const ay = cy - 8 * z;
+      ctx.fillStyle = "#e6c64e"; ctx.beginPath(); ctx.arc(cx, ay, 1.7 * z, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#e6c64e"; ctx.lineWidth = Math.max(1, 0.8 * z);
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 2.4 * z, ay + Math.sin(a) * 2.4 * z); ctx.lineTo(cx + Math.cos(a) * 3.5 * z, ay + Math.sin(a) * 3.5 * z); ctx.stroke(); }
       const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 6 + gx); // candle flames flicker (matches the lamp/forge idiom)
       for (const off of [-5, 5]) {
         const kx = cx + off * z, ky = cy - 15 * z;
@@ -1588,6 +1592,14 @@ export class Renderer {
     ctx.fillStyle = th.door; this._quad(iL, iR, up(iR, doorH), up(iL, doorH));
     ctx.fillStyle = "rgba(0,0,0,0.22)"; const p0 = up(iL, doorH * 0.52), p1 = up(iR, doorH * 0.52); this._quad(lerp(iL, iR, 0.22), lerp(iL, iR, 0.78), lerp(p0, p1, 0.78), lerp(p0, p1, 0.22));
     ctx.fillStyle = th.trim; const kn = up(iR, doorH * 0.5); ctx.fillRect(kn.x - 2.4 * z, kn.y - 1.2 * z, 2.4 * z, 2.4 * z);
+    if (th.spire) { // temple: a lunette (half-round spoked window) over the door — reads "place of worship" without a cross
+      const lb0 = up(dL, doorH + 4), lb1 = up(dR, doorH + 4), lm = lerp(lb0, lb1, 0.5);
+      const lhw = Math.hypot(lb1.x - lb0.x, lb1.y - lb0.y) / 2;
+      ctx.fillStyle = th.trim;  ctx.beginPath(); ctx.ellipse(lm.x, lm.y, lhw * 0.9, lhw * 0.7, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();  // stone ring
+      ctx.fillStyle = th.glass; ctx.beginPath(); ctx.ellipse(lm.x, lm.y, lhw * 0.68, lhw * 0.52, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill(); // glass
+      ctx.strokeStyle = th.door; ctx.lineWidth = Math.max(1, z * 0.9); // radiating spokes
+      for (const a of [Math.PI * 1.17, Math.PI * 1.5, Math.PI * 1.83]) { ctx.beginPath(); ctx.moveTo(lm.x, lm.y); ctx.lineTo(lm.x + Math.cos(a) * lhw * 0.68, lm.y + Math.sin(a) * lhw * 0.52); ctx.stroke(); }
+    }
     // (awning moved to _houseAwning — drawn as a LATER depth pass so it correctly occludes a
     //  character standing on the door-front tile, which sits under the overhang)
     // roof — eave corners (rW/rS/rE/rN) shared by both styles; finials sit on these
@@ -1623,14 +1635,26 @@ export class Renderer {
       ctx.strokeStyle = rgbScale(face(th.roof, "top"), 1.2); ctx.lineWidth = Math.max(1.4, 1.8 * z); // bright hip ridges from the apex
       ctx.beginPath(); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rS.x, rS.y); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rW.x, rW.y); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
       ctx.strokeStyle = th.trim; ctx.lineWidth = Math.max(1.5, 1.6 * z); ctx.beginPath(); ctx.moveTo(rW.x, rW.y); ctx.lineTo(rS.x, rS.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
-      if (th.cross) { // church steeple: a slate stub at the apex carrying a tall gilded cross
-        ctx.fillStyle = th.roofE; ctx.fillRect(apex.x - 2.4 * z, apex.y - 8 * z, 4.8 * z, 9 * z);           // steeple stub
-        ctx.fillStyle = th.roofR; ctx.fillRect(apex.x - 3 * z, apex.y - 9.4 * z, 6 * z, 1.8 * z);           // stub cap
-        ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = Math.max(1, z);
-        ctx.strokeRect(apex.x - 1.4 * z, apex.y - 26 * z, 2.8 * z, 17.5 * z); ctx.strokeRect(apex.x - 6 * z, apex.y - 22 * z, 12 * z, 2.8 * z); // dark outline so the gold reads at distance
-        ctx.fillStyle = "#e6c64e"; ctx.fillRect(apex.x - 1.4 * z, apex.y - 26 * z, 2.8 * z, 17.5 * z);      // vertical beam
-        ctx.fillRect(apex.x - 6 * z, apex.y - 22 * z, 12 * z, 2.8 * z);                                     // crossbar
-        ctx.fillStyle = "#fff2c0"; ctx.fillRect(apex.x - 1.4 * z, apex.y - 26 * z, 1.1 * z, 17.5 * z);      // sunlit edge highlight
+      if (th.spire) { // temple steeple: a stone belfry tower straddling the apex + a tall tapering spire with a gilded orb (no cross) — sized against the big foot-4 roof so it commands the silhouette
+        // belfry tower: two visible faces (lit left, shaded right) like a tiny building
+        ctx.fillStyle = th.wall;  ctx.beginPath(); ctx.moveTo(apex.x - 9 * z, apex.y - 26 * z); ctx.lineTo(apex.x, apex.y - 22 * z); ctx.lineTo(apex.x, apex.y + 4 * z); ctx.lineTo(apex.x - 9 * z, apex.y - 0.5 * z); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = th.wallR; ctx.beginPath(); ctx.moveTo(apex.x + 9 * z, apex.y - 26 * z); ctx.lineTo(apex.x, apex.y - 22 * z); ctx.lineTo(apex.x, apex.y + 4 * z); ctx.lineTo(apex.x + 9 * z, apex.y - 0.5 * z); ctx.closePath(); ctx.fill();
+        // arched bell openings, one per face
+        const bellArch = (mx, my) => { ctx.fillStyle = "#12161f"; ctx.beginPath(); ctx.arc(mx, my, 2.6 * z, Math.PI, 0); ctx.lineTo(mx + 2.6 * z, my + 6 * z); ctx.lineTo(mx - 2.6 * z, my + 6 * z); ctx.closePath(); ctx.fill(); };
+        bellArch(apex.x - 4.5 * z, apex.y - 16 * z); bellArch(apex.x + 4.5 * z, apex.y - 16 * z);
+        ctx.fillStyle = "#e6c64e"; ctx.beginPath(); ctx.arc(apex.x - 4.5 * z, apex.y - 13.5 * z, 1.5 * z, 0, 7); ctx.fill(); // gold bells in the openings
+        ctx.beginPath(); ctx.arc(apex.x + 4.5 * z, apex.y - 13.5 * z, 1.5 * z, 0, 7); ctx.fill();
+        // belfry cornice
+        ctx.fillStyle = th.trim; ctx.beginPath(); ctx.moveTo(apex.x - 10.4 * z, apex.y - 26.5 * z); ctx.lineTo(apex.x, apex.y - 22 * z); ctx.lineTo(apex.x + 10.4 * z, apex.y - 26.5 * z); ctx.lineTo(apex.x + 10.4 * z, apex.y - 29 * z); ctx.lineTo(apex.x, apex.y - 24.5 * z); ctx.lineTo(apex.x - 10.4 * z, apex.y - 29 * z); ctx.closePath(); ctx.fill();
+        // tall tapering slate spire
+        ctx.strokeStyle = "rgba(0,0,0,0.3)"; ctx.lineWidth = Math.max(1, z);
+        ctx.beginPath(); ctx.moveTo(apex.x - 9.6 * z, apex.y - 28 * z); ctx.lineTo(apex.x, apex.y - 62 * z); ctx.lineTo(apex.x + 9.6 * z, apex.y - 28 * z); ctx.closePath();
+        ctx.fillStyle = th.roof; ctx.fill(); ctx.stroke();
+        ctx.fillStyle = hexScale(th.roof, 1.3); ctx.beginPath(); ctx.moveTo(apex.x - 9.6 * z, apex.y - 28 * z); ctx.lineTo(apex.x, apex.y - 62 * z); ctx.lineTo(apex.x - 1 * z, apex.y - 28 * z); ctx.closePath(); ctx.fill(); // sunlit spire face
+        // gilded orb finial at the tip
+        ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.beginPath(); ctx.arc(apex.x, apex.y - 65 * z, 3 * z, 0, 7); ctx.stroke(); // dark ring so the gold reads at distance
+        ctx.fillStyle = "#e6c64e"; ctx.beginPath(); ctx.arc(apex.x, apex.y - 65 * z, 3 * z, 0, 7); ctx.fill();
+        ctx.fillStyle = "#fff2c0"; ctx.beginPath(); ctx.arc(apex.x - 1 * z, apex.y - 66 * z, 1.1 * z, 0, 7); ctx.fill(); // highlight
       }
     }
     // decorative corner finials (capped posts at the front roof corners; sit on the parapet if flat)
@@ -1639,8 +1663,8 @@ export class Renderer {
       ctx.fillStyle = th.post; ctx.fillRect(fb.x - 1.6 * z, fb.y - 10 * z, 3.2 * z, 10 * z);
       ctx.fillStyle = th.finial; ctx.beginPath(); ctx.arc(fb.x, fb.y - 10.5 * z, 2.2 * z, 0, 7); ctx.fill();
     }
-    // chimney (homes only; flat-roofed shops don't get one — and the church's apex carries a cross instead)
-    if (!th.flat && !th.cross) { const cb = up(sp(x0 + 0.2, y0 + 0.2), wallH + 6); ctx.fillStyle = th.base; ctx.fillRect(cb.x - 2.4 * z, cb.y - 4 * z, 5 * z, 13 * z); ctx.fillStyle = th.roofE; ctx.fillRect(cb.x - 3 * z, cb.y - 5 * z, 6.2 * z, 2.4 * z); }
+    // chimney (homes only; flat-roofed shops don't get one — and the temple's apex carries the spire instead)
+    if (!th.flat && !th.spire) { const cb = up(sp(x0 + 0.2, y0 + 0.2), wallH + 6); ctx.fillStyle = th.base; ctx.fillRect(cb.x - 2.4 * z, cb.y - 4 * z, 5 * z, 13 * z); ctx.fillStyle = th.roofE; ctx.fillRect(cb.x - 3 * z, cb.y - 5 * z, 6.2 * z, 2.4 * z); }
     // accents
     if (th.flowers) { const fb = up(sp(x0 + 0.47, y1 + 0.5), 9); ctx.fillStyle = "#6a4a28"; ctx.fillRect(fb.x - 6 * z, fb.y, 12 * z, 3 * z); for (let i = 0; i < 4; i++) { ctx.fillStyle = ["#e0506a", "#f0c84a", "#d23b8a", "#fff"][i]; ctx.beginPath(); ctx.arc(fb.x - 4.5 * z + i * 3 * z, fb.y - 1 * z, 1.5 * z, 0, 7); ctx.fill(); } }
     // shop sign — a board mounted FLAT on the wall above the door (perspective-correct), with a label
@@ -1650,7 +1674,7 @@ export class Renderer {
       const b0 = up(sL, sb), b1 = up(sR, sb), q0 = up(sL, st), q1 = up(sR, st);
       ctx.fillStyle = "#2a1d11"; this._quad(lerp(b0, b1, -0.05), lerp(b0, b1, 1.05), lerp(q0, q1, 1.05), lerp(q0, q1, -0.05)); // frame
       ctx.fillStyle = "#ece0c4"; this._quad(b0, b1, q1, q0); // cream board
-      const label = { bank: "BANK", store: "SHOP", armory: "ARMS", apothecary: "POTIONS", church: "CHURCH" }[th.sign] || "SHOP";
+      const label = { bank: "BANK", store: "SHOP", armory: "ARMS", apothecary: "POTIONS", church: "TEMPLE" }[th.sign] || "SHOP";
       // draw the label SHEARED into the board parallelogram so it slants with the wall (top-left=q0)
       const ux = q1.x - q0.x, uy = q1.y - q0.y, dvx = b0.x - q0.x, dvy = b0.y - q0.y;
       const Wpx = Math.hypot(ux, uy) || 1, Hpx = Math.hypot(dvx, dvy) || 1;

@@ -6,16 +6,29 @@
 <script type="module">
 import { Renderer } from "./js/render.js?v=78";
 import { Camera } from "./js/iso.js?v=78";
-import { makeInterior } from "./js/world.js?v=78";
-const kind = new URLSearchParams(location.search).get("kind") || "house";
-const world = makeInterior(kind, "sw");
+import { makeInterior, World } from "./js/world.js?v=78";
+const q = new URLSearchParams(location.search);
+const kind = q.get("kind") || "house";
+// ?building=<model> renders the outdoor WORLD centred on that building (exterior art);
+// otherwise the named interior is rendered as before.
+const bld = q.get("building");
+let world, look;
+if (bld) {
+  world = new World(108, 108, 1337); // same size+seed as the game client
+  const b = (world.houses || []).find((h) => h.model === bld) || { x: world.spawn.x, y: world.spawn.y, foot: 2 };
+  look = { x: b.x + (b.foot || 3) / 2, y: b.y + (b.foot || 3) / 2 - 1 };
+} else {
+  world = makeInterior(kind, "sw");
+  look = { x: world.w / 2 - 0.5, y: world.h / 2 - 0.7 };
+}
 const canvas = document.getElementById("c");
 const r = new Renderer(canvas);
 const cam = new Camera();
-cam.zoom = Number(new URLSearchParams(location.search).get("zoom")) || 1.7;
+cam.zoom = Number(q.get("zoom")) || 1.7;
 r.resize(cam);
-cam.follow(world.w / 2 - 0.5, world.h / 2 - 0.7);
+cam.follow(look.x, look.y);
 const player = { gx: 4, gy: 4, tx: 4, ty: 4, fromx: 4, fromy: 4, moveT: 0, stepDist: 1, facing: 0, moving: false, animT: 0, name: "farmer", health: 100, maxHealth: 100 };
-const env = { inside: true, now: 1.2, tNow: 1200, ambient: { a: 0 }, selfName: "farmer", chatBubbles: new Map(), remotePlayers: [], mobs: [], particles: [], floaters: [] };
+const env = { inside: !bld, now: 1.2, tNow: 1200, ambient: { a: 0 }, selfName: "farmer", chatBubbles: new Map(), remotePlayers: [], mobs: [], particles: [], floaters: [] };
+if (bld) { player.gx = look.x; player.gy = look.y + 4; player.tx = player.gx; player.ty = player.gy; player.fromx = player.gx; player.fromy = player.gy; }
 try { r.draw(world, cam, player, env); window.__ok = true; } catch (e) { window.__err = String((e && e.stack) || e); }
 </script></body></html>

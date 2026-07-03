@@ -4,7 +4,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import { verifyMessage } from "viem";
-import { sign } from "./token.js";
+import { sign, verify } from "./token.js";
 
 // Domains we accept in the SIWE message (anti-phishing: a malicious site signs for ITS own
 // domain, which we reject). Both prod URLs + localhost for dev.
@@ -81,6 +81,23 @@ export function createAuthServer() {
     // SECURITY: reject any browser request whose Origin isn't ours (blocks the cross-site phishing
     // flow at the source — the attacker can neither fetch a usable nonce nor POST a verify).
     if (req.headers.origin && !originAllowed(req.headers.origin)) return send(req, res, 403, { ok: false, error: "Forbidden origin" });
+
+    // validate a REMEMBERED session token — the lobby calls this at wallet-connect time so a dead
+    // session (expired, or signed with a pre-restart secret) lands on the login screen instead of
+    // joining the game as a guest. Signature-checked server-side; the client can only read expiry.
+    // No login rate-limit: it's one cheap HMAC and mustn't eat the caller's sign-in budget.
+    if (req.method === "POST" && path === "/session") {
+      let body = "";
+      req.on("data", (c) => { body += c; if (body.length > 4000) req.destroy(); });
+      req.on("end", () => {
+        try {
+          const { token } = JSON.parse(body || "{}");
+          const addr = verify(String(token || ""));
+          return send(req, res, 200, addr ? { ok: true, address: addr } : { ok: false, error: "Invalid session" });
+        } catch { return send(req, res, 400, { ok: false, error: "Bad request" }); }
+      });
+      return;
+    }
 
     // issue a single-use nonce for a sign-in attempt
     if (path === "/nonce") {

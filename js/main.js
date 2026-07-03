@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=123";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=113";
+import { Renderer } from "./render.js?v=114";
 import { Net } from "./net.js?v=119";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -27,7 +27,7 @@ let activeWorld = world;   // swaps to an interior while indoors
 let inside = false;
 let caveReturn = null;     // where to drop the player when they leave the mine
 let returnPos = null; // where to drop the player when they leave an interior
-const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", apothecary: "Apothecary", church: "Church", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" };
+const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", apothecary: "Apothecary", church: "Temple", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" }; // "church" stays the INTERNAL model key (placed buildings persist it in the DB) — only the display name is Temple
 // ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
 const MAP_EDGE = 0;    // 0 = clip the render exactly to the current piece (no bleed into the neighbouring map)
@@ -2044,6 +2044,24 @@ function loadAuth() { try { return JSON.parse(localStorage.getItem(AUTH_STORE) |
 function clearAuth() { try { localStorage.removeItem(AUTH_STORE); } catch { /* ignore */ } }
 function tokenExp(token) { try { const payload = atob(String(token).split(".")[0].replace(/-/g, "+").replace(/_/g, "/")); return Number(payload.slice(payload.lastIndexOf(".") + 1)); } catch { return 0; } }
 function tokenValid(token) { return !!token && Date.now() < tokenExp(token) - 30000; }
+// Server-side check of a remembered session (the client can only read the expiry, not verify the
+// signature — a server secret rotation invalidates tokens that still look fine locally). Returns
+// true/false, or null on network trouble — null must NOT log the player out (flaky connection);
+// the join-time authfail overlay stays as the last-resort backstop.
+async function validateSession(token) {
+  try {
+    const r = await (await fetch(`${AUTH_BASE}/session`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) })).json();
+    return r && typeof r.ok === "boolean" ? r.ok : null;
+  } catch { return null; }
+}
+// dead stored session -> back to the wallet-connect screen (caught in the lobby, not by an in-game overlay)
+function sessionToLogin() {
+  clearAuth();
+  const d = document.getElementById("dashboard"); if (d) d.style.display = "none";
+  document.getElementById("title").classList.remove("hidden");
+  const note = document.getElementById("login-note");
+  if (note) note.textContent = "Session expired — connect your wallet to sign in again";
+}
 
 // ---- Sign-In With Ethereum (EIP-4361) over any EVM wallet (EIP-6963 discovery) ----
 const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
@@ -2379,6 +2397,9 @@ function showDashboard(name, token) {
   const play = el.querySelector("#dash-play");
   play.onclick = async () => {
     play.disabled = true; play.textContent = "Entering…";
+    // the dashboard may have sat open past the token's life — re-check before joining, so a dead
+    // session goes to the login screen here instead of joining the game as a guest
+    if (await validateSession(token) === false) { sessionToLogin(); return; }
     const ok = await beginGame(name, token);
     if (ok) el.style.display = "none";
     else { play.disabled = false; play.textContent = "▶  Play Now"; const c = el.querySelector("#dash-conn"); if (c) { c.textContent = "● Server unreachable"; c.style.background = "linear-gradient(#e06b5b,#c0432c)"; c.style.color = "#fff"; } }
@@ -3932,6 +3953,7 @@ window.__mytharus = {
   const a = loadAuth();
   if (a && tokenValid(a.token)) {
     showDashboard(a.name, a.token); // remembered session -> straight to the lobby (Play Now enters)
+    validateSession(a.token).then((ok) => { if (ok === false) sessionToLogin(); }); // signature-check behind the lobby (secret rotation); network errors keep the lobby up
   } else if (a) clearAuth();
 }
 
