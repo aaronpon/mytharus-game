@@ -10,7 +10,7 @@
 // listing ownership are fully authoritative regardless.
 import { CROPS, FISH } from "../js/world.js";
 
-export const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+export const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"]; // mob-drop mats + the two boss trophies trade on the marketplace/GE
 export const MAX_LISTINGS_PER_SELLER = 12;
 export const MAX_QTY = 9999;
 export const MAX_PRICE = 10_000_000;
@@ -72,7 +72,7 @@ export function buyListing(m, buyerKey, buyerCoins, lid, qty) {
   qty = clampInt(qty, 1, l.qty);
   if (qty < 1) return { error: "qty" };
   const cost = qty * l.price;
-  if ((buyerCoins | 0) < cost) return { error: "coins" };
+  if (buyerCoins < cost) return { error: "coins" }; // no `|0`: it wraps a whale's >2^31 balance negative -> can never buy (matches the GE)
   l.qty -= qty;
   if (l.qty <= 0) m.listings.splice(m.listings.indexOf(l), 1);
   return { ok: true, cost, item: l.item, qty, seller: l.seller, price: l.price };

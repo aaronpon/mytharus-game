@@ -1,10 +1,11 @@
-import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=64";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=64";
-import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=64";
-import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=64";
-import { BUILDING_MODELS } from "./buildingmodels.js?v=64";
-import { hash2 } from "./noise.js?v=64";
-import { DEFAULT_LOOK } from "./looks.js?v=64";
+import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=78";
+import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
+import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
+import { MOB_TYPES } from "./mobtypes.js?v=78";
+import { BUILDING_MODELS } from "./buildingmodels.js?v=78";
+import { hash2 } from "./noise.js?v=78";
+import { DEFAULT_LOOK } from "./looks.js?v=78";
 
 // per-building palette + accents for the hand-drawn ("old way") house renderer
 // glass = warm lit-window glow; awning = [stripeA,stripeB] door canopy; finial = roof-corner cap;
@@ -15,6 +16,8 @@ const HOUSE_THEME = {
   bank:    { wall: "#cdd2d8", wallR: "#abb1b9", base: "#888e96", roof: "#2f3640", roofR: "#3a4350", roofE: "#262c34", door: "#39414f", trim: "#e6c64e", glass: "#ffe08a", post: "#eceef2", sign: "bank", awning: ["#33496e", "#e6e8ec"], finial: "#e6c64e", flat: true, winStyle: "tall" },
   store:   { wall: "#e4cc9c", wallR: "#c6aa74", base: "#a78a58", roof: "#2e3330", roofR: "#3a423c", roofE: "#232824", door: "#6a4a28", trim: "#fff0d0", glass: "#ffd97a", post: "#d8c089", sign: "store", awning: ["#2c6c38", "#fff0d0"], finial: "#e6c64e", flat: true, winStyle: "tall" },
   armory:  { wall: "#9aa0a6", wallR: "#7b8187", base: "#5d6368", roof: "#33363c", roofR: "#3e4248", roofE: "#26282c", door: "#3a3a40", trim: "#c4c8cc", glass: "#ffd27a", post: "#abb1b7", sign: "armory", awning: ["#36393e", "#c4c8cc"], finial: "#c4c8cc", flat: true, winStyle: "tall" },
+  apothecary: { wall: "#b9c8a4", wallR: "#99a986", base: "#6d7c5e", roof: "#3a3046", roofR: "#463a54", roofE: "#2c2436", door: "#4a3a5c", trim: "#ece4cc", glass: "#c8f0a0", post: "#c4cfae", sign: "apothecary", awning: ["#5a3a7c", "#ece4cc"], finial: "#b88ae0", flat: true, winStyle: "square" }, // the Potions Master's herbalist shop — sage walls, plum roof, glowing green glass
+  church:  { wall: "#c9cbd2", wallR: "#a7aab2", base: "#7c7f88", roof: "#3a4152", roofR: "#2f3543", roofE: "#242935", door: "#5a4326", trim: "#e8e2d0", glass: "#a8c8f0", post: "#d6d8dc", sign: "church", finial: "#e6c64e", cross: true, arch: true, winStyle: "tall" }, // grey stone chapel — slate hip roof, gilded rooftop cross, tall arched blue-glass windows
   lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#30522d", "#caa45a"], winStyle: "square" },
   hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#ffcf6a", post: "#8a7e64", winStyle: "wide" },
 };
@@ -666,6 +669,14 @@ export class Renderer {
 
     // (the Mines are fully lit now — the torch-lit darkness overlay was removed per request)
 
+    // ---- Blood Moon surge: full-scene crimson wash while the server event is live (env.bloodMoon 0..1,
+    // set from the {kind:"bloodmoon",until} broadcast; drawn over interiors too — the deep maps are "inside") ----
+    if (env.bloodMoon > 0) {
+      const pulse = 0.15 + 0.045 * Math.sin((env.tNow || 0) / 550);
+      ctx.fillStyle = `rgba(150,12,18,${(env.bloodMoon * pulse).toFixed(3)})`;
+      ctx.fillRect(0, 0, cam.vw, cam.vh);
+    }
+
     // ---- damage flash ----
     if (env.hurt > 0) {
       ctx.fillStyle = `rgba(170,30,20,${Math.min(0.4, env.hurt * 0.9)})`;
@@ -880,7 +891,7 @@ export class Renderer {
       return;
     }
     if (p.type === "rug") {
-      this.flat(cx, cy, z, "#b5564a", "rgba(120,40,30,0.5)", 0.86);
+      this.flat(cx, cy, z, p.color || "#b5564a", p.edge || "rgba(120,40,30,0.5)", 0.86); // per-room carpet colours (bank blue / apothecary purple / smithy slate)
       return;
     }
     if (p.type === "mat") {
@@ -956,6 +967,39 @@ export class Renderer {
     if (p.type === "chair") {
       this.box(cx, cy, z, 5, "#7a5230", 0.4, true);            // seat
       this.box(cx, cy - 5 * z, z, 5, "#8a5e34", 0.34, true);   // back
+      return;
+    }
+    if (p.type === "cauldron") { // the apothecary's bubbling brew — iron pot, green surface, rising bubbles
+      const ctx = this.ctx;
+      this._shadow(cx, cy, z, 7);
+      this.box(cx, cy, z, 7, "#3a3e44", 0.7, true);            // iron pot
+      this.box(cx, cy - 3 * z, z, 0.8, "#565c64", 0.78, true); // rim band
+      const t = (this._now || 0), bob = Math.sin(t * 3 + gx) * 0.6;
+      ctx.fillStyle = "#58c447"; ctx.beginPath(); ctx.ellipse(cx, cy - 7 * z, 4.2 * z, 2 * z, 0, 0, 7); ctx.fill(); // brew surface
+      const gl = ctx.createRadialGradient(cx, cy - 8 * z, 0, cx, cy - 8 * z, 9 * z);
+      gl.addColorStop(0, "rgba(120,240,110,0.30)"); gl.addColorStop(1, "rgba(120,240,110,0)");
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, cy - 8 * z, 9 * z, 0, 7); ctx.fill();                        // eerie glow
+      ctx.fillStyle = "rgba(170,255,150,0.85)";
+      for (let i = 0; i < 3; i++) { const ph = (t * 1.4 + i * 0.8 + gx) % 2; ctx.beginPath(); ctx.arc(cx + (i - 1) * 2.6 * z, cy - (8 + ph * 5 + bob) * z, (1.5 - ph * 0.5) * z, 0, 7); ctx.fill(); } // bubbles float up + shrink
+      return;
+    }
+    if (p.type === "altar") { // the church altar — tiered stone block, gold cross on the face, twin flickering candles (pray here to recharge)
+      const ctx = this.ctx;
+      this._shadow(cx, cy, z, 10);
+      this.box(cx, cy, z, 4, "#6e7178", 1.15, true);             // stone plinth
+      this.box(cx, cy - 4 * z, z, 6, "#8a8e96", 0.95, true);     // altar body
+      this.box(cx, cy - 10 * z, z, 1.6, "#a8acb4", 1.2, true);   // pale slab top
+      ctx.fillStyle = "#e8e2d0"; ctx.fillRect(cx - 2.2 * z, cy - 11.4 * z, 4.4 * z, 8 * z); // cloth runner draped down the front
+      ctx.fillStyle = "#e6c64e"; ctx.fillRect(cx - 0.8 * z, cy - 10 * z, 1.6 * z, 5.2 * z); ctx.fillRect(cx - 2 * z, cy - 8.6 * z, 4 * z, 1.4 * z); // gold cross on the runner
+      const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 6 + gx); // candle flames flicker (matches the lamp/forge idiom)
+      for (const off of [-5, 5]) {
+        const kx = cx + off * z, ky = cy - 15 * z;
+        const gl = ctx.createRadialGradient(kx, ky, 0, kx, ky, 8 * z);
+        gl.addColorStop(0, `rgba(255,214,140,${0.45 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
+        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(kx, ky, 8 * z, 0, 7); ctx.fill();     // warm glow
+        this.box(kx, cy - 11.6 * z, z, 3, "#ece4d0", 0.2, true);                            // wax candle on the slab
+        ctx.fillStyle = "#ffd76a"; ctx.beginPath(); ctx.arc(kx, ky, 1.3 * z, 0, 7); ctx.fill(); // flame
+      }
       return;
     }
     if (p.type === "plant") {
@@ -1384,6 +1428,11 @@ export class Renderer {
       const w0 = up(a, ws.base), w1 = up(bb, ws.base), t0 = up(a, ws.base + ws.hgt), t1 = up(bb, ws.base + ws.hgt);
       ctx.fillStyle = th.trim; this._quad(lerp(w0, w1, -0.1), lerp(w0, w1, 1.1), lerp(t0, t1, 1.1), lerp(t0, t1, -0.1)); // frame
       ctx.fillStyle = th.glass; this._quad(w0, w1, t1, t0);
+      if (th.arch) { // rounded arch crowning the window (church): trim ring + glass half-disc above the top frame edge
+        const mt = lerp(t0, t1, 0.5), hw = Math.hypot(t1.x - t0.x, t1.y - t0.y) / 2;
+        ctx.fillStyle = th.trim; ctx.beginPath(); ctx.ellipse(mt.x, mt.y, hw * 1.1, hw * 0.8, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = th.glass; ctx.beginPath(); ctx.ellipse(mt.x, mt.y, hw * 0.82, hw * 0.6, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
+      }
       ctx.fillStyle = "rgba(255,255,255,0.22)"; this._quad(w0, lerp(w0, w1, 0.45), lerp(t0, t1, 0.45), t0); // sheen
       ctx.strokeStyle = th.door; ctx.lineWidth = Math.max(1, z);
       for (let c = 1; c < ws.cols; c++) { const u = c / ws.cols, m0 = lerp(w0, w1, u), m1 = lerp(t0, t1, u); ctx.beginPath(); ctx.moveTo(m0.x, m0.y); ctx.lineTo(m1.x, m1.y); ctx.stroke(); }
@@ -1435,6 +1484,15 @@ export class Renderer {
       ctx.strokeStyle = rgbScale(face(th.roof, "top"), 1.2); ctx.lineWidth = Math.max(1.4, 1.8 * z); // bright hip ridges from the apex
       ctx.beginPath(); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rS.x, rS.y); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rW.x, rW.y); ctx.moveTo(apex.x, apex.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
       ctx.strokeStyle = th.trim; ctx.lineWidth = Math.max(1.5, 1.6 * z); ctx.beginPath(); ctx.moveTo(rW.x, rW.y); ctx.lineTo(rS.x, rS.y); ctx.lineTo(rE.x, rE.y); ctx.stroke();
+      if (th.cross) { // church steeple: a slate stub at the apex carrying a tall gilded cross
+        ctx.fillStyle = th.roofE; ctx.fillRect(apex.x - 2.4 * z, apex.y - 8 * z, 4.8 * z, 9 * z);           // steeple stub
+        ctx.fillStyle = th.roofR; ctx.fillRect(apex.x - 3 * z, apex.y - 9.4 * z, 6 * z, 1.8 * z);           // stub cap
+        ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = Math.max(1, z);
+        ctx.strokeRect(apex.x - 1.4 * z, apex.y - 26 * z, 2.8 * z, 17.5 * z); ctx.strokeRect(apex.x - 6 * z, apex.y - 22 * z, 12 * z, 2.8 * z); // dark outline so the gold reads at distance
+        ctx.fillStyle = "#e6c64e"; ctx.fillRect(apex.x - 1.4 * z, apex.y - 26 * z, 2.8 * z, 17.5 * z);      // vertical beam
+        ctx.fillRect(apex.x - 6 * z, apex.y - 22 * z, 12 * z, 2.8 * z);                                     // crossbar
+        ctx.fillStyle = "#fff2c0"; ctx.fillRect(apex.x - 1.4 * z, apex.y - 26 * z, 1.1 * z, 17.5 * z);      // sunlit edge highlight
+      }
     }
     // decorative corner finials (capped posts at the front roof corners; sit on the parapet if flat)
     if (th.finial) for (const c of [rW, rS, rE]) {
@@ -1442,8 +1500,8 @@ export class Renderer {
       ctx.fillStyle = th.post; ctx.fillRect(fb.x - 1.6 * z, fb.y - 10 * z, 3.2 * z, 10 * z);
       ctx.fillStyle = th.finial; ctx.beginPath(); ctx.arc(fb.x, fb.y - 10.5 * z, 2.2 * z, 0, 7); ctx.fill();
     }
-    // chimney (homes only; flat-roofed shops don't get one)
-    if (!th.flat) { const cb = up(sp(x0 + 0.2, y0 + 0.2), wallH + 6); ctx.fillStyle = th.base; ctx.fillRect(cb.x - 2.4 * z, cb.y - 4 * z, 5 * z, 13 * z); ctx.fillStyle = th.roofE; ctx.fillRect(cb.x - 3 * z, cb.y - 5 * z, 6.2 * z, 2.4 * z); }
+    // chimney (homes only; flat-roofed shops don't get one — and the church's apex carries a cross instead)
+    if (!th.flat && !th.cross) { const cb = up(sp(x0 + 0.2, y0 + 0.2), wallH + 6); ctx.fillStyle = th.base; ctx.fillRect(cb.x - 2.4 * z, cb.y - 4 * z, 5 * z, 13 * z); ctx.fillStyle = th.roofE; ctx.fillRect(cb.x - 3 * z, cb.y - 5 * z, 6.2 * z, 2.4 * z); }
     // accents
     if (th.flowers) { const fb = up(sp(x0 + 0.47, y1 + 0.5), 9); ctx.fillStyle = "#6a4a28"; ctx.fillRect(fb.x - 6 * z, fb.y, 12 * z, 3 * z); for (let i = 0; i < 4; i++) { ctx.fillStyle = ["#e0506a", "#f0c84a", "#d23b8a", "#fff"][i]; ctx.beginPath(); ctx.arc(fb.x - 4.5 * z + i * 3 * z, fb.y - 1 * z, 1.5 * z, 0, 7); ctx.fill(); } }
     // shop sign — a board mounted FLAT on the wall above the door (perspective-correct), with a label
@@ -1453,7 +1511,7 @@ export class Renderer {
       const b0 = up(sL, sb), b1 = up(sR, sb), q0 = up(sL, st), q1 = up(sR, st);
       ctx.fillStyle = "#2a1d11"; this._quad(lerp(b0, b1, -0.05), lerp(b0, b1, 1.05), lerp(q0, q1, 1.05), lerp(q0, q1, -0.05)); // frame
       ctx.fillStyle = "#ece0c4"; this._quad(b0, b1, q1, q0); // cream board
-      const label = { bank: "BANK", store: "SHOP", armory: "ARMS" }[th.sign] || "SHOP";
+      const label = { bank: "BANK", store: "SHOP", armory: "ARMS", apothecary: "POTIONS", church: "CHURCH" }[th.sign] || "SHOP";
       // draw the label SHEARED into the board parallelogram so it slants with the wall (top-left=q0)
       const ux = q1.x - q0.x, uy = q1.y - q0.y, dvx = b0.x - q0.x, dvy = b0.y - q0.y;
       const Wpx = Math.hypot(ux, uy) || 1, Hpx = Math.hypot(dvx, dvy) || 1;
@@ -1862,18 +1920,23 @@ export class Renderer {
       appearance: o.appearance || (this.looks ? looksFromName(o.name || "farmer", this.looks) : DEFAULT_LOOK),
     };
     this._player(cx, cy, z, pl);
-    // name tag
+    // name tag + Combat level (RuneScape style, "name  (12)"). The combined label is cached per
+    // player name so the hot path does no per-frame string building; it rebuilds only on level-up.
     const ctx = this.ctx;
     const name = (o.name || "farmer").slice(0, 16);
+    const lvl = (o.combatLevel | 0) || 1;
+    if (!this._tags) this._tags = new Map(); // name -> {lvl, label}
+    let tag = this._tags.get(name);
+    if (!tag || tag.lvl !== lvl) { if (this._tags.size > 400) this._tags.clear(); tag = { lvl, label: `${name}  (${lvl})` }; this._tags.set(name, tag); } // bound the cache across long sessions
     ctx.font = `bold ${Math.max(9, 9 * z)}px Cinzel, serif`;
     ctx.textAlign = "center";
-    const tw = ctx.measureText(name).width;
+    const tw = ctx.measureText(tag.label).width;
     const ty = cy - 30 * z;
     ctx.fillStyle = "rgba(18,20,16,0.62)";
     ctx.fillRect(cx - tw / 2 - 4, ty - 10 * z, tw + 8, 12 * z);
     ctx.fillStyle = "#e3e7d6";
     ctx.textBaseline = "middle";
-    ctx.fillText(name, cx, ty - 4 * z);
+    ctx.fillText(tag.label, cx, ty - 4 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     // health bar when hurt
     if (typeof o.health === "number" && o.health < 100) {
@@ -1890,15 +1953,17 @@ export class Renderer {
   _mob(cx, cy, z, m) {
     const t = m.type || "wolf";
     const model = MOB_MODELS[t] || MOB_MODELS.wolf;
+    const elite = !!m.elite; // server-rolled elite variant — pure presentation here (server owns hp/dmg/drops)
     const scale = model.scale || 1;
     // cache the sprite at a FIXED voxel size, then draw it SCALED by zoom — so the mob grows/shrinks
     // linearly with the world (the old z-based size clamped at a minimum, making mobs huge when zoomed out)
     const E = Math.max(3, Math.round(3 * scale));
-    const f = (z * 1.6 * scale) / E;
+    const f = (z * 1.6 * scale * (elite ? 1.2 : 1)) / E; // elites draw ~1.2x (same cached sprite, bigger blit)
     // walk cycle: cycle leg frames while moving, idle (planted) when still
     const frame = m.moving ? 1 + (Math.floor((m.animT || 0) * 9) % WALK_FRAMES) : 0;
     const spr = voxelSprite8(t, model, m.facing | 0, E, frame, LEG_H[t] || 0); // 8-dir + walk anim
-    this._shadow(cx, cy, z, t === "bear" ? 15 : t === "chicken" ? 8 : 11);
+    const big = t === "yeti" || t === "pharaoh" || t === "obsidian" || t === "treant"; // the new big mobs cast big shadows
+    this._shadow(cx, cy, z, big ? 15 : t === "bear" ? 15 : t === "bat" ? 7 : t === "chicken" ? 8 : 11);
     // attack lunge: body jabs toward the target (shadow stays put)
     let lx = 0, ly = 0;
     if (m.lungeT > 0 && m.lungeMax) {
@@ -1911,6 +1976,10 @@ export class Renderer {
       const bob = m.moving ? Math.abs(Math.sin((m.animT || 0) * 9)) * 2 * z : 0;
       const dx = Math.round(cx - spr.ax * f), dy = Math.round(cy - spr.ay * f - bob);
       this.ctx.drawImage(spr.canvas, dx, dy, spr.canvas.width * f, spr.canvas.height * f);
+      if (elite) { // pulsing gold rim — same sprite-masked compositing trick as the hurt flash
+        const a = 0.25 * (0.55 + 0.45 * Math.sin((this._now || 0) * 5));
+        this._mobTint(spr, dx, dy, f, `rgba(255,216,74,${a.toFixed(3)})`);
+      }
       if (m.hurtT > 0) this._mobHurt(spr, dx, dy, f);
     } else { // no offscreen canvas (some test envs) -> slab fallback
       if (t === "boar") this._boar(cx, cy, z, m);
@@ -1918,10 +1987,19 @@ export class Renderer {
       else if (t === "bear") this._bear(cx, cy, z, m);
       else this._wolf(cx, cy, z, m);
     }
+    const barH = (big ? 46 : t === "bear" ? 36 : t === "bat" ? 20 : t === "chicken" ? 18 : 30) * (elite ? 1.2 : 1); // lift the bar/name over the 1.2x elite body
     if (m.hp < m.maxHp) {
-      const ctx = this.ctx, w = 18 * z, hy = cy - (t === "bear" ? 36 : t === "chicken" ? 18 : 30) * z;
+      const ctx = this.ctx, w = (elite ? 22 : 18) * z, hy = cy - barH * z;
       ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, hy, w, 3 * z);
-      ctx.fillStyle = "#c93b34"; ctx.fillRect(cx - w / 2, hy, w * (m.hp / m.maxHp), 3 * z);
+      ctx.fillStyle = elite ? "#ffd84a" : "#c93b34"; ctx.fillRect(cx - w / 2, hy, w * (m.hp / m.maxHp), 3 * z);
+    }
+    if (elite) { // gold "Elite <Label>" name tag above the health bar
+      const ctx = this.ctx, name = "Elite " + ((MOB_TYPES[t] && MOB_TYPES[t].label) || t);
+      ctx.font = `bold ${Math.max(9, 9 * z)}px Cinzel, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const tw = ctx.measureText(name).width, ty = cy - (barH + 7) * z;
+      ctx.fillStyle = "rgba(24,18,6,0.66)"; ctx.fillRect(cx - tw / 2 - 4, ty - 6 * z, tw + 8, 12 * z);
+      ctx.fillStyle = "#ffd84a"; ctx.fillText(name, cx, ty);
+      ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
   }
 
@@ -2100,7 +2178,9 @@ export class Renderer {
   }
 
   // brief red flash on hit — tint a copy of the sprite through itself as a mask
-  _mobHurt(spr, dx, dy, f = 1) {
+  _mobHurt(spr, dx, dy, f = 1) { this._mobTint(spr, dx, dy, f, "rgba(220,60,40,0.55)"); }
+  // sprite-masked colour wash (hurt flash / elite gold rim): composite the fill through the sprite's own alpha
+  _mobTint(spr, dx, dy, f, fill) {
     const c = spr.canvas;
     const t = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(c.width, c.height)
       : (typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width: c.width, height: c.height }) : null);
@@ -2108,7 +2188,7 @@ export class Renderer {
     const tc = t.getContext("2d");
     tc.drawImage(c, 0, 0);
     tc.globalCompositeOperation = "source-atop";
-    tc.fillStyle = "rgba(220,60,40,0.55)"; tc.fillRect(0, 0, c.width, c.height);
+    tc.fillStyle = fill; tc.fillRect(0, 0, c.width, c.height);
     this.ctx.drawImage(t, dx, dy, c.width * f, c.height * f);
   }
 

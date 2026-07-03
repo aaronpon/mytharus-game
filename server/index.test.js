@@ -114,7 +114,7 @@ test("server refuses a purchase you can't afford", async () => {
 });
 
 test("PvP only lands inside the arena (server-validated)", async () => {
-  // spawn both inside the Wilderness PvP zone (N arm: x22..58, y0..22), adjacent
+  // spawn both inside the Wilderness PvP zone (N arm: x∈[36,72), y∈[0,36)), adjacent
   const a = await join("Atk", { x: 40, y: 10 });
   const b = await join("Def", { x: 41, y: 10 });
   await wait(250);
@@ -124,7 +124,7 @@ test("PvP only lands inside the arena (server-validated)", async () => {
   for (let i = 0; i < 10 && defHp() === 100; i++) { a.send("attackPlayer", { target: b.sessionId }); await wait(500); }
   assert.ok(defHp() < 100, "PvP hit landed in the wilderness");
 
-  // defender walks out to the safe centre -> further hits do nothing
+  // defender walks out to the safe centre (town cell starts at y=48) -> further hits do nothing
   await walkTo(b, 40, 40);
   await wait(200);
   const h1 = defHp();

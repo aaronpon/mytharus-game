@@ -138,6 +138,16 @@ test("bond is GE-tradeable", () => {
   assert.equal(s.inv.items.bond, 0, "bonds escrowed");
 });
 
+test("the 6 new mob-drop items are GE-tradeable", () => {
+  for (const id of ["silk", "pelt", "venom", "ember", "ankh", "obsidian"]) {
+    assert.equal(ge.geTradeable(id), true, `${id} trades on the GE`);
+  }
+  const x = X();
+  const s = acct(0, { ankh: 1 });
+  assert.equal(ge.placeOffer(x, s, "s", "S", { side: "sell", item: "ankh", qty: 1, price: 5000 }, now).ok, true, "a boss trophy can be listed");
+  assert.equal(s.inv.items.ankh, 0, "trophy escrowed");
+});
+
 test("rejects untradeable / bad qty / bad price", () => {
   const x = X();
   const a = acct(1000, { wood: 5 });

@@ -2,15 +2,22 @@
 // persist to the world table, and reach new clients on join. Non-admins are refused server-side.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
 import { Client } from "colyseus.js";
 
 process.env.MYTHARUS_DB = "/tmp/mytharus-admintile-test.db";
 process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_NO_MOBS = "1";
 process.env.MYTHARUS_ADMINS = "adminuser"; // must be set BEFORE importing index (ADMINS parsed at load)
-const { createServer } = await import("./index.js");
+// Delete the DB FILE before index.js loads: its world overrides are read AT IMPORT (before the
+// store._reset() below lands), so a stale DB from a prior run re-applies its building/removal edits
+// in-memory — then this run's placement at (18,18) overlaps itself and the bank is pre-removed,
+// breaking the asserts on every rerun. store._reset() alone can't undo the already-loaded state.
+rmSync(process.env.MYTHARUS_DB, { force: true });
+const { createServer, __resetForTests } = await import("./index.js");
 const store = await import("./store.js");
 const { sign } = await import("./token.js");
+store._reset(); __resetForTests(); // clean DB + in-memory world overrides so buildings from a prior run don't leak in
 
 const PORT = 2615, URL = `ws://localhost:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

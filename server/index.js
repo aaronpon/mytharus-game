@@ -5,13 +5,14 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, FISH, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap } from "../js/world.js";
+import { CROPS, FISH, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap, CHURCH_ALTAR } from "../js/world.js";
 import * as store from "./store.js";
 import { verify } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
 import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
 import * as ge from "./exchange.js";
 import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
+import { PRAYERS } from "../js/prayers.js"; // shared prayer data — bit i of Player.prayers = PRAYERS[i]
 import * as econ from "./economy.js";
 import { MAP_BAKED } from "./mapdata.js"; // the committed custom map (DB-reset-proof base; live DB edits layer on top)
 import { BALANCE, mobKillXp, maxHit as balanceMaxHit } from "./balance.js"; // central tunables: mob XP, max-hit, food heals
@@ -24,8 +25,34 @@ const BUILD_REFUND = { fire: { wood: 1 }, shack: { wood: 25, stone: 10 } };
 const WEAPON_DMG = [16, 28, 44];      // by weaponTier 1..3 (legacy; superseded by maxHitFor)
 const maxHitFor = balanceMaxHit; // max-hit table sourced from server/balance.js (BALANCE.maxHit: weaponBase + fistsBase + levelBonus)
 const ARMOR_REDUCE = [0.2, 0.4, 0.6]; // by armorTier 1..3
+// HP an eaten food restores, SERVER-side (mirrors BALANCE.foodHeal + the client's eat()). Health is
+// server-authoritative in combat, so eating must actually heal `p.health` — otherwise a player who
+// eats to survive still "dies at full health" because only the server's number counts.
+function foodHealFor(id) {
+  const fh = BALANCE.foodHeal;
+  if (id === "cookedFish") return fh.cookedFish;
+  if (id === "cookedMeat") return fh.cookedMeat;
+  if (id === "berry") return fh.berry;
+  if (id.startsWith("p_")) return fh.produce; // any harvested produce
+  return 0;
+}
+
+// mobs whose damage the Antifire potion halves (feature D) — the fire-breathing/burning roster
+const FIRE_MOBS = new Set(["demon", "dragon", "imp", "obsidian"]);
+// Elite variants (feature A): chance a non-boss, non-passive spawn rolls elite (hp x2.5, dmg x1.5,
+// XP x3, drops rolled x2). MYTHARUS_ELITE_RATE overrides for tests (=1 forces every eligible spawn).
+const ELITE_RATE_ENV = process.env.MYTHARUS_ELITE_RATE !== undefined ? Number(process.env.MYTHARUS_ELITE_RATE) : null;
+const ELITE_RATE = 0.05, ELITE_RATE_SURGE = 0.15; // base roll; Blood Moon surges roll hotter
+// Blood Moon surge (feature C): per dangerous room, every 25-35min a 120s surge. Env knobs for tests.
+const SURGE_EVERY_MS = Number(process.env.MYTHARUS_SURGE_MS) || 0;          // 0 = live schedule (25-35min random)
+const SURGE_LEN_MS = Number(process.env.MYTHARUS_SURGE_DURATION_MS) || 120000; // surge duration (tests shrink it)
 
 const WORLD_SEED = 1337;
+// Test-only server hooks (e.g. the `mobhit` self-damage hook used to force a death in the suite).
+// OFF in production: mob damage is fully server-authoritative (see updateMobs -> "mobattack"), so a
+// client must NEVER be able to report its own damage — that let a tampered client force its own death
+// on demand anywhere (incl. safe zones) to dump its whole inventory into a lootable tombstone.
+const TEST_HOOKS = process.env.MYTHARUS_TEST_HOOKS === "1";
 const RECON_GRACE = Math.max(1, Number(process.env.MYTHARUS_RECON_GRACE) || 40); // reconnection grace (s); tests set it low
 const MOB_ENTRY_GRACE = Number(process.env.MYTHARUS_MOB_GRACE) || 2500; // ms a player is shielded from mob aggro right after joining / switching maps (tests set it low)
 const WORLD = new World(108, 108, WORLD_SEED); // authoritative world (collision); shared by all maps
@@ -44,7 +71,7 @@ let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} 
 let BUILD_OVERRIDES = []; // [{x,y,foot,model,face}] admin-placed buildings (Stage 2)
 let REMOVED = []; // [{t:"bld"|"npc", x, y}] admin-deleted CORE buildings / NPCs (re-applied at boot)
 let NPC_ADDED = []; // [{x,y,key}] admin-placed NPCs from NPC_ROSTER
-const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3 }; // valid models -> footprint
+const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 4 }; // valid models -> footprint
 function applyOverride(o) {
   if (!WORLD.inBounds(o.x, o.y)) return false;
   const i = WORLD.idx(o.x, o.y);
@@ -245,6 +272,10 @@ defineTypes(Player, {
   health: "number",  // server-authoritative health (for PvP)
   weaponTier: "uint8", // equipped gear (cosmetic sync so others see it)
   armorTier: "uint8", helmetTier: "uint8", bodyTier: "uint8", legsTier: "uint8", // armor split into 3 slots
+  combatLevel: "uint8", // server-computed Combat level (econ.combatLevel) — shown next to the overhead name
+  prayerPoints: "uint16", // Prayer POINTS left (drainable resource; floats server-side, floored on the wire)
+  prayerMax: "uint16",    // max points = the account's Prayer skill level (min 1) — for the client bar
+  prayers: "uint8",       // bitmask of ACTIVE prayers (bit i = PRAYERS[i] in js/prayers.js) — server-authoritative
   look: "string",      // JSON of the sanitized character appearance (cosmetic sync)
   connected: "boolean", // false during a reconnection grace window
 });
@@ -261,6 +292,7 @@ defineTypes(Mob, {
   hp: "number",
   maxHp: "number",
   moving: "boolean",
+  elite: "boolean", // Elite variant (feature A): server-rolled at spawn; client renders gold rim + "Elite ..." label
 });
 
 // a death-drop left in a dangerous realm; the actual items live server-side (this.tombLoot)
@@ -284,7 +316,11 @@ defineTypes(State, { players: { map: Player }, mobs: { map: Mob }, tombstones: {
 // stay tight. Use this EVERYWHERE server logic needs a player's current position.
 const livePos = (p) => {
   if (!p.moving || (!p.vx && !p.vy)) return p; // return p so callers can read .x/.y uniformly
-  const el = Math.min(1.5, (Date.now() - (p.mt || 0)) / 1000);
+  // Cap extrapolation tight: at ±9 tiles/s the old 1.5s cap projected a phantom up to 13.5 tiles past
+  // the honest anchor — a PvP reach/blink + loot/gather-at-range exploit on every livePos proximity
+  // gate. 0.25s bounds it to ~2.25 tiles (≈ the interaction range), so a silent client collapses onto
+  // its anchor almost immediately instead of sliding ahead.
+  const el = Math.min(0.25, (Date.now() - (p.mt || 0)) / 1000);
   return { x: p.x + p.vx * el, y: p.y + p.vy * el };
 };
 // line-of-sight: false if a SOLID world tile sits on the straight line between (ax,ay) and (bx,by).
@@ -298,6 +334,17 @@ const losClear = (world, ax, ay, bx, by) => {
   }
   return true;
 };
+// ---- Prayer effects: sum the magnitudes of a player's ACTIVE prayers (Player.prayers bitmask over
+// js/prayers.js) matching `effect`. Zero once the points run dry (the drain clock also clears the
+// mask — this is belt-and-braces so an effect can never outlive the points).
+const prayerBoost = (p, effect) => {
+  if (!p.prayers || !(p.prayerPoints > 0)) return 0;
+  let s = 0;
+  for (let i = 0; i < PRAYERS.length; i++) if ((p.prayers & (1 << i)) && PRAYERS[i].effect === effect) s += PRAYERS[i].mag;
+  return s;
+};
+// damage-TAKEN reduction from active defence + protect prayers, capped at 60% (matches the armour cap)
+const prayerReduce = (p) => Math.min(0.6, prayerBoost(p, "defence") + prayerBoost(p, "protect"));
 
 // ---- room ----
 class MytharusRoom extends Room {
@@ -317,7 +364,7 @@ class MytharusRoom extends Room {
     } else if (map === "volcano") {              // the standalone volcano: its own world, not a cross cell
       this.mapId = "volcano"; this.world = VOLCANO_WORLD;
       this.bx0 = 0; this.by0 = 0; this.bx1 = VOLCANO_WORLD.w; this.by1 = VOLCANO_WORLD.h;
-    } else if (/^(wild|desert)[123]$/.test(map)) { // deeper chained maps off the Wilderness (north) / Dunes (south) — own worlds, bounded set so no DoS
+    } else if (/^(wild|desert|snow|grass)[123]$/.test(map)) { // deeper chained maps off the Wilderness (N) / Dunes (S) / Frostpeak (W) / Greenwood (E) — own worlds, bounded set so no DoS
       this.mapId = map; this.world = makeDeepMap(map.replace(/[123]$/, ""), +map.slice(-1));
       this.bx0 = 0; this.by0 = 0; this.bx1 = this.world.w; this.by1 = this.world.h;
     } else {
@@ -346,6 +393,9 @@ class MytharusRoom extends Room {
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
       p.helmetTier = acct.inv.helmetTier | 0; p.bodyTier = acct.inv.bodyTier | 0; p.legsTier = acct.inv.legsTier | 0;
+      p.combatLevel = Math.min(255, econ.combatLevel(acct)); // re-derive after any XP grant (covers grantXp "combat")
+      p.prayerMax = Math.max(1, Math.min(65535, econ.skillLvl(acct, "prayer"))); // Prayer level == max points (min 1); re-derived after any XP grant (covers bone burials levelling it live)
+      if (p.prayerPoints > p.prayerMax) p.prayerPoints = p.prayerMax; // never carry more points than the (possibly re-derived) max
       markAcctDirty(acct.name, acct); // debounced flush (~1.5s); in-memory acct is the truth + the snapshot is immediate
       client.send("econ", econ.snapshot(acct));
     };
@@ -466,18 +516,42 @@ class MytharusRoom extends Room {
 
     // ---- server-authoritative health / PvP ----
     this.respawn = (p, client, by) => {
-      if (client) this.dropTombstone(p, client); // death drops ALL carried items into a tombstone (anywhere)
-      p.health = 100; p.x = SPAWN.x; p.y = SPAWN.y; p.inside = false; p.vx = 0; p.vy = 0; p.moving = false; p.mt = Date.now(); // stop dead-reckoning at the spawn
+      // Death drops your carried items ONLY in a genuinely dangerous realm — the Deep Wilderness, the
+      // volcano, or a PvP zone (mirrors the attackPlayer gate). On the safe/normal surface you keep
+      // everything: otherwise dying to a wolf on a non-PvP grass/snow/desert arm lets any adjacent
+      // player full-loot the tombstone — an untaxed cross-account transfer rail + grief vector.
+      const lp = livePos(p);
+      const dangerous = this.world.isDeep || this.mapId === "volcano" || inPvpZone(Math.round(lp.x), Math.round(lp.y));
+      if (client && dangerous) this.dropTombstone(p, client);
+      // Respawn to a valid in-room point: instanced danger maps (deep/volcano/cave) have a safe
+      // entrance pocket — the surface SPAWN (54,50) is OUT OF BOUNDS there (they're 30-40 tiles wide),
+      // which parks a bot client where no mob can reach it. Overworld -> the town porch as before.
+      const sf = this.world.safe;
+      const rx = sf ? Math.round((sf.x0 + sf.x1) / 2) : SPAWN.x, ry = sf ? Math.round((sf.y0 + sf.y1) / 2) : SPAWN.y;
+      p.health = 100; p.x = rx; p.y = ry; p.inside = false; p.vx = 0; p.vy = 0; p.moving = false; p.mt = Date.now(); // stop dead-reckoning at the spawn
       if (client) { this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); client.send("died", { by: by || "" }); } // reset anti-teleport tracker
     };
-    // PvE: client reports mob damage (low-stakes — only hurts the sender)
-    this.onMessage("mobhit", (client, m) => {
+    // PvE mob damage is SERVER-AUTHORITATIVE — the mob AI in updateMobs() rolls the hit, applies
+    // armour and subtracts health, then broadcasts "mobattack". The client never reports its own
+    // damage. `mobhit` remains ONLY as a test hook (force a death in the suite) and is registered
+    // solely when MYTHARUS_TEST_HOOKS=1, so it is unreachable in production.
+    if (TEST_HOOKS) this.onMessage("mobhit", (client, m) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
       const dmg = Math.max(0, Math.min(40, Number(m.dmg) || 0));
       p.health = Math.max(0, p.health - dmg); p._combatAt = Date.now();
       if (p.health <= 0) this.respawn(p, client, "");
+    });
+    // test hooks (MYTHARUS_TEST_HOOKS=1 only — unreachable in production): pin a mob's hp so the suite
+    // can force a boss kill without 100 swings, and place a specific mob on a specific tile so the
+    // ranged/boss behaviours can be asserted deterministically.
+    if (TEST_HOOKS) this.onMessage("mobsethp", (client, m) => {
+      const mob = m && this.state.mobs.get(String(m.id));
+      if (mob) mob.hp = Math.max(1, Math.min(mob.maxHp, Number(m.hp) || 1));
+    });
+    if (TEST_HOOKS) this.onMessage("testspawnmob", (client, m) => {
+      if (m && MOB_TYPES[String(m.type)]) this.spawnServerMob(String(m.type), m.y | 0, m.y | 0, m.x | 0, m.x | 0);
     });
     // PvE: attack a shared mob. Server validates range + decides damage from the
     // player's equipped weapon; on kill it removes the mob, schedules a respawn, and
@@ -495,6 +569,8 @@ class MytharusRoom extends Room {
       const myAcct = this.accts.get(client.sessionId); const maxHit = maxHitFor(myAcct ? econ.skillLvl(myAcct, "combat") : 1, p.weaponTier); // weapon base + combat-skill-level bonus
       let dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
       if (p.strengthUntil > atkNow && dealt > 0) dealt = Math.round(dealt * 1.25); // Strength potion: +25% damage while active
+      const strB = prayerBoost(p, "strength"); if (strB > 0 && dealt > 0) dealt = Math.round(dealt * (1 + strB)); // strength prayers: +5/10% damage dealt
+      const accB = prayerBoost(p, "accuracy"); if (accB > 0) dealt = Math.max(dealt, Math.round(maxHit * accB)); // Clarity: raises the roll floor (a 0-roll can't whiff)
       mob.hp = Math.max(0, mob.hp - dealt); p._combatAt = Date.now(); // attacker is now "in combat" (anti-log)
       this.broadcast("hitsplat", { id: key, dmg: dealt, by: client.sessionId }); // everyone sees the damage on the mob + triggers the attacker's swing
       // knockback away from the attacker (respecting collisions)
@@ -505,18 +581,38 @@ class MytharusRoom extends Room {
       if (mob.hp <= 0) {
         const def = MOB_TYPES[mob.type] || MOB_TYPES.wolf;
         const type = mob.type;
+        const wasElite = !!mob.elite; // capture BEFORE the delete (feature A: XP x3, drops rolled x2)
+        const ai = this.mobAI.get(key); // server-only AI entry: noRespawn (summons/surge mobs), owner
+        const surging = this.surgeUntil > Date.now(); // Blood Moon (feature C): +50% XP + 1 extra drop roll
         this.state.mobs.delete(key);
         this.mobAI.delete(key);
         const acct = this.accts.get(client.sessionId);
         const meatN = def.meat > 0 ? (Math.random() < 0.3 ? 2 : 1) : 0; // 1-2 meat per kill (70/30)
+        const drops = []; // per-mob loot table (server-rolled: js/mobtypes.js drops[{id,n:[min,max],p}])
+        // elites roll the whole table TWICE; a Blood Moon kill is guaranteed one EXTRA roll of it
+        const dropRolls = (wasElite ? 2 : 1) + (surging ? 1 : 0);
+        if (Array.isArray(def.drops)) for (let roll = 0; roll < dropRolls; roll++) for (const d of def.drops) {
+          if (!d || !Array.isArray(d.n) || Math.random() >= d.p) continue;
+          const n = (d.n[0] | 0) + Math.floor(Math.random() * ((d.n[1] | 0) - (d.n[0] | 0) + 1));
+          if (n > 0) drops.push({ id: String(d.id), n });
+        }
         if (acct) { // server-authoritative loot + Combat XP (scales with the mob's HP, like the client used to)
           if (meatN) econ.give(acct, "meat", meatN);
           econ.give(acct, "bones", 1); // every kill drops a Bone (bury it for Prayer XP)
-          econ.grantXp(acct, "combat", mobKillXp(type, def.hp)); // XP per kill from server/balance.js (xpPerHp rate, or a per-mob override)
-          this.afterEcon(client, p, acct); // snapshot carries the meat + new Combat XP
+          for (const d of drops) econ.give(acct, d.id, d.n); // rolled loot-table drops
+          let xp = mobKillXp(type, def.hp); // XP per kill from server/balance.js (xpPerHp rate, or a per-mob override)
+          if (wasElite) xp *= 3;                       // Elite variant: x3 Combat XP
+          if (surging) xp = Math.round(xp * 1.5);      // Blood Moon: +50% Combat XP
+          econ.grantXp(acct, "combat", xp);
+          // Bestiary (feature B): count the kill; newly crossed milestones pay coins+XP exactly once
+          const best = econ.bestiaryKill(acct, type, !!def.boss);
+          if (best && best.paid.length) client.send("bestiary", { type, count: best.count, paid: best.paid });
+          this.afterEcon(client, p, acct); // snapshot carries the loot + new Combat XP + kill counters
         }
-        client.send("mobkill", { type, meat: meatN, bones: 1 });
-        this.clock.setTimeout(() => this.spawnServerMob(type), 8000); // keep the population stable
+        client.send("mobkill", { type, elite: wasElite, meat: meatN, bones: 1, drops });
+        // keep the population stable (bosses respawn on their own slow clock) — but NEVER respawn a
+        // necromancer's summon or a Blood Moon surge mob (they're extras, not part of the base table)
+        if (!(ai && ai.noRespawn)) this.clock.setTimeout(() => this.spawnServerMob(type), def.respawnMs || 8000);
       }
     });
     // PvP: server validates the hit (both in a zone, in range, off cooldown)
@@ -538,6 +634,7 @@ class MytharusRoom extends Room {
       let pdmg = Math.floor(Math.random() * (maxHitFor(aA ? econ.skillLvl(aA, "combat") : 1, a.weaponTier) + 1)); // attacker: weapon base + combat level
       if (a.strengthUntil > now && pdmg > 0) pdmg = Math.round(pdmg * 1.25); // strength potion applies in PvP too
       if (tA) pdmg = Math.round(pdmg * (1 - econ.armorReduce(tA.inv))); // defender's armour reduces it (up to 60%)
+      const tPray = prayerReduce(t); if (tPray > 0) pdmg = Math.round(pdmg * (1 - tPray)); // defender's defence/protect prayers (capped 60%)
       t.health = Math.max(0, t.health - pdmg); t._combatAt = Date.now(); a._combatAt = Date.now(); // both fighters in combat
       const tClient = this.clients.find((c) => c.sessionId === m.target);
       this.broadcast("pvpsplat", { target: String(m.target), dmg: pdmg, by: a.name }); // everyone (incl. the attacker) sees the damage number over the target
@@ -560,15 +657,18 @@ class MytharusRoom extends Room {
     // world is server-owned (phase 3 can verify a real tree/crop/fish exists), these are
     // additionally cooldown-limited so they can't be spammed to mint items.
     this.srcAt = new Map();
+    // gather/fish cooldown keyed by ACCOUNT (not sessionId) so a reconnect — which mints a fresh
+    // sessionId — can't reset it and out-run GATHER_COOLDOWN_MS; guests fall back to their session.
+    const srcKey = (client) => this.acctKeys.get(client.sessionId) || client.sessionId;
     this.depletedAt = new Map(); // "x,y" -> regrowAt ms (world-owned resource nodes)
     this.clock.setInterval(() => { const now = Date.now(); for (const [k, t] of this.depletedAt) if (now > t) this.depletedAt.delete(k); }, 30000);
     this.onSource = (handler) => (client, m) => {
       if (this._flood(client)) return;
-      const now = Date.now(), last = this.srcAt.get(client.sessionId) || 0;
+      const now = Date.now(), last = this.srcAt.get(srcKey(client)) || 0;
       if (now - last < GATHER_COOLDOWN_MS) return; // server-side gather cap
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
-      if (handler(p, acct, m || {}) !== false) { this.srcAt.set(client.sessionId, now); this.afterEcon(client, p, acct); }
+      if (handler(p, acct, m || {}) !== false) { this.srcAt.set(srcKey(client), now); this.afterEcon(client, p, acct); }
     };
     // econ_gather is WORLD-VERIFIED: the server confirms a real, non-depleted node (tree/
     // rock/bush) sits next to the player, grants a SERVER-decided yield, and depletes it
@@ -588,7 +688,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_gather", (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now();
-      if (now - (this.srcAt.get(client.sessionId) || 0) < GATHER_COOLDOWN_MS) return; // server-side 1/sec gather cap (anti-bot-farm)
+      if (now - (this.srcAt.get(srcKey(client)) || 0) < GATHER_COOLDOWN_MS) return; // server-side 1/sec gather cap (anti-bot-farm)
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       m = m || {};
@@ -604,7 +704,7 @@ class MytharusRoom extends Room {
         else { econ.give(acct, "stone", n); econ.grantXp(acct, "mining", 18); got = { stone: n }; if (Math.random() < 0.15) { econ.give(acct, "flint", 1); got.flint = 1; } } // rare flint so fires stay craftable
       } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); econ.grantXp(acct, "farming", 8); got = { berry: 1 }; }
       if (!got) return;                                              // no valid node -> mint nothing
-      this.srcAt.set(client.sessionId, now);
+      this.srcAt.set(srcKey(client), now);
       this.afterEcon(client, p, acct);
       client.send("gathered", { x: Math.round(Number(m.x)), y: Math.round(Number(m.y)), items: got });
       const _pt = kind === "wood" ? "tree" : kind === "stone" ? "rock" : "bush"; // tell everyone ELSE the node just got depleted (the chopper already shows it locally)
@@ -640,14 +740,14 @@ class MytharusRoom extends Room {
     this.onMessage("econ_fish", (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now();
-      if (now - (this.srcAt.get(client.sessionId) || 0) < GATHER_COOLDOWN_MS) return; // shared gather/fish cap
+      if (now - (this.srcAt.get(srcKey(client)) || 0) < GATHER_COOLDOWN_MS) return; // shared gather/fish cap
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       if (!nearWater(this, Math.round(livePos(p).x), Math.round(livePos(p).y))) return; // must be at the water's edge
-      const fish = String((m && m.fish) || "");
-      if (!econ.catchFish(acct, fish)) return;
-      econ.grantXp(acct, "fishing", 10 + ((FISH[fish] || {}).value || 0)); // fishing XP scales with the catch's value
-      this.srcAt.set(client.sessionId, now);
+      const fish = econ.catchFish(acct); // SERVER rolls the species (client's m.fish is ignored — anti-faucet)
+      if (!fish) return;
+      econ.grantXp(acct, "fishing", 10 + ((FISH[fish] || {}).value || 0)); // fishing XP scales with the server-decided catch
+      this.srcAt.set(srcKey(client), now);
       this.afterEcon(client, p, acct);
     });
     // SINKS / transforms
@@ -685,7 +785,13 @@ class MytharusRoom extends Room {
     this.onMessage("econ_fire", this.onEcon((p, a) => econ.makeFire(a, FIRE_FLINT, FIRE_WOOD)));
     this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
     this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
-    this.onMessage("econ_consume", this.onEcon((p, a, m) => econ.take(a, String(m.id || ""), 1))); // eat one
+    this.onMessage("econ_consume", this.onEcon((p, a, m) => { // eat one -> restore HP server-authoritatively
+      const id = String(m.id || "");
+      if (!econ.take(a, id, 1)) return false;           // must actually hold the food
+      const heal = foodHealFor(id);
+      if (heal > 0 && p.health > 0) p.health = Math.min(100, p.health + heal); // server owns health in combat
+      return true;
+    }));
     // pick a display username (wallet account = address; username is the human-facing name). Unique, validated.
     this.onMessage("set_username", async (client, m) => {
       if (this._flood(client)) return; // SECURITY: was unthrottled — each call awaits a DB write/uniqueness check
@@ -699,6 +805,38 @@ class MytharusRoom extends Room {
       client.send("youare", { addr, username: r.name });
     });
     this.onMessage("econ_bury", this.onEcon((p, a) => econ.bury(a) ? true : false)); // bury a Bone -> Prayer XP (server-authoritative)
+    // ---- Prayer (RuneScape-style) — toggle a prayer you have the LEVEL for; points drain while any
+    // are active (see the prayer clock below) and recharge at the church ALTAR. Fully server-side:
+    // the client only sends toggles, every level/point/proximity check happens here.
+    this.onMessage("pray_toggle", (client, m) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      const acct = this.accts.get(client.sessionId);
+      if (!p || !acct) return; // guests have no prayer skill
+      const i = PRAYERS.findIndex((pr) => pr.id === String((m && m.id) || ""));
+      if (i < 0) return;
+      if (econ.skillLvl(acct, "prayer") < PRAYERS[i].level) return; // SERVER-authoritative level gate
+      const bit = 1 << i;
+      if (p.prayers & bit) p.prayers &= ~bit;         // deactivate
+      else if (p.prayerPoints > 0) p.prayers |= bit;  // activate — only with points left in the pool
+    });
+    // recharge to full — only when SERVER-verified beside the church altar: the outdoor world tile
+    // (this.world.altar) or, while `inside`, the church interior's altar (interiors report interior-
+    // LOCAL coords, so CHURCH_ALTAR is checked in that space; worst case a tampered inside:true wins
+    // a free refill, which is worthless — a rejoin refills prayer points anyway).
+    this.onMessage("pray_altar", (client) => {
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const alt = this.world.altar;
+      if (!alt) return; // this map has no altar (cave/volcano/deep)
+      const lp = livePos(p);
+      const near = Math.hypot(lp.x - alt.x, lp.y - alt.y) <= 2.2
+        || (p.inside && Math.hypot(lp.x - CHURCH_ALTAR.x, lp.y - CHURCH_ALTAR.y) <= 2.2); // kneeling in the nave
+      if (!near) return;
+      p.prayerPoints = p.prayerMax;
+      client.send("prayer", { kind: "recharge", points: p.prayerPoints }); // client flash: "Your prayer points are restored"
+    });
     // trade with the NPC stall / blacksmith (uses the same server coins as the market)
     this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_sellall", this.onEcon((p, a) => econ.sellAll(a) >= 0));
@@ -710,10 +848,16 @@ class MytharusRoom extends Room {
     this.onMessage("econ_buypotion", this.onEcon((p, a, m) => econ.buyPotion(a, String(m.which || "")))); // Apothecary shop
     this.onMessage("econ_drinkpotion", this.onEcon((p, a, m) => { // consume a potion -> apply a SERVER-side buff/heal to the live player
       const which = String(m.which || "");
-      if (!econ.drinkPotion(a, which)) return false;
       const now = Date.now();
+      // Health potion: SERVER-enforced ~1s drink cooldown so it can't be chain-spammed to full in a PvP
+      // fight (matches the client's 1s drink cast). Gate BEFORE consuming so a potion isn't wasted.
+      if (which === "health" && p._drinkAt && now - p._drinkAt < 1000) return false;
+      if (!econ.drinkPotion(a, which)) return false;
       if (which === "strength") p.strengthUntil = now + 60000;          // +25% mob damage for 60s (applied in attackmob)
       else if (which === "regen") { p.regenUntil = now + 5000; p._regenAt = now; } // heal ~10 HP/s for 5s (applied in updateMobs)
+      else if (which === "health") { p.health = Math.min(100, (p.health || 0) + 50); p._drinkAt = now; } // instant +50 HP (server-authoritative, synced)
+      else if (which === "speed") p.speedUntil = now + 30000;           // +40% move speed for 30s (client applies the multiplier, gated on this timer)
+      else if (which === "antifire") p.antifireUntil = now + 60000;     // halves fire-mob (demon/dragon/imp/obsidian) damage for 60s (applied in updateMobs)
       return true;
     }));
     this.onMessage("econ_tool", this.onEcon((p, a, m) => { // persist NPC-given tools
@@ -726,6 +870,10 @@ class MytharusRoom extends Room {
     this.onMessage("econ_bankcoins", this.onEcon((p, a, m) => { // move coins carried<->banked (server-authoritative; bank coins are death-safe)
       const op = String(m.op || ""), n = Math.floor(Number(m.n) || 0);
       if (n <= 0) return false;
+      // Can't stash carried coins into the death-safe bank while in a dangerous realm — otherwise you
+      // nullify all coin risk one packet before dying. Withdrawing stays allowed.
+      const dangerous = this.world.isDeep || this.mapId === "volcano" || inPvpZone(Math.round(livePos(p).x), Math.round(livePos(p).y));
+      if (op === "deposit" && dangerous) return false;
       if (op === "deposit") return econ.bankDepositCoins(a, n) > 0;
       if (op === "withdraw") return econ.bankWithdrawCoins(a, n) > 0;
       return false;
@@ -1008,19 +1156,58 @@ class MytharusRoom extends Room {
       if (text) this.broadcast("chat", { name, text });
     });
 
+    // ---- Prayer drain — its OWN clock (not the mob sim), so points drain even in mob-less rooms
+    // (MYTHARUS_NO_MOBS tests + empty spawn tables). Each tick: points -= sum(active drains)*dt,
+    // clamped ≥0; at 0 EVERY prayer auto-deactivates and the owner is told (client flashes
+    // "You have run out of prayer points"). No passive regen — recharge at the church altar.
+    this._prayerT = Date.now();
+    this.clock.setInterval(() => {
+      const now = Date.now();
+      const dt = Math.min(2, Math.max(0, (now - this._prayerT) / 1000));
+      this._prayerT = now;
+      if (dt <= 0) return;
+      this.state.players.forEach((p, sid) => {
+        // persist health + prayer to the account EVERY tick in EVERY room (this clock, unlike updateMobs,
+        // is mob-sim independent) so the values are always current for the onJoin restore -> a map switch
+        // can never heal or refill. (Belt-and-suspenders alongside the updateMobs persist.)
+        const a = this.accts.get(sid); if (a && a.inv) { a.inv.health = p.health; a.inv.prayerPoints = p.prayerPoints; a.inv.prayers = p.prayers; }
+        if (!p.prayers) return;
+        let drain = 0;
+        for (let i = 0; i < PRAYERS.length; i++) if (p.prayers & (1 << i)) drain += PRAYERS[i].drain;
+        const left = Math.max(0, (p.prayerPoints || 0) - drain * dt); // floats server-side; the uint16 wire floors it
+        p.prayerPoints = left;
+        if (left <= 0) {
+          p.prayers = 0;
+          const c = this.clientForPlayer(p);
+          if (c) try { c.send("prayer", { kind: "out" }); } catch {}
+        }
+      });
+    }, 250);
+
     // ---- spawn THIS piece's biome mobs + run its AI loop ----
     // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
-    if (!process.env.MYTHARUS_NO_MOBS && this.mapId !== "cave") { // the mine has no mobs (yet)
-      if (this.mapId === "volcano") {                            // dedicated combat arena: demons/giants/golems + a dragon
+    this.surgeUntil = 0;          // Blood Moon (feature C): >now while a surge is live (XP/drop/elite bonuses key off it)
+    this.baseSpawnTable = null;   // this room's base spawn table (the surge spawns +50% of it)
+    if (!process.env.MYTHARUS_NO_MOBS) {
+      if (this.mapId === "cave") {                               // the mine: bats + slimes in the dark (spawned away from the entrance pocket)
+        const table = BIOME_SPAWN.cave || {};
+        this.baseSpawnTable = table;
+        for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
+      } else if (this.mapId === "volcano") {                     // dedicated combat arena: demons/giants/golems + a dragon
         const lava = BIOME_SPAWN.lava || {};
+        this.baseSpawnTable = { ...lava, dragon: 1, imp: 2 };    // (obsidian is a boss — surges never duplicate bosses)
         for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type);
         this.spawnServerMob("dragon");
+        for (let i = 0; i < 2; i++) this.spawnServerMob("imp");  // expansion: skittering imps ...
+        this.spawnServerMob("obsidian");                         // ... + the Obsidian Golem boss
       } else if (this.world.isDeep) {                            // deeper chained maps: escalating tier table
         const table = BIOME_SPAWN[this.world.deepKind + this.world.deepLevel] || {};
+        this.baseSpawnTable = table;
         for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
       } else {
         const biome = pieceBiome(this.mapId);
         const table = BIOME_SPAWN[biome] || {};
+        this.baseSpawnTable = table;
         for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
         if (this.mapId === "1_1" && this.world.farm) { // pen a few animals INSIDE Maren's fenced farm (the fence keeps them in)
           const fm = this.world.farm;
@@ -1029,30 +1216,79 @@ class MytharusRoom extends Room {
         }
         // (the wilderness N arm is now the calm surface entry — its old lava-pit demons/giants live in the Deep Wild chain instead)
       }
+      // hard ceiling on this room's mob population: base spawns doubled + slack. Necromancer summons
+      // check it, so summon chains (or a tampered flood) can never balloon the room unboundedly.
+      this.mobCap = Math.max(24, this.state.mobs.size * 2 + 12);
       this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
+
+      // ---- Blood Moon surge (feature C) — dangerous rooms only: the Wilderness surface arm, the
+      // deep wild/desert/snow/grass chains, and the volcano. Every 25-35min (MYTHARUS_SURGE_MS overrides for
+      // tests) a SURGE_LEN_MS surge spawns +50% of the base table (tagged surge: removed on death or
+      // when it ends, never respawned), elites roll 15%, kills pay +50% XP + one extra drop roll.
+      const surgeEligible = this.mapId === "volcano"
+        || (this.world.isDeep && /^(wild|desert|snow|grass)$/.test(this.world.deepKind || ""))
+        || (!this.world.isDeep && this.mapId !== "cave" && pieceBiome(this.mapId) === "wilderness");
+      if (surgeEligible && this.baseSpawnTable) {
+        const nextDelay = () => SURGE_EVERY_MS > 0 ? SURGE_EVERY_MS : (25 + Math.random() * 10) * 60000;
+        const startSurge = () => {
+          if (this.state.players.size === 0) { this.clock.setTimeout(startSurge, nextDelay()); return; } // no-op in an empty room — reschedule
+          const until = Date.now() + SURGE_LEN_MS;
+          this.surgeUntil = until;
+          for (const type in this.baseSpawnTable) {
+            const def = MOB_TYPES[type];
+            if (!def || def.boss) continue;                                  // never conjure a second boss
+            const extra = Math.round(this.baseSpawnTable[type] * 0.5);       // +50% of the base population
+            for (let i = 0; i < extra; i++) this.spawnServerMob(type, null, null, null, null, { surge: true, noRespawn: true });
+          }
+          this.broadcast("event", { kind: "bloodmoon", until });             // client: red sky tint + banner until `until`
+          this.clock.setTimeout(() => {                                      // surge over: sweep the tagged extras
+            this.surgeUntil = 0;
+            const sweep = [];
+            this.mobAI.forEach((a, k) => { if (a.surge) sweep.push(k); });
+            for (const k of sweep) { this.state.mobs.delete(k); this.mobAI.delete(k); }
+            this.broadcast("event", { kind: "bloodmoon", until: 0 });        // explicit all-clear (population is back to baseline)
+            this.clock.setTimeout(startSurge, nextDelay());
+          }, SURGE_LEN_MS);
+        };
+        this.clock.setTimeout(startSurge, nextDelay());
+      }
     }
   }
 
   // place one mob on a free, non-solid tile inside THIS room's piece (optionally within a
-  // y sub-range, e.g. the lava pit), away from the town spawn.
-  spawnServerMob(type, yMin, yMax, xMin, xMax) {
+  // y sub-range, e.g. the lava pit), away from the town spawn. Returns the mob id (or null).
+  // opts (server-only, tracked on the mobAI entry): owner (the summoner's mob id — necromancer
+  // summons), noRespawn (summons + Blood Moon extras die for good), surge (swept when the surge ends).
+  spawnServerMob(type, yMin, yMax, xMin, xMax, opts) {
     const def = MOB_TYPES[type];
-    if (!def) return;
+    if (!def) return null;
+    const o = opts || {};
     const y0 = yMin != null ? yMin : this.by0, y1 = yMax != null ? yMax : this.by1;
     const fx0 = xMin != null ? xMin : this.bx0 + 1, fx1 = xMax != null ? xMax : this.bx1 - 1;
     const penned = xMin != null; // a bounded spawn (e.g. the farm) — allow it near the town spawn
+    const ent = !penned && this.world.spawnInside; // instanced maps (cave/volcano/deep): keep spawns off the entrance pocket
     for (let tries = 0; tries < 200; tries++) {
       const x = fx0 + Math.floor(Math.random() * Math.max(1, fx1 - fx0 + 1));
       const y = y0 + Math.floor(Math.random() * Math.max(1, y1 - y0 - 1));
       if (this.world.isSolid(x, y) || (this.world.onBuilding && this.world.onBuilding(x, y))) continue; // never spawn ON a building (incl. its door tile)
       if (!penned && Math.hypot(x - SPAWN.x, y - SPAWN.y) < 10) continue; // penned animals may be near spawn
+      if (ent && Math.hypot(x - ent.x, y - ent.y) < 6) continue; // stay off the arrival pocket
+
       const mob = new Mob();
       mob.type = type; mob.x = x; mob.y = y; mob.ax = x; mob.ay = y; mob.vx = 0; mob.vy = 0; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
+      mob.elite = false;
+      // Elite variant roll (feature A): non-boss, non-passive spawns only. hp x2.5 here; dmg x1.5 /
+      // XP x3 / double drop rolls are applied at runtime off the flag. Blood Moon surges roll hotter.
+      if (!def.boss && !def.passive) {
+        const rate = ELITE_RATE_ENV != null ? ELITE_RATE_ENV : (this.surgeUntil > Date.now() ? ELITE_RATE_SURGE : ELITE_RATE);
+        if (Math.random() < rate) { mob.elite = true; mob.hp = mob.maxHp = Math.round(def.hp * 2.5); }
+      }
       const id = String(this.mobSeq++);
       this.state.mobs.set(id, mob);
-      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0.8 + Math.random() * 0.7 }); // brief initial bite cooldown so a just-spawned mob can't insta-hit
-      return;
+      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0.8 + Math.random() * 0.7, owner: o.owner || null, noRespawn: !!o.noRespawn, surge: !!o.surge }); // brief initial bite cooldown so a just-spawned mob can't insta-hit
+      return id;
     }
+    return null;
   }
 
   clientForPlayer(p) {
@@ -1067,14 +1303,18 @@ class MytharusRoom extends Room {
     // Keep each player's PERSISTED health current. A map switch JOINS the new room before it LEAVES the
     // old one, so onJoin must read the LIVE value here — not the stale last-leave one, which made health
     // "recover" to the previously-saved number on every switch.
-    this.state.players.forEach((p, sid) => { const a = this.accts.get(sid); if (a && a.inv) a.inv.health = p.health; });
+    this.state.players.forEach((p, sid) => { const a = this.accts.get(sid); if (a && a.inv) { a.inv.health = p.health; a.inv.prayerPoints = p.prayerPoints; a.inv.prayers = p.prayers; } }); // persist health + prayer so they carry a map switch (no free heal/refill)
     const now = Date.now();
-    this.state.players.forEach((p) => { if (p.regenUntil > now && p.health > 0 && p.health < 100) p.health = Math.min(100, p.health + 10 * dt); }); // Regen potion: ~10 HP/s while active (server-authoritative; synced health)
+    this.state.players.forEach((p) => { if (p.regenUntil > now && p.health > 0 && p.health < 100) { const rB = prayerBoost(p, "restore"); p.health = Math.min(100, p.health + 10 * (rB > 0 ? rB : 1) * dt); } }); // Regen potion: ~10 HP/s while active; Rapid Restore prayer multiplies the rate (mag 2 = 2x)
     const players = [];
     const combatRoom = this.mapId === "volcano" || (this.world && this.world.isDeep); // volcano + deep maps are combat arenas: mobs aggro even though the client flags players "inside"
     this.state.players.forEach((p) => {
-      if (!((!p.inside || combatRoom) && p.connected && !(p._mobGraceUntil > now))) return; // skip housed/disconnected players + the just-arrived grace window
       const lp = livePos(p);
+      // "inside" only grants mob safety when the SERVER confirms you're actually on a building footprint.
+      // A client-set inside:true on an OPEN surface tile was free mob-immunity (risk-free farming + a
+      // mob-immune PvP gank in the Wilderness). Combat arenas (volcano/deep) always aggro regardless.
+      const housed = p.inside && !combatRoom && this.world.onBuilding(Math.round(lp.x), Math.round(lp.y));
+      if (!(!housed && p.connected && !(p._mobGraceUntil > now))) return; // skip genuinely-housed/disconnected players + the just-arrived grace window
       if (combatRoom && this.world.inSafe && this.world.inSafe(Math.round(lp.x), Math.round(lp.y))) return; // standing in the arena's safe pocket (rift/entrance) -> mobs don't target or bite you
       players.push({ x: lp.x, y: lp.y, ref: p }); // extrapolated live pos + ref
     });
@@ -1089,22 +1329,48 @@ class MytharusRoom extends Room {
       if (nd > 24) { if (m.moving || m.vx || m.vy) { m.moving = false; m.vx = 0; m.vy = 0; m.ax = m.x; m.ay = m.y; } return; } // OPTIMISATION: off-screen -> freeze + publish a stopped intent
       let mvx = 0, mvy = 0, chasing = false;
       const wander = () => { ai.wt -= dt; if (ai.wt <= 0) { ai.wt = 1 + Math.random() * 2.5; ai.wd = Math.random() * Math.PI * 2; } mvx = Math.cos(ai.wd) * 0.5; mvy = Math.sin(ai.wd) * 0.5; };
-      if (def.passive) {
-        if (near && nd < (def.fleeRange || 5)) { chasing = true; if (nd > 0.1) { mvx = -(near.x - m.x) / nd; mvy = -(near.y - m.y) / nd; } }
+      const scared = def.cowardly && m.hp < m.maxHp * 0.3; // cowardly mobs (imps) turn tail when badly hurt
+      if (def.passive || scared) {
+        if (near && nd < (scared ? 8 : (def.fleeRange || 5))) { chasing = true; if (nd > 0.1) { mvx = -(near.x - m.x) / nd; mvy = -(near.y - m.y) / nd; } }
         else wander();
       } else if (near && nd < def.aggro) {
         chasing = true;
-        if (nd > 1.0) { mvx = (near.x - m.x) / nd; mvy = (near.y - m.y) / nd; }
-        if (nd < 1.6 && ai.at <= 0 && losClear(this.world, m.x, m.y, near.x, near.y)) { // 1.6 covers grid-diagonals (= screen-horizontal); LOS so the mob also can't bite through cover
+        const reach = def.range || 1.6; // ranged mobs (cobra/necromancer) strike from def.range tiles out
+        if (nd > (def.range ? def.range * 0.8 : 1.0)) { mvx = (near.x - m.x) / nd; mvy = (near.y - m.y) / nd; } // ranged: hold position once comfortably inside range
+        if (nd < reach && ai.at <= 0 && losClear(this.world, m.x, m.y, near.x, near.y)) { // 1.6 covers grid-diagonals (= screen-horizontal); LOS so the mob also can't bite/spit through cover
           ai.at = def.attackCd;
-          const rr = near.ref, red = Math.min(0.6, (rr.helmetTier || 0) * 0.04 + (rr.bodyTier || 0) * 0.12 + (rr.legsTier || 0) * 0.04); // summed armor across helmet/body/legs
-          const hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
-          const dealt = Math.round(hit * (1 - red));
-          near.ref.health = Math.max(0, near.ref.health - dealt); near.ref._combatAt = Date.now(); // victim in combat (anti-log)
-          const vc = this.clientForPlayer(near.ref);
-          // tell everyone: lunge this mob + spray blood at the victim + show the damage number (so you see others take hits)
-          this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood, dmg: dealt });
-          if (near.ref.health <= 0) this.respawn(near.ref, vc, def.label);
+          // Necromancer summons (spec P3): 25% of its attacks raise a skeleton beside it INSTEAD of
+          // dealing damage. Cap: 2 LIVE summons per caster (dead ones free the slot — the mobAI entry
+          // tracks owner) + the room-wide mobCap, so summoning can never balloon the population.
+          let summoned = false;
+          if (def.summons && Math.random() < 0.25) {
+            let live = 0; this.mobAI.forEach((a2) => { if (a2.owner === key) live++; });
+            if (live < 2 && this.state.mobs.size < (this.mobCap || 48)) {
+              const sx = Math.round(m.x), sy = Math.round(m.y);
+              const sid = this.spawnServerMob(def.summons,
+                Math.max(this.by0, sy - 2), Math.min(this.by1 - 1, sy + 2),
+                Math.max(this.bx0, sx - 2), Math.min(this.bx1 - 1, sx + 2),
+                { owner: key, noRespawn: true, surge: ai.surge }); // a surge-necro's summons sweep with the surge too
+              if (sid != null) {
+                summoned = true;
+                this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: "", blood: def.blood, dmg: 0, ranged: true, summon: true }); // cast flash, no damage
+              }
+            }
+          }
+          if (!summoned) {
+            const rr = near.ref, red = Math.min(0.6, (rr.helmetTier || 0) * 0.04 + (rr.bodyTier || 0) * 0.12 + (rr.legsTier || 0) * 0.04); // summed armor across helmet/body/legs
+            let hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
+            if (m.elite) hit = Math.round(hit * 1.5); // Elite variant (feature A): x1.5 damage
+            let dealt = Math.round(hit * (1 - red));
+            if (rr.antifireUntil > now && FIRE_MOBS.has(m.type)) dealt = Math.round(dealt * 0.5); // Antifire potion (feature D): halves fire-mob damage while active
+            const pray = prayerReduce(rr); if (pray > 0) dealt = Math.round(dealt * (1 - pray)); // defence/protect prayers — Protect from Melee is the big one (cap 60%)
+            near.ref.health = Math.max(0, near.ref.health - dealt); near.ref._combatAt = Date.now(); // victim in combat (anti-log)
+            const vc = this.clientForPlayer(near.ref);
+            // tell everyone: lunge this mob + spray blood at the victim + show the damage number (so you see others take hits);
+            // ranged:true lets the client draw a projectile streak (in def.blood) instead of a melee lunge
+            this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood, dmg: dealt, ranged: !!def.range });
+            if (near.ref.health <= 0) this.respawn(near.ref, vc, (m.elite ? "Elite " : "") + def.label);
+          }
         }
       } else wander();
       const sp = def.speed * (chasing ? 1 : 0.5) * dt;
@@ -1170,6 +1436,8 @@ class MytharusRoom extends Room {
     p.inside = false;
     p.equip = "hoe";
     p.health = 100;
+    p.combatLevel = 1; // guests / pre-auth default; authed joins overwrite from the account below
+    p.prayers = 0; p.prayerMax = 1; p.prayerPoints = 1; // guests: a 1-point pool; authed joins overwrite from the Prayer level below
     p.connected = true;
     p.look = JSON.stringify(DEFAULT_LOOK);
     // identity comes from a SIGNED token (issued by login/register), never the raw
@@ -1195,8 +1463,14 @@ class MytharusRoom extends Room {
       p.coins = acct.coins;
       p.weaponTier = acct.inv.weaponTier | 0;
       p.helmetTier = acct.inv.helmetTier | 0; p.bodyTier = acct.inv.bodyTier | 0; p.legsTier = acct.inv.legsTier | 0;
+      p.combatLevel = Math.min(255, econ.combatLevel(acct)); // authoritative Combat level for the overhead tag
+      p.prayerMax = Math.max(1, Math.min(65535, econ.skillLvl(acct, "prayer"))); // RS-style: Prayer level == max points (min 1)
+      // RESTORE prayer points + active prayers from the account (persisted like health) so a MAP SWITCH
+      // can't refill them for free. Only a fresh account (no saved value) starts with a full pool.
+      p.prayerPoints = (typeof acct.inv.prayerPoints === "number") ? Math.max(0, Math.min(p.prayerMax, Math.floor(acct.inv.prayerPoints))) : p.prayerMax;
+      p.prayers = (typeof acct.inv.prayers === "number") ? (acct.inv.prayers & 0xff) : 0;
       if (acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
-      if (typeof acct.inv.health === "number" && acct.inv.health > 0) p.health = acct.inv.health; // restore saved health (no logout-to-heal)
+      if (typeof acct.inv.health === "number" && acct.inv.health > 0) p.health = acct.inv.health; // restore saved health (no logout-to-heal / map-switch-heal)
       this.accts.set(client.sessionId, acct); // authed players get the authoritative account + persistence
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
@@ -1214,6 +1488,7 @@ class MytharusRoom extends Room {
     p._mobGraceUntil = Date.now() + MOB_ENTRY_GRACE; // mobs ignore you for a moment so they don't pounce the instant you arrive on a map
     this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); // seed anti-teleport tracker
     client.send("market", { listings: viewListings(MARKET) }); // current (global) marketplace
+    if (this.surgeUntil > Date.now()) client.send("event", { kind: "bloodmoon", until: this.surgeUntil }); // joined mid-surge -> tint the sky now
   }
 
   async onLeave(client, consented) {
@@ -1225,7 +1500,7 @@ class MytharusRoom extends Room {
     if (!consented && !client._evicted && p && acct && p.health > 0 && Date.now() - (p._combatAt || 0) < 10000) { // _evicted = a map-switch / relog of the same account (the player continues elsewhere) -> NOT combat-logging
       try { this.respawn(p, client, "combat logging"); } catch (e) { /* client is already leaving */ }
     }
-    if (acct && p) acct.inv.health = p.health; // persist health (carries across a map switch; blocks logout-heal)
+    if (acct && p) { acct.inv.health = p.health; acct.inv.prayerPoints = p.prayerPoints; acct.inv.prayers = p.prayers; } // persist health + prayer (carry across a map switch; block logout-heal / map-switch refill)
     // persist immediately so a crash during the grace window can't lose progress
     if (acct) await persistAcct(acct.name, acct);
     if (p) p.connected = false;

@@ -20,6 +20,9 @@ export const BALANCE = {
   xpPerHp: 0.4,                 // wolf(30hp)->12, bear(75)->30, golem(160)->64
   mobXp: {
     // wolf: 20,                // example: flat 20 xp per wolf, ignoring xpPerHp
+    necromancer: 45,            // rewards more than its 70hp suggests (ranged + dangerous)
+    pharaoh: 250,               // boss kill (380hp would only pay 152)
+    obsidian: 300,              // boss kill (500hp would only pay 200)
   },
 
   // ---- Melee max hit ----

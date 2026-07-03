@@ -136,7 +136,14 @@ export function collect(x, acct, acctKey) {
   if (!b || (!(b.coins > 0) && !Object.keys(b.items).some((k) => b.items[k] > 0))) return { ok: true, coins: 0, items: {} };
   const got = { coins: Math.floor(b.coins) || 0, items: {} };
   if (got.coins > 0) acct.coins += got.coins;
-  for (const id in b.items) { const n = b.items[id] | 0; if (n > 0) { econ.give(acct, id, n); got.items[id] = n; } }
+  for (const id in b.items) {
+    let n = Number(b.items[id]) || 0; if (n <= 0) continue; // no `|0`: don't truncate a >2^31 box
+    // econ.give clamps each grant to 1,000,000 — deliver the whole box in chunks so nothing is
+    // silently destroyed, and report only what was actually credited.
+    let delivered = 0;
+    while (n > 0) { const chunk = Math.min(1_000_000, n); if (!econ.give(acct, id, chunk)) break; delivered += chunk; n -= chunk; }
+    if (delivered > 0) got.items[id] = delivered;
+  }
   delete x.boxes[acctKey];
   return { ok: true, coins: got.coins, items: got.items };
 }

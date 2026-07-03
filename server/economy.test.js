@@ -5,6 +5,16 @@ import * as econ from "./economy.js";
 
 const fresh = () => econ.ensureEcon({});
 
+test("fishing species is SERVER-rolled, not client-chosen (no goldfish coin faucet)", () => {
+  const a = fresh();
+  const counts = {};
+  // the client asks for the 450-value Golden Fish every cast; catchFish must ignore that and roll.
+  for (let i = 0; i < 300; i++) { const f = econ.catchFish(a, "goldfish"); counts[f] = (counts[f] || 0) + 1; }
+  assert.ok((counts.goldfish || 0) < 60, `goldfish must stay rare despite the client asking (got ${counts.goldfish || 0}/300, expect ~4)`);
+  assert.ok((counts.sardine || 0) + (counts.minnow || 0) > 100, "common fish must dominate a fair roll");
+  assert.equal(Object.values(counts).reduce((s, n) => s + n, 0), 300, "every cast still yields exactly one fish");
+});
+
 test("ensureEcon provisions starting coins, seeds, and zeroed materials", () => {
   const a = fresh();
   assert.equal(a.coins, econ.STARTING_COINS);
@@ -101,6 +111,66 @@ test("equipment drops on death (stripEquipment) and loots back (restoreEquipment
   assert.deepEqual(a.inv.weaponsOwned.sort(), [1, 2], "weapons restored on loot");
   assert.deepEqual(a.inv.picksOwned, [1], "picks restored on loot");
   assert.ok(a.inv.tools.axe && a.inv.tools.pick, "tools restored on loot");
+});
+
+test("new mob-drop items give/take/sell at the spec prices (incl. boss trophies)", () => {
+  const a = fresh();
+  for (const [id, price] of [["silk", 18], ["venom", 45], ["pelt", 120], ["ember", 25], ["ankh", 500], ["obsidian", 220]]) {
+    assert.equal(a.inv.items[id], 0, `${id} is zero-initialised by ensureEcon`);
+    assert.ok(econ.give(a, id, 2), `give 2 ${id}`);
+    assert.equal(econ.count(a, id), 2);
+    assert.ok(econ.take(a, id, 1), `take 1 ${id}`);
+    assert.ok(!econ.take(a, id, 5), `take is all-or-nothing (only 1 ${id} left)`);
+    const coins = a.coins;
+    assert.equal(econ.sell(a, id, 1), price, `${id} sells for ${price}`);
+    assert.equal(a.coins, coins + price);
+    assert.equal(econ.count(a, id), 0);
+  }
+});
+
+test("sellAll vends silk/pelt/venom/ember but NEVER the boss trophies (ankh/obsidian)", () => {
+  const a = fresh();
+  a.inv.items.silk = 2; a.inv.items.pelt = 1; a.inv.items.venom = 1; a.inv.items.ember = 2;
+  a.inv.items.ankh = 1; a.inv.items.obsidian = 3;
+  const got = econ.sellAll(a);
+  assert.equal(got, 2 * 18 + 1 * 120 + 1 * 45 + 2 * 25, "paid for silk+pelt+venom+ember only");
+  assert.equal(a.inv.items.silk, 0); assert.equal(a.inv.items.pelt, 0);
+  assert.equal(a.inv.items.venom, 0); assert.equal(a.inv.items.ember, 0);
+  assert.equal(a.inv.items.ankh, 1, "sellAll must not vend an Ankh (explicit-init like bond)");
+  assert.equal(a.inv.items.obsidian, 3, "sellAll must not vend Obsidian");
+});
+
+test("antifire potion craft is all-or-nothing (2 ember + 1 venom + 80c; partial takes NOTHING)", () => {
+  const a = fresh();
+  a.coins = 1000;
+  assert.equal(a.inv.items.antifirePotion, 0, "antifirePotion is zero-initialised by ensureEcon");
+  assert.equal(econ.buyPotion(a, "antifire"), false, "no ingredients -> refused");
+  assert.equal(a.coins, 1000, "refusal spends no coins");
+  a.inv.items.ember = 2; // venom still missing
+  assert.equal(econ.buyPotion(a, "antifire"), false, "partial ingredients -> refused");
+  assert.equal(a.inv.items.ember, 2, "all-or-nothing: the embers were NOT consumed on refusal");
+  assert.equal(a.coins, 1000);
+  a.inv.items.venom = 1;
+  a.coins = 50; // ingredients complete but broke
+  assert.equal(econ.buyPotion(a, "antifire"), false, "can't afford the 80c fee -> refused");
+  assert.equal(a.inv.items.ember, 2, "broke refusal consumed no ingredients either");
+  assert.equal(a.inv.items.venom, 1);
+  a.coins = 100; // now everything is in place
+  assert.equal(econ.buyPotion(a, "antifire"), true);
+  assert.equal(a.coins, 20, "charged the 80c craft fee");
+  assert.equal(a.inv.items.ember, 0, "consumed 2 ember");
+  assert.equal(a.inv.items.venom, 0, "consumed 1 venom");
+  assert.equal(a.inv.items.antifirePotion, 1, "crafted one Antifire Potion");
+  assert.equal(econ.drinkPotion(a, "antifire"), true, "drinkable like any potion");
+  assert.equal(a.inv.items.antifirePotion, 0);
+});
+
+test("antifire potion survives sellAll (consumable, not a material)", () => {
+  const a = fresh();
+  a.coins = 200; a.inv.items.ember = 2; a.inv.items.venom = 1;
+  assert.ok(econ.buyPotion(a, "antifire"));
+  econ.sellAll(a);
+  assert.equal(a.inv.items.antifirePotion, 1, "sellAll never vends a potion");
 });
 
 test("buySeed refuses when broke", () => {

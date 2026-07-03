@@ -16,6 +16,12 @@ test("isTradeable accepts produce/fish/materials, rejects junk", () => {
   assert.equal(isTradeable("__proto__"), false);
 });
 
+test("the 6 new mob-drop items are marketplace-tradeable", () => {
+  for (const id of ["silk", "pelt", "venom", "ember", "ankh", "obsidian"]) {
+    assert.equal(isTradeable(id), true, `${id} is tradeable`);
+  }
+});
+
 test("listItem validates, clamps, and assigns incrementing ids", () => {
   const m = createMarket();
   const a = listItem(m, "alice", "Alice", "p_turnip", 5, 100);

@@ -368,6 +368,186 @@ export const MOB_MODELS = {
       [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"], // eyes (face slit)
     ],
   },
+  // ---- expansion mobs (cave / snow / wild / dunes) ----
+  bat: { // legless cave flyer (floats like the slime) — wide flat wing slabs, pointed ears, red eyes
+    scale: 0.6,
+    palette: { f: "#4a4055", d: "#2f2a3a", w: "#6a5f80", e: "#e04040" },
+    boxes: [
+      [3, 1, 2, 5, 4, 5, "f"],            // floating body (held off the ground)
+      [3, 1, 2, 5, 4, 2, "d"],            // dark underside
+      [3, 1, 5, 5, 3, 5, "d"],            // dark back
+      [0, 1, 4, 2, 4, 4, "w"], [6, 1, 4, 8, 4, 4, "w"], // wide flat wing slabs
+      [0, 1, 4, 0, 4, 4, "d"], [8, 1, 4, 8, 4, 4, "d"], // wing tips (dark)
+      [3, 4, 3, 5, 6, 6, "f"],            // oversized head, forward
+      [3, 4, 6, 5, 5, 6, "d"],            // dark crown
+      [3, 5, 6, 3, 5, 7, "f"], [5, 5, 6, 5, 5, 7, "f"], // pointed ears
+      [4, 6, 3, 4, 6, 3, "d"],            // muzzle notch
+      [3, 6, 4, 3, 6, 4, "e"], [5, 6, 4, 5, 6, 4, "e"], // red eyes
+    ],
+  },
+  spider: { // built like the scarab — 8 single-voxel legs, bulbous abdomen w/ a red hourglass, eye cluster
+    scale: 0.8,
+    palette: { c: "#26222c", d: "#15121a", h: "#3a3442", r: "#c0392b", e: "#b02020", k: "#0e0c12" },
+    boxes: [
+      [0, 1, 0, 0, 1, 0, "k"], [0, 3, 0, 0, 3, 0, "k"], [1, 5, 0, 1, 5, 0, "k"], [1, 7, 0, 1, 7, 0, "k"], // left legs
+      [6, 1, 0, 6, 1, 0, "k"], [6, 3, 0, 6, 3, 0, "k"], [5, 5, 0, 5, 5, 0, "k"], [5, 7, 0, 5, 7, 0, "k"], // right legs
+      [1, 0, 1, 5, 3, 3, "c"],            // bulbous 3+ wide abdomen (rear)
+      [1, 0, 1, 5, 3, 1, "d"],            // dark underside
+      [2, 1, 3, 4, 2, 3, "h"],            // chitin top sheen
+      [2, 0, 3, 2, 0, 3, "r"], [4, 0, 3, 4, 0, 3, "r"], [3, 1, 3, 3, 1, 3, "r"], [2, 2, 3, 2, 2, 3, "r"], [4, 2, 3, 4, 2, 3, "r"], // red hourglass mark
+      [2, 4, 1, 4, 6, 2, "c"],            // cephalothorax
+      [2, 6, 1, 4, 8, 3, "c"],            // head (front)
+      [2, 6, 3, 4, 8, 3, "d"],            // dark crown
+      [3, 8, 1, 3, 8, 1, "k"],            // fang gap
+      [2, 8, 1, 2, 8, 2, "e"], [4, 8, 1, 4, 8, 2, "e"], // 2x2 eye cluster
+    ],
+  },
+  treant: { // golem-built walking tree — bark trunk w/ dark crack stripes, branch arms, leafy crown
+    scale: 1.25,
+    palette: { b: "#6b4e2e", d: "#3f2c16", t: "#8a6a42", g: "#4e7a2e", g2: "#6aa23e", e: "#e8a020" },
+    boxes: [
+      [1, 1, 0, 2, 3, 3, "b"], [4, 1, 0, 5, 3, 3, "b"],   // bark legs
+      [1, 1, 0, 2, 3, 0, "d"], [4, 1, 0, 5, 3, 0, "d"],   // root feet (dark)
+      [1, 1, 4, 5, 4, 10, "b"],           // trunk torso
+      [1, 1, 4, 5, 4, 4, "d"],            // under-trunk shadow
+      [1, 1, 10, 5, 4, 10, "t"],          // lit top ring
+      [2, 4, 5, 2, 4, 8, "d"], [4, 4, 6, 4, 4, 9, "d"],   // dark crack stripes (front)
+      [3, 1, 5, 3, 1, 9, "d"],            // crack stripe (back)
+      [0, 1, 6, 0, 3, 11, "b"], [6, 1, 6, 6, 3, 11, "b"], // branch arms
+      [0, 1, 11, 0, 3, 12, "g"], [6, 1, 11, 6, 3, 12, "g"], // leaf tufts on the arms
+      [2, 1, 11, 4, 3, 12, "b"],          // head stump
+      [1, 0, 13, 5, 4, 15, "g"],          // leafy canopy crown
+      [1, 1, 15, 5, 3, 15, "g2"], [2, 0, 14, 2, 0, 14, "g2"], // lit leaves
+      [2, 3, 12, 2, 3, 12, "e"], [4, 3, 12, 4, 3, 12, "e"],   // amber eyes
+    ],
+  },
+  yeti: { // giant-built snow ape — white fur, dark face plate, ice-blue eyes, big fists
+    scale: 1.3,
+    palette: { w: "#dfe8ee", d: "#a8b8c2", l: "#f4f8fa", k: "#3a4550", e: "#5ad0f0", n: "#242e38" },
+    boxes: [
+      [1, 2, 0, 2, 4, 4, "w"], [4, 2, 0, 5, 4, 4, "w"],   // legs
+      [1, 2, 0, 2, 4, 0, "n"], [4, 2, 0, 5, 4, 0, "n"],   // dark feet
+      [1, 2, 5, 5, 4, 12, "w"],           // broad furry torso
+      [1, 2, 5, 5, 4, 5, "d"],            // under-torso shade
+      [1, 2, 6, 5, 2, 11, "d"],           // dark back band
+      [2, 4, 6, 4, 4, 10, "l"],           // lit chest fur
+      [0, 2, 4, 0, 4, 12, "w"], [6, 2, 4, 6, 4, 12, "w"], // long arms
+      [0, 2, 4, 0, 4, 5, "d"], [6, 2, 4, 6, 4, 5, "d"],   // big fists (shaded)
+      [2, 2, 13, 4, 4, 16, "w"],          // head
+      [2, 4, 13, 4, 4, 15, "k"],          // dark face plate
+      [2, 2, 16, 4, 4, 16, "l"],          // snow-lit crown
+      [2, 4, 15, 4, 4, 15, "w"],          // fur brow over the plate
+      [3, 4, 13, 3, 4, 13, "n"],          // mouth
+      [2, 4, 14, 2, 4, 14, "e"], [4, 4, 14, 4, 4, 14, "e"], // ice-blue eyes
+    ],
+  },
+  cobra: { // snake-built — coiled base, tall raised neck w/ flared hood slabs, yellow chest, red eyes
+    scale: 0.9,
+    palette: { g: "#5a8a34", d: "#33591e", l: "#8ab858", y: "#e0c050", e: "#d03030" },
+    boxes: [
+      [0, 1, 0, 5, 2, 1, "g"],            // coil — bottom
+      [0, 2, 0, 1, 4, 1, "g"], [4, 2, 0, 5, 4, 1, "g"], // coil — sides
+      [1, 4, 0, 4, 5, 1, "g"],            // coil — top
+      [2, 1, 1, 3, 1, 1, "l"], [0, 2, 1, 0, 4, 1, "l"], // belly scales (light)
+      [2, 2, 0, 3, 3, 1, "d"],            // inner coil
+      [1, 1, 1, 4, 4, 1, "d"],            // scale pattern band
+      [2, 5, 0, 3, 6, 5, "g"],            // raised neck (taller than the snake's)
+      [2, 6, 1, 3, 6, 4, "y"],            // yellow chest up the front of the neck
+      [1, 6, 5, 4, 7, 7, "g"],            // head
+      [1, 6, 7, 4, 7, 7, "d"],            // head top
+      [0, 6, 2, 0, 7, 6, "g"], [5, 6, 2, 5, 7, 6, "g"], // flared hood (2 flat slabs)
+      [0, 7, 3, 0, 7, 5, "l"], [5, 7, 3, 5, 7, 5, "l"], // hood pattern (light front)
+      [0, 6, 2, 0, 7, 2, "d"], [5, 6, 2, 5, 7, 2, "d"], // hood lower edge (dark)
+      [2, 7, 5, 3, 7, 5, "d"],            // snout shadow
+      [1, 7, 6, 1, 7, 6, "e"], [4, 7, 6, 4, 7, 6, "e"], // red eyes
+    ],
+  },
+  imp: { // mini-demon — stubby legs, glowing belly, oversized horned head, barbed tail
+    scale: 0.75,
+    palette: { r: "#b04830", d: "#6e2a18", k: "#3a140c", e: "#ffd23a", f: "#f08030" },
+    boxes: [
+      [1, 2, 0, 2, 3, 1, "d"], [3, 2, 0, 4, 3, 1, "d"],   // stubby legs
+      [1, 2, 0, 2, 3, 0, "k"], [3, 2, 0, 4, 3, 0, "k"],   // hooves
+      [1, 2, 2, 4, 4, 5, "r"],            // torso
+      [1, 2, 2, 4, 4, 2, "k"],            // belly shadow
+      [2, 4, 3, 3, 4, 4, "f"],            // glowing belly core
+      [0, 2, 3, 0, 4, 5, "r"], [5, 2, 3, 5, 4, 5, "r"],   // arms
+      [0, 2, 3, 0, 4, 3, "k"], [5, 2, 3, 5, 4, 3, "k"],   // claws
+      [0, 2, 5, 5, 4, 9, "r"],            // oversized head
+      [0, 2, 8, 5, 4, 9, "d"],            // dark brow/crown
+      [1, 3, 9, 1, 3, 10, "k"], [4, 3, 9, 4, 3, 10, "k"], // 2-voxel horns
+      [2, 4, 6, 3, 4, 6, "f"],            // fiery grin
+      [1, 4, 7, 1, 4, 7, "e"], [4, 4, 7, 4, 4, 7, "e"],   // glowing eyes
+      [2, 0, 2, 3, 0, 3, "d"], [2, 0, 3, 2, 0, 4, "k"],   // barbed tail
+    ],
+  },
+  necromancer: { // robed caster (bandit/mummy-built) — flared robe, bone-trim collar, deep hood w/ cyan eyes, staff
+    scale: 1.05,
+    palette: { r: "#3a2a4e", d: "#251a34", l: "#4f3d72", b: "#dcd6c4", k: "#0d0816", e: "#50e8e0", w: "#5a4630" },
+    boxes: [
+      [1, 2, 0, 3, 4, 3, "r"],            // flared robe base
+      [1, 2, 0, 3, 4, 0, "d"],            // hem shadow
+      [1, 2, 3, 3, 4, 8, "r"],            // robe torso
+      [1, 2, 5, 3, 4, 5, "d"],            // rope belt
+      [1, 4, 6, 3, 4, 7, "l"],            // lit chest panel
+      [0, 2, 5, 0, 4, 8, "r"], [4, 2, 5, 4, 4, 8, "r"],   // sleeved arms
+      [0, 4, 5, 0, 4, 5, "b"],            // bone hand (left)
+      [4, 3, 0, 4, 3, 10, "w"],           // gnarled staff (right)
+      [4, 3, 11, 4, 3, 12, "b"],          // skull atop the staff
+      [1, 2, 8, 3, 4, 8, "b"],            // bone-trim collar
+      [1, 2, 9, 3, 4, 11, "r"],           // deep hood
+      [1, 2, 9, 1, 3, 11, "d"], [3, 2, 9, 3, 3, 11, "d"], // hood side shade
+      [1, 4, 9, 3, 4, 10, "k"],           // hood void (face in shadow)
+      [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"],   // glowing cyan eyes
+    ],
+  },
+  pharaoh: { // royal mummy boss — gold nemes w/ lapis stripes, gold chest plate, kilt, crook + flail
+    scale: 1.35,
+    palette: { b: "#d8cdb0", d: "#a89a78", g: "#e8c33a", g2: "#b8922a", u: "#2a50a8", s: "#c8a878", e: "#6ad0e0" },
+    boxes: [
+      [1, 2, 0, 1, 3, 3, "b"], [3, 2, 0, 3, 3, 3, "b"],   // bandaged legs
+      [1, 2, 0, 1, 3, 0, "d"], [3, 2, 0, 3, 3, 0, "d"],   // feet
+      [1, 2, 3, 3, 4, 5, "g"],            // golden kilt
+      [1, 2, 3, 3, 4, 3, "g2"],           // kilt hem shade
+      [2, 4, 3, 2, 4, 5, "u"],            // lapis kilt stripe
+      [1, 2, 5, 3, 4, 8, "b"],            // bandaged torso
+      [1, 4, 6, 3, 4, 8, "g"],            // gold chest plate
+      [2, 4, 6, 2, 4, 7, "u"],            // lapis inlay
+      [0, 2, 5, 0, 4, 7, "b"], [4, 2, 5, 4, 4, 7, "b"],   // arms
+      [1, 2, 8, 3, 4, 10, "s"],           // head
+      [2, 4, 8, 2, 4, 8, "g2"],           // royal false beard
+      [1, 2, 10, 3, 4, 11, "g"],          // nemes crown
+      [0, 2, 8, 0, 3, 10, "g"], [4, 2, 8, 4, 3, 10, "g"], // nemes side drapes
+      [0, 2, 9, 0, 2, 10, "u"], [4, 2, 9, 4, 2, 10, "u"], // lapis stripes on the drapes
+      [1, 4, 11, 3, 4, 11, "u"],          // lapis brow band
+      [2, 4, 12, 2, 4, 12, "g"],          // uraeus (cobra crest)
+      [0, 4, 7, 0, 4, 11, "g2"], [0, 5, 11, 0, 5, 11, "g"], // crook (left) + hooked head
+      [4, 4, 7, 4, 4, 10, "g2"], [4, 5, 9, 4, 5, 10, "u"],  // flail (right) + lapis strands
+      [1, 4, 9, 1, 4, 9, "e"], [3, 4, 9, 3, 4, 9, "e"],   // glowing eyes
+    ],
+  },
+  obsidian: { // golem-built boss — near-black volcanic glass, orange magma seams, furnace eyes, shoulder slabs
+    scale: 1.5,
+    palette: { s: "#221e2a", d: "#120e18", t: "#3a3444", m: "#f07020", m2: "#c04818", e: "#ffa020" },
+    boxes: [
+      [1, 1, 0, 2, 3, 4, "s"], [4, 1, 0, 5, 3, 4, "s"],   // thick glass legs
+      [1, 1, 0, 2, 3, 0, "d"], [4, 1, 0, 5, 3, 0, "d"],   // feet shadow
+      [1, 3, 2, 1, 3, 2, "m2"], [5, 3, 2, 5, 3, 2, "m2"], // magma glints at the knees
+      [1, 1, 5, 5, 4, 11, "s"],           // massive torso
+      [1, 1, 5, 5, 4, 5, "d"],            // under-torso shadow
+      [1, 1, 11, 5, 4, 11, "t"],          // lit glass top
+      [3, 4, 6, 3, 4, 10, "m"],           // magma seam (chest, vertical)
+      [1, 4, 8, 5, 4, 8, "m2"],           // magma seam (chest, horizontal)
+      [3, 1, 6, 3, 1, 9, "m2"],           // magma seam (back)
+      [0, 1, 5, 0, 3, 10, "s"], [6, 1, 5, 6, 3, 10, "s"], // arms
+      [0, 1, 5, 0, 3, 6, "d"], [6, 1, 5, 6, 3, 6, "d"],   // heavy fists (dark)
+      [0, 0, 10, 1, 4, 11, "d"], [5, 0, 10, 6, 4, 11, "d"], // shoulder slabs
+      [2, 1, 12, 4, 3, 15, "s"],          // head
+      [2, 1, 14, 4, 3, 15, "t"],          // lit brow
+      [3, 3, 12, 3, 3, 12, "m"],          // molten mouth
+      [2, 3, 13, 2, 3, 13, "e"], [4, 3, 13, 4, 3, 13, "e"], // furnace eyes
+    ],
+  },
 };
 
 // Leg height per model: voxels with z < legH are treated as LEGS and animated into a
@@ -376,6 +556,7 @@ export const LEG_H = {
   wolf: 4, boar: 2, bear: 3, chicken: 2, cow: 3, sheep: 2, rabbit: 1, slime: 0, snake: 0,
   skeleton: 3, zombie: 3, golem: 4, giant: 6, dragon: 2, demon: 4,
   scarab: 1, scorpion: 1, mummy: 3, bandit: 3,
+  bat: 0, spider: 1, treant: 4, yeti: 5, cobra: 0, imp: 2, necromancer: 3, pharaoh: 3, obsidian: 5,
 };
 
 // NPC voxel models (rendered via voxelSprite, face=2). Front faces LOW model-y (the camera).

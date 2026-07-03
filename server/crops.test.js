@@ -12,6 +12,8 @@ process.env.MYTHARUS_NO_MOBS = "1";
 process.env.MYTHARUS_FAST_GROW = "1"; // 500ms per stage-day so a full grow runs in ms
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
+const store = await import("./store.js");
+store._reset(); // clean DB each run — otherwise crops/produce from a prior run leak in and skew assertions
 const { CROPS } = await import("../js/world.js");
 
 const PORT = 2616, URL = `ws://localhost:${PORT}`;

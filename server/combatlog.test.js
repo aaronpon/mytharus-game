@@ -8,6 +8,7 @@ import { Client } from "colyseus.js";
 process.env.MYTHARUS_DB = "/tmp/mytharus-clog-test.db";
 process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_NO_MOBS = "1";
+process.env.MYTHARUS_TEST_HOOKS = "1"; // enable the mobhit self-damage test hook (prod-disabled)
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
 const store = await import("./store.js");
@@ -17,7 +18,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let gs;
 before(async () => { gs = createServer(); await gs.listen(PORT); });
 after(async () => { await gs.gracefullyShutdown(false); });
-const join = (name) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), map: "1_0", x: 30, y: 10 });
+const join = (name) => new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), map: "1_0", x: 40, y: 10 }); // x∈[36,72), y∈[0,36) = Wilderness PvP zone (death drops loot only in a dangerous realm)
 
 test("DROPPED connection within 10s of damage drops your loot — no combat-log escape", async () => {
   store.saveAccount("Logger", 500, { __init: true, seeds: {}, items: { wood: 12 } });

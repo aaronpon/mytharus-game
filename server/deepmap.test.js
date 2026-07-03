@@ -10,6 +10,7 @@ process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_TEST_HOOKS = "1"; // enables econ_testxp so the suite can level an account authoritatively
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
+const { makeDeepMap, T } = await import("../js/world.js");
 
 const PORT = 2614, URL = `ws://localhost:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,6 +63,67 @@ test("invalid deep levels are rejected (no wild0/wild4/desert9 room flood)", asy
   for (const bad of ["wild0", "wild4", "wild9", "desert0", "desert4", "wild", "wild11"]) {
     let rejected = false;
     try { const c = await new Client(URL).joinOrCreate("mytharus", { name: "Bad", token, map: bad }); await c.leave(); }
+    catch { rejected = true; }
+    assert.ok(rejected, `map ${JSON.stringify(bad)} was rejected`);
+  }
+});
+
+// ---- Snow (Frostpeak, W arm) + Grass (Greenwood, E arm) chains — same contract as wild/desert ----
+
+// spawnInside -> deeper (or back at L3) walkable path — the server-side twin of main.js deepReachable
+function deepReachable(m) {
+  const tgt = m.deeper || m.back;
+  const seen = new Set([m.spawnInside.x + "," + m.spawnInside.y]);
+  const q = [[m.spawnInside.x, m.spawnInside.y]];
+  while (q.length) {
+    const [x, y] = q.shift();
+    if (x === tgt.x && y === tgt.y) return true;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, k = nx + "," + ny;
+      if (seen.has(k) || m.isSolid(nx, ny)) continue;
+      seen.add(k); q.push([nx, ny]);
+    }
+  }
+  return false;
+}
+
+test("snow + grass deep maps generate with the wild/desert contract, chain to L3, and are reachable", () => {
+  for (const kind of ["snow", "grass"]) for (const level of [1, 2, 3]) {
+    const m = makeDeepMap(kind, level);
+    assert.equal(m.isDeep, true, `${kind}${level} isDeep`);
+    assert.equal(m.deepKind, kind, `${kind}${level} deepKind`);
+    assert.equal(m.deepLevel, level, `${kind}${level} deepLevel`);
+    // same returned contract as wild/desert (back/spawnInside/deeper/arriveDeep/safe/exit/caveExit)
+    for (const key of ["back", "spawnInside", "safe", "exit", "caveExit"]) assert.ok(m[key], `${kind}${level} has ${key}`);
+    if (level < 3) { assert.ok(m.deeper && m.arriveDeep, `${kind}${level} chains deeper`); }
+    else { assert.equal(m.deeper, null, `${kind}3 is the chain end (deeper=null)`); assert.equal(m.arriveDeep, null, `${kind}3 arriveDeep=null`); }
+    assert.ok(deepReachable(m), `${kind}${level} spawn -> deeper/back path exists`);
+    // biome fill: snow floor / dark-forest floor, and NO lava in either chain
+    const want = kind === "snow" ? T.SNOW : T.DGRASS;
+    assert.equal(m.ground[m.idx(m.spawnInside.x, m.spawnInside.y)], want, `${kind}${level} ground tile`);
+    let lava = 0; for (let i = 0; i < m.ground.length; i++) if (m.ground[i] === T.LAVA) lava++;
+    assert.equal(lava, 0, `${kind}${level} has no lava`);
+    // NON-PvP: only the Wilderness chain is PvP (the server keys deepWildPvp on deepKind === "wild")
+    assert.notEqual(m.deepKind, "wild", `${kind}${level} is not the PvP chain`);
+  }
+});
+
+test("snow/grass chains have NO combat gate: a fresh account joins and mobs spawn from the tier tables", async () => {
+  for (const m of ["snow1", "snow2", "snow3", "grass1", "grass2", "grass3"]) {
+    // a brand-new (Combat 1) account — unlike wildN, no gate rejects it (like desert)
+    const name = "Fresh" + m;
+    const r = await new Client(URL).joinOrCreate("mytharus", { name, token: sign(name), map: m });
+    await wait(500);
+    assert.ok(r.state.mobs.size > 0, `${m} spawned mobs (got ${r.state.mobs.size})`);
+    await r.leave();
+    await wait(150);
+  }
+});
+
+test("invalid snow/grass levels are rejected (no snow4/grass9 room flood)", async () => {
+  for (const bad of ["snow0", "snow4", "snow9", "grass0", "grass4", "grass9", "snow", "grass", "snow11"]) {
+    let rejected = false;
+    try { const c = await new Client(URL).joinOrCreate("mytharus", { name: "BadSG", token: sign("BadSG"), map: bad }); await c.leave(); }
     catch { rejected = true; }
     assert.ok(rejected, `map ${JSON.stringify(bad)} was rejected`);
   }

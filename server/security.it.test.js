@@ -43,6 +43,25 @@ test("teleport-on-join: an in-pocket spawn on an instanced map is preserved", as
   await r.leave();
 });
 
+test("mobhit is rejected in production (no MYTHARUS_TEST_HOOKS): a client can't self-damage or force a death-drop", async () => {
+  // This suite does NOT set MYTHARUS_TEST_HOOKS, so the mobhit handler is not registered — mirroring
+  // production. Mob damage is server-authoritative (updateMobs); a client reporting its own damage
+  // must have zero effect, closing the "force my own death anywhere -> drop my whole inventory into a
+  // lootable tombstone -> alt loots it" cross-account-transfer exploit.
+  const health = (r) => { let h; r.state.players.forEach((p, id) => { if (id === r.sessionId) h = p.health; }); return h; };
+  const r = await new Client(URL).joinOrCreate("mytharus", { name: "cheater", token: sign("cheater"), map: "1_0", x: 30, y: 10 });
+  await wait(250);
+  assert.equal(health(r), 100, "starts at full health");
+  for (let i = 0; i < 3; i++) { r.send("mobhit", { dmg: 40 }); await wait(120); }
+  await wait(200);
+  assert.equal(health(r), 100, "mobhit must not reduce health in production");
+  assert.equal(r.state.tombstones.size, 0, "no tombstone (no death) may be produced by client-reported damage");
+  // NB: don't `await r.leave()` here — sending an UNREGISTERED message type (which is exactly the
+  // point of this test) leaves the colyseus.js client unable to resolve a consented leave, so it
+  // would hang. The after() hook's gracefullyShutdown() tears the connection down cleanly.
+  r.leave().catch(() => {});
+});
+
 test("friend names are stripped to the username charset (no HTML)", async () => {
   const r = await new Client(URL).joinOrCreate("mytharus", { name: "adder", token: sign("adder") });
   r.send("set_username", { name: "adder" });

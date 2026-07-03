@@ -22,12 +22,12 @@ function findProp(type) { // a node with a walkable tile just south of it to sta
   return null;
 }
 function findDryEmptyTile() {
-  for (let y = 30; y < 50; y++) for (let x = 30; x < 50; x++) {
+  for (let y = 30; y < 50; y++) for (let x = 30; x < 50; x++) { // scan inside the town quadrant [36,72) so the tile is real land, not the void-corner ocean
     if (!W.inBounds(x, y) || W.props[W.idx(x, y)]) continue;
     if (W.ground[W.idx(x, y)] === T.WATER || W.ground[W.idx(x, y)] === T.DOCK) continue;
     return { x, y };
   }
-  return { x: 45, y: 45 };
+  return { x: 45, y: 45 }; // known dry grass in the town cell
 }
 
 const PORT = 2617, URL = `ws://localhost:${PORT}`;

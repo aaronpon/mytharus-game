@@ -5,8 +5,8 @@ import { CROPS, FISH } from "../js/world.js";
 
 export const STARTING_COINS = 500;
 export const STARTER_SEEDS = {}; // new accounts start with NO seeds — Maren gifts the first turnip on her visit, the shop sells the rest
-const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "bones"];
-const FLAT_SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60, bones: 4 };
+const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "bones", "silk", "pelt", "venom", "ember"];
+const FLAT_SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60, bones: 4, silk: 18, venom: 45, pelt: 120, ember: 25, ankh: 500, obsidian: 220 };
 // fixed yields per gather action — the client can ask, but the server decides the amount
 const GATHER = {
   wood: { item: "wood", amt: 2 }, stone: { item: "stone", amt: 2 }, coal: { item: "coal", amt: 1 }, flint: { item: "flint", amt: 1 },
@@ -60,8 +60,16 @@ export function ensureEcon(acct) {
   inv.items = inv.items || {};
   for (const k of MATERIALS) inv.items[k] = inv.items[k] || 0;
   inv.items.bond = inv.items.bond || 0; // Bond: a tradeable item (Grand Exchange + admin-minted); NOT in MATERIALS so sellAll/NPC-sell can never consume it
+  inv.items.ankh = inv.items.ankh || 0;         // boss trophies (Pharaoh / Obsidian Golem): sellable + tradeable,
+  inv.items.obsidian = inv.items.obsidian || 0; // but NOT in MATERIALS so sellAll can never vend one by accident
   inv.items.strengthPotion = inv.items.strengthPotion || 0; // potions: consumables (shop-bought, drunk for a buff); NOT in MATERIALS so sellAll never eats them
   inv.items.regenPotion = inv.items.regenPotion || 0;
+  inv.items.healthPotion = inv.items.healthPotion || 0; // instant heal on drink (server-applied, ~1s cooldown)
+  inv.items.speedPotion = inv.items.speedPotion || 0;   // temporary move-speed buff
+  inv.items.antifirePotion = inv.items.antifirePotion || 0; // halves fire-mob damage for 60s (crafted: 2 ember + 1 venom)
+  // ---- Bestiary (feature B): per-account kill counters + idempotent milestone claims ----
+  inv.kills = inv.kills && typeof inv.kills === "object" ? inv.kills : {};                            // { mobType: count }
+  inv.bestiaryClaims = inv.bestiaryClaims && typeof inv.bestiaryClaims === "object" ? inv.bestiaryClaims : {}; // { "type:N": true } — paid milestones (never repaid)
   inv.seeds = inv.seeds || {};
   inv.produce = inv.produce || {};
   inv.fish = inv.fish || {};
@@ -166,10 +174,20 @@ export function buyGear(acct, kind, idx) {
   acct.coins -= item.price; owned.push(tier); acct.inv[equipField(kind)] = tier; return true;
 }
 // ---- potions: buy at the shop, drink for a server-applied buff (effect lives on the room player, in index.js) ----
-export const POTIONS = { strength: { price: 120, item: "strengthPotion", name: "Strength Potion" }, regen: { price: 80, item: "regenPotion", name: "Regen Potion" } };
+export const POTIONS = {
+  strength: { price: 120, item: "strengthPotion", name: "Strength Potion" },
+  regen: { price: 80, item: "regenPotion", name: "Regen Potion" },
+  health: { price: 90, item: "healthPotion", name: "Health Potion" },
+  speed: { price: 120, item: "speedPotion", name: "Speed Potion" },
+  antifire: { price: 80, item: "antifirePotion", name: "Antifire Potion", craft: { ember: 2, venom: 1 } }, // crafted at the Apothecary from mob drops
+};
 export function buyPotion(acct, which) {
   const p = POTIONS[String(which)];
   if (!p || acct.coins < p.price) return false;
+  if (p.craft) { // crafted potions ALSO consume ingredients — all-or-nothing (check everything BEFORE taking anything)
+    for (const k in p.craft) if ((acct.inv.items[k] || 0) < p.craft[k]) return false;
+    for (const k in p.craft) acct.inv.items[k] -= p.craft[k];
+  }
   acct.coins -= p.price; acct.inv.items[p.item] = (acct.inv.items[p.item] || 0) + 1; return true;
 }
 export function drinkPotion(acct, which) { // consume one potion; the buff/heal is applied to the live player in index.js
@@ -238,9 +256,20 @@ export function harvest(acct, crop) {
   if (!CROPS[String(crop)]) return false;
   acct.inv.produce[crop] = (acct.inv.produce[crop] || 0) + 1; return true;
 }
-export function catchFish(acct, fish) {
-  if (!FISH[String(fish)]) return false;
-  acct.inv.fish[fish] = (acct.inv.fish[fish] || 0) + 1; return true;
+// Server rolls the caught species, weighted by rarity — the client NEVER picks it. Trusting a
+// client-named species let a tampered client catch a 450-value Golden Fish every cast (a coin +
+// XP faucet); rare fish must be earned by chance, mirroring how mining derives ore from the node.
+export function rollFish() {
+  const ids = Object.keys(FISH);
+  let total = 0; for (const id of ids) total += (FISH[id].rarity || 0);
+  let r = Math.random() * total;
+  for (const id of ids) { r -= (FISH[id].rarity || 0); if (r <= 0) return id; }
+  return ids[0];
+}
+export function catchFish(acct) {
+  const fish = rollFish(); // ignore any client-supplied species
+  acct.inv.fish[fish] = (acct.inv.fish[fish] || 0) + 1;
+  return fish; // the server-decided species (for XP), never a client value
 }
 export function plantSeed(acct, crop) { return take(acct, "s_" + crop, 1); } // consumes one seed
 export function cook(acct, id) {
@@ -267,6 +296,33 @@ export function unbuild(acct, type, refund) {
   inv.structures[type]--; for (const k in refund) inv.items[k] = (inv.items[k] || 0) + refund[k];
   return true;
 }
+// ---- Bestiary (feature B): kill counters + ONE-TIME milestone rewards (coins + Combat XP) ----
+// Normal mobs pay at 10/50/250 kills; bosses at 3/10/25 (scaled up x3). A milestone pays exactly
+// once per account per mob type: the claim is recorded in inv.bestiaryClaims["type:N"] BEFORE the
+// payout, so replays/re-checks are idempotent (the spec's anti-double-pay mandate).
+export const BESTIARY_MILESTONES = {
+  normal: { 10: { coins: 50, xp: 25 }, 50: { coins: 250, xp: 100 }, 250: { coins: 1500, xp: 400 } },
+  boss: { 3: { coins: 150, xp: 75 }, 10: { coins: 750, xp: 300 }, 25: { coins: 4500, xp: 1200 } },
+};
+export function bestiaryKill(acct, type, isBoss) { // record one kill; pay any newly crossed milestones ONCE
+  ensureEcon(acct);
+  const t = String(type || "");
+  if (!t) return null;
+  const inv = acct.inv;
+  inv.kills[t] = (inv.kills[t] | 0) + 1;
+  const table = isBoss ? BESTIARY_MILESTONES.boss : BESTIARY_MILESTONES.normal;
+  const paid = [];
+  for (const nStr in table) {
+    const n = Number(nStr), claim = t + ":" + n;
+    if (inv.kills[t] < n || inv.bestiaryClaims[claim]) continue; // not reached yet, or already paid (idempotent)
+    inv.bestiaryClaims[claim] = true; // mark claimed FIRST — a crash/retry can never pay twice
+    acct.coins += table[n].coins;
+    grantXp(acct, "combat", table[n].xp);
+    paid.push({ n, coins: table[n].coins, xp: table[n].xp });
+  }
+  return { count: inv.kills[t], paid };
+}
+
 export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable materials
   let total = 0;
   for (const c in acct.inv.produce) { const n = acct.inv.produce[c] || 0; if (n > 0) { total += n * ((CROPS[c] || {}).sell || 0); acct.inv.produce[c] = 0; } }
@@ -278,7 +334,7 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, bankCoins: i.bankCoins || 0, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, pickTier: i.pickTier, helmetTier: i.helmetTier, bodyTier: i.bodyTier, legsTier: i.legsTier, weaponsOwned: i.weaponsOwned, picksOwned: i.picksOwned, helmetsOwned: i.helmetsOwned, bodiesOwned: i.bodiesOwned, legsOwned: i.legsOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {} };
+  return { coins: acct.coins, bankCoins: i.bankCoins || 0, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, pickTier: i.pickTier, helmetTier: i.helmetTier, bodyTier: i.bodyTier, legsTier: i.legsTier, weaponsOwned: i.weaponsOwned, picksOwned: i.picksOwned, helmetsOwned: i.helmetsOwned, bodiesOwned: i.bodiesOwned, legsOwned: i.legsOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {}, kills: i.kills || {}, bestiaryClaims: i.bestiaryClaims || {} };
 }
 
 // Backpack slot positions are COSMETIC ONLY: this records which display slot each stack sits in and

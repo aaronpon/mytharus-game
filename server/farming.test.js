@@ -11,6 +11,8 @@ process.env.MYTHARUS_NO_MOBS = "1";
 process.env.MYTHARUS_FAST_GROW = "1"; // 500ms per stage-day -> turnip (4 stages) ripens in ~1500ms (wide margin for parallel-suite latency)
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
+const store = await import("./store.js");
+store._reset(); // start from a clean DB so a crop planted in a prior run can't be harvested "early"
 
 const PORT = 2615, URL = `ws://localhost:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

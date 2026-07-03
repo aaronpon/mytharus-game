@@ -9,4 +9,4 @@
 // copies (each with its own value here). SECURITY: net.js takes the backend URL ONLY from here —
 // it ignores any ?ws= query / localStorage override, so a crafted link can't redirect the socket
 // (and the auth token) to a hostile server.
-window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://jailmine.co.uk/mytharus-ws";
+window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://game.jailmine.co.uk/mytharus-ws";

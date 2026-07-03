@@ -6,11 +6,18 @@
   <!-- defense-in-depth: block injected scripts/inline handlers (XSS), restrict where we can talk to.
        connect-src lists the allowed backends — add your Mytharus server's wss:// + https:// origin here
        if you host the frontend elsewhere (e.g. Vercel) and point js/config.js at a different server. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://jailmine.co.uk https://jailmine.co.uk; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://game.jailmine.co.uk https://game.jailmine.co.uk; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" />
   <!-- anti-clickjacking: frame-ancestors in <meta> is ignored by browsers, so the real guard is an HTTP
        header — see .htaccess (Apache) / set X-Frame-Options: DENY at your CDN when hosting elsewhere. -->
   <title>Jailmine</title>
-  <link rel="stylesheet" href="css/style.css?v=104" />
+  <link rel="stylesheet" href="css/style.css?v=110" />
+  <style>
+    /* Bestiary panel — mirrors the #skills/#quests overlay rules in css/style.css (kept inline so that file stays untouched) */
+    #bestiary { position: absolute; inset: 0; background: rgba(6, 8, 6, 0.55); display: flex; align-items: center; justify-content: center; z-index: 8; }
+    #bestiary.hidden { display: none; }
+    #bestiary-total { color: #d8c98a; font-size: 14px; }
+    #bestiary .inv-box { width: min(560px, 94vw); }
+  </style>
 </head>
 <body>
   <div id="game-wrap">
@@ -23,14 +30,17 @@
         <div id="time" style="display:none">06:00</div>
         <div id="season">Spring</div>
         <div id="health"><div id="health-fill"></div><span id="health-txt">100</span></div>
+        <div id="prayer" title="Prayer points — press P"><div id="prayer-fill"></div><span id="prayer-txt">0/1</span></div>
         <div id="energy"><div id="energy-fill"></div><span id="energy-txt">100</span></div>
       </div>
       <div id="hud-right">
-        <div id="online" class="off">offline</div>
+        <div id="online" class="off">connecting…</div>
         <div id="cash">$500</div>
         <button id="market-btn" title="Grand Exchange (M)">🏪</button>
         <button id="quests-btn" title="Quests (J)">📜</button>
         <button id="skills-btn" title="Skills (K)">📊</button>
+        <button id="prayer-btn" title="Prayer (P)"><img src="img/skills/prayer.png?v=78" width="26" height="26" alt="Prayer" draggable="false"></button>
+        <button id="bestiary-btn" title="Bestiary (G)"><img src="img/ui/bestiary.png?v=78" width="26" height="26" alt="Bestiary" draggable="false"></button>
         <button id="friends-btn" title="Friends (F)">👥</button>
         <button id="wardrobe-btn" title="Customize (O)">👕</button>
         <button id="inv-btn" title="Inventory (I)">🎒</button>
@@ -49,7 +59,7 @@
       </div>
     </div>
 
-    <!-- Shop / trading panel -->
+    <!-- Shop panel — ONE unified GUI: Buy (wares) + Sell (your sellable items) sections rendered into #shop-body -->
     <div id="shop" class="hidden">
       <div class="inv-box">
         <div class="inv-head"><span>Market</span><span id="shop-cash">$0</span><button id="shop-close">✕</button></div>
@@ -86,6 +96,23 @@
       <div class="inv-box">
         <div class="inv-head"><span>Skills</span><span id="skills-total"></span><button id="skills-close">✕</button></div>
         <div id="skills-body"></div>
+      </div>
+    </div>
+
+    <!-- Prayer panel (points bar + prayer toggles — points/actives are server-authoritative) -->
+    <div id="prayers" class="hidden">
+      <div class="inv-box">
+        <div class="inv-head"><span>Prayer</span><span id="prayers-lvl"></span><button id="prayers-close">✕</button></div>
+        <div id="prayers-points"><div id="prayers-points-fill"></div><span id="prayers-points-txt">0 / 0</span></div>
+        <div id="prayers-body"></div>
+      </div>
+    </div>
+
+    <!-- Bestiary panel (kill milestones — server-authoritative counts) -->
+    <div id="bestiary" class="hidden">
+      <div class="inv-box">
+        <div class="inv-head"><span>Bestiary</span><span id="bestiary-total"></span><button id="bestiary-close">✕</button></div>
+        <div id="bestiary-body"></div>
       </div>
     </div>
 
@@ -171,6 +198,6 @@
   <script src="js/config.js?v=2"></script>
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=143"></script>
+  <script type="module" src="js/main.js?v=160"></script>
 </body>
 </html>

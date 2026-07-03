@@ -1,8 +1,9 @@
 // Multiplayer client — connects to the Mytharus Colyseus room.
-// Loads colyseus.js from a CDN so there's no build step. Fails soft: if the
-// server is unreachable the game just stays single-player.
+// Loads colyseus.js from a CDN so there's no build step. The game is ONLINE-ONLY:
+// if the server is unreachable, connect() reports failure and the caller keeps the
+// game paused behind the connection overlay (there is no offline mode).
 
-const PROD_ENDPOINT = "wss://jailmine.co.uk/mytharus-ws";
+const PROD_ENDPOINT = "wss://game.jailmine.co.uk/mytharus-ws";
 const CDN = "https://esm.sh/colyseus.js@0.15.26";
 
 // Resolve the multiplayer backend URL (no build step — the frontend can be hosted anywhere, e.g.
@@ -41,21 +42,21 @@ export class Net {
     const out = [];
     this.room.state.players.forEach((p, id) => {
       if (id === this.self) return;
-      out.push({ id, x: p.x, y: p.y, vx: p.vx || 0, vy: p.vy || 0, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health, weaponTier: p.weaponTier, helmetTier: p.helmetTier, bodyTier: p.bodyTier, legsTier: p.legsTier, appearance: parseLook(p.look) });
+      out.push({ id, x: p.x, y: p.y, vx: p.vx || 0, vy: p.vy || 0, facing: p.facing, moving: p.moving, name: p.name, equip: p.equip, inside: p.inside, health: p.health, combatLevel: p.combatLevel || 1, weaponTier: p.weaponTier, helmetTier: p.helmetTier, bodyTier: p.bodyTier, legsTier: p.legsTier, appearance: parseLook(p.look) });
     });
     return out;
   }
-  // the local player's server-authoritative health (null if offline)
+  // the local player's server-authoritative health (null while disconnected)
   selfHealth() {
     if (!this.connected || !this.room || !this.room.state) return null;
     const me = this.room.state.players.get(this.self);
     return me ? me.health : null;
   }
-  // shared server-authoritative mobs (empty offline). Keyed-map -> plain array.
+  // shared server-authoritative mobs (empty while disconnected). Keyed-map -> plain array.
   serverMobs() {
     if (!this.connected || !this.room || !this.room.state || !this.room.state.mobs) return [];
     const out = [];
-    this.room.state.mobs.forEach((m, id) => out.push({ id, type: m.type, ax: m.ax, ay: m.ay, vx: m.vx || 0, vy: m.vy || 0, facing: m.facing, hp: m.hp, maxHp: m.maxHp, moving: m.moving })); // dead-reckoning intent
+    this.room.state.mobs.forEach((m, id) => out.push({ id, type: m.type, ax: m.ax, ay: m.ay, vx: m.vx || 0, vy: m.vy || 0, facing: m.facing, hp: m.hp, maxHp: m.maxHp, moving: m.moving, elite: !!m.elite })); // dead-reckoning intent (+ elite variant flag; optional until the server schema ships it)
 
     return out;
   }
@@ -77,7 +78,18 @@ export class Net {
   sendSetTile(o) { if (this.connected && this.room) this.room.send("admin_settile", o); } // admin map edit (server-gated)
   sendSetBuilding(o) { if (this.connected && this.room) this.room.send("admin_setbuilding", o); } // admin building place/remove (server-gated)
   sendSetNpc(o) { if (this.connected && this.room) this.room.send("admin_setnpc", o); } // admin NPC delete (server-gated)
-  // the local player's server-authoritative marketplace coin balance (null if offline)
+  // ---- Prayer (client sends toggle/altar intents; the SERVER owns points + drain) ----
+  sendPrayToggle(id) { if (this.connected && this.room) this.room.send("pray_toggle", { id }); }
+  sendPrayAltar() { if (this.connected && this.room) this.room.send("pray_altar", {}); }
+  // the local player's synced prayer state, mirroring selfHealth() — null while disconnected
+  // OR until the server schema ships the prayerPoints/prayerMax/prayers fields (defensive).
+  selfPrayer() {
+    if (!this.connected || !this.room || !this.room.state) return null;
+    const me = this.room.state.players.get(this.self);
+    if (!me || typeof me.prayerPoints !== "number") return null;
+    return { points: me.prayerPoints, max: Math.max(1, me.prayerMax || 1), mask: me.prayers | 0 };
+  }
+  // the local player's server-authoritative marketplace coin balance (null while disconnected)
   selfCoins() {
     if (!this.connected || !this.room || !this.room.state) return null;
     const me = this.room.state.players.get(this.self);
@@ -159,6 +171,7 @@ export class Net {
     room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
     room.onMessage("hitsplat", (m) => { if (this.onHitSplat) this.onHitSplat(m); }); // server-rolled damage for the hit splat
     room.onMessage("mobattack", (m) => { if (this.onMobAttack) this.onMobAttack(m); });
+    room.onMessage("event", (m) => { if (this.onEvent) this.onEvent(m); }); // room-wide world events, e.g. {kind:"bloodmoon", until}
     room.onMessage("leaderboard", (m) => { if (this.onLeaderboard) this.onLeaderboard(m.rows || []); });
     room.onMessage("youare", (m) => { if (this.onYouAre) this.onYouAre(m); }); // wallet identity + whether to prompt for a username
     room.onMessage("username_err", (m) => { if (this.onUsernameErr) this.onUsernameErr(m); });
@@ -249,9 +262,6 @@ export class Net {
     if (this.connected && this.room) this.room.send(type, payload || {});
   }
   econQuery() { if (this.connected && this.room) this.room.send("econ_query"); }
-  sendMobhit(dmg) {
-    if (this.connected && this.room) this.room.send("mobhit", { dmg });
-  }
   sendAttack(targetId) {
     if (this.connected && this.room) this.room.send("attackPlayer", { target: targetId });
   }

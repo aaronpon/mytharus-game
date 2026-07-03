@@ -1,4 +1,4 @@
-import { fbm, hash2, makeRng } from "./noise.js?v=64";
+import { fbm, hash2, makeRng } from "./noise.js?v=78";
 
 // Ground tile types
 export const T = {
@@ -23,7 +23,7 @@ export const T = {
 //   [ ][N][ ]   centre 1_1 = peaceful spawn town; N 1_0 = wilderness (lava up top);
 //   [W][C][E]   S 1_2 = desert; W 0_1 = snow; E 2_1 = grass.
 //   [ ][S][ ]
-export const MAP_BANDS = [0, 36, 72, 108]; // 3 bands per axis: every cell 36x36 (square). Was [0,22,58,80] (arms 22 wide); widened so arms match the centre. The hardcoded town layout below was authored for the old 80x80 world (centre 40) and is shifted by SX/SY to the new centre.
+export const MAP_BANDS = [0, 36, 72, 108]; // 3 bands per axis: every cell 36x36 (square). The hardcoded town layout below was authored for the old 80x80 world (centre 40) and is shifted by SX/SY to the new centre.
 const bandOf = (v) => (v < MAP_BANDS[1] ? 0 : v < MAP_BANDS[2] ? 1 : 2);
 export function isCrossCell(c, r) { return c >= 0 && c <= 2 && r >= 0 && r <= 2 && (c === 1 || r === 1); }
 export function mapIdAt(gx, gy) { return `${bandOf(gx)}_${bandOf(gy)}`; }
@@ -33,7 +33,7 @@ export function mapBounds(id) {
 }
 
 // Biomes: centre Town · N Wilderness (lava pit up top) · S Desert · W Snow · E Grass.
-export const LAVA_DEPTH = 14; // lava reaches this many tiles down from the top of the N arm (extended)
+export const LAVA_DEPTH = 14; // lava reaches this many tiles down from the top of the N arm (arm is 48 tall now; 14 keeps the volcano rift near the top edge)
 export function biomeAt(x, y) {
   const c = bandOf(x), r = bandOf(y);
   if (!isCrossCell(c, r)) return "void";        // corner -> open water
@@ -295,6 +295,8 @@ export class World {
       { x: fpx - 10, y: fpy - 8, foot: 4, model: "bank", face: "se" },    // NW — entrance faces EAST
       { x: fpx + 5, y: fpy - 7, foot: 3, model: "armory", face: "se" },   // NE — entrance faces EAST
       { x: fpx - 9, y: fpy + 4, foot: 3, model: "store" },    // SW
+      { x: fpx + 5, y: fpy + 5, foot: 3, model: "apothecary", face: "se" }, // SE — the Potions Master's shop; entrance faces EAST (clear of Pol's cottage + the pond)
+      { x: 49 + SX, y: 24 + SY, foot: 4, model: "church" }, // NE of the spawn house — the Prayer chapel (interior altar + an outdoor altar beside it; site chosen clear of the baked live-map edits)
     ]; // (decorative no-NPC cottage + cabin removed — purposeless clutter by the bank)
     for (const b of this.houses) {
       // clear an apron, then lay a stone foundation under the footprint
@@ -318,6 +320,19 @@ export class World {
     // enterable doorways: the front-centre footprint tile (carved walkable in isSolid),
     // stepped onto from the dirt path in front. Each leads to an interior.
     this.doors = this.houses.map((b) => ({ x: b.door.x, y: b.door.y, model: b.model, face: b.face })); // isSolid carves b.door walkable; face -> which wall the door/exit is on
+
+    // ---- the church's outdoor stone ALTAR (Prayer recharge) — a WORLD-space tile so the server's
+    // pray_altar handler can proximity-check it (this.altar). It sits on the church's cleared apron,
+    // by the SW corner — 2 tiles from the door path, so praying from the doorway works too.
+    {
+      const ch = this.houses.find((b) => b.model === "church");
+      this.altar = ch ? { x: ch.x, y: ch.y + ch.foot } : null;
+      if (this.altar && this.inBounds(this.altar.x, this.altar.y)) {
+        const ai = this.idx(this.altar.x, this.altar.y);
+        this.props[ai] = { type: "altar" };
+        if (this.ground[ai] === T.WATER) this.ground[ai] = T.GRASS;
+      }
+    }
 
     // ---- carve the world into a CROSS: corners = open water, arms = biome land ----
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
@@ -396,7 +411,7 @@ export class World {
       { hx: 64, hy: 38, model: "lodge",   nx: 64, ny: 42, name: "Bjorn the Woodcutter", role: "woodcutting", tools: ["axe"],               look: { skin: "#caa074", hair: "#7a4020", hairStyle: "short", shirt: "#b03a30", pants: "#5a4030" }, beard: true },
       { hx: 51, hy: 39, model: "hut",     nx: 48, ny: 42, name: "Doran the Miner",      role: "mining",      tools: ["pick"],              look: { skin: "#b88858", hair: "#3a2a1a", hairStyle: "short", shirt: "#6a6e74", pants: "#3a3e44" }, beard: true },
       { hx: 53, hy: 49, model: "hut",     nx: 51, ny: 52, name: "Wren the Fisher",      role: "fishing",     tools: ["rod"],               look: { skin: "#caa078", hair: "#caa84a", hairStyle: "long", shirt: "#3a7ab0", pants: "#3a4654" } },
-      { hx: 40, hy: 49, model: "cottage", nx: 44, ny: 51, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, face: "se", look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } },
+      { hx: 40, hy: 49, model: "cottage", nx: 42, ny: 52, name: "Pol the Cook",         role: "cooking",     give: { flint: 2, wood: 6 }, face: "se", look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#ece4d4", pants: "#6a4a2a" } }, // npc moved off 44,51 — that tile is now the apothecary's corner
     ];
     this.npcs = [{ x: this.npc.x, y: this.npc.y, name: this.npc.name, role: "tutor", look: { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" }, beard: true }];
     for (const t of teachers) {
@@ -411,11 +426,17 @@ export class World {
       const b = { x: hx, y: hy, foot, model: t.model, face, door: { x: dx, y: dy } };
       this.houses.push(b);
       this.doors.push({ x: dx, y: dy, model: t.model, face });
+      for (let y = ny - 1; y <= ny + 1; y++) for (let x = nx - 1; x <= nx + 1; x++) { // clear the ground where the teacher stands (Bjorn used to spawn inside a biome tree)
+        if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
+      }
       this.npcs.push({ x: nx, y: ny, name: t.name, role: t.role, tools: t.tools, give: t.give, look: t.look, beard: t.beard });
     }
-    // Potions Master — a standalone apothecary NPC by the SE of the plaza (sells Strength/Regen potions)
+    // Potions Master — keeps shop at his APOTHECARY building (SE of the plaza). He stands
+    // beside (never ON) the door-front tile so the doorway stays walkable; talking to him
+    // opens the potions shop (role shop_potions). His interior is makeInterior("apothecary").
     {
-      const px = fpx + 9, py = fpy + 5; // shifted off Pol the Cook's tile (was +5,+5 = a collision)
+      const ap = this.houses.find((b) => b.model === "apothecary");
+      const px = ap ? ap.door.x + 1 : fpx + 9, py = ap ? ap.door.y + 1 : fpy + 5; // one tile SE of his east-facing door
       for (let y = py - 1; y <= py + 1; y++) for (let x = px - 1; x <= px + 1; x++) { if (!this.inBounds(x, y)) continue; const i = this.idx(x, y); if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS; this.props[i] = null; }
       this.npcs.push({ x: px, y: py, name: "Potions Master", role: "shop_potions", look: { skin: "#c89878", hair: "#4a2a5a", hairStyle: "long", shirt: "#6a3a8a", pants: "#3a2a4a" }, beard: true });
     }
@@ -599,10 +620,65 @@ export class World {
 
 // A themed interior room you step into from a building door (bank/store/armory/house).
 // Implements just enough of the World surface for movement/render/tools.
-const INTERIOR_SOLID = { wall: 1, window: 1, painting: 1, lamp: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1 };
+const INTERIOR_SOLID = { wall: 1, window: 1, painting: 1, lamp: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1, cauldron: 1, altar: 1 };
+// the church interior's altar tile (back-centre of the 9x7 nave) — exported so the server's
+// pray_altar handler can proximity-check a player praying INSIDE the church (interiors report
+// interior-LOCAL coords to the server while `inside` is set).
+export const CHURCH_ALTAR = { x: 4, y: 1 };
+// Per-kind furniture layouts ([type, x, y, extra?]) for the 9x7 interior room. Pieces listed in
+// INTERIOR_SOLID block movement; rugs/chairs/plants stay walkable décor. Every layout keeps BOTH
+// possible exit corridors clear — the x=4 column down to a south (sw) door and the y=3 row across
+// to an east (se) door — plus (4,1)/(4,3) beside the shopkeeper at (4,2), so either facing works.
+// y=0 entries REPLACE back-wall segments (window/painting/lamp render as décor on a low wall).
+const INTERIOR_FURNISH = {
+  house: [ // cosy home: dining nook + dresser, bookshelf, centre rug, pantry corner (bed added separately at 2,1)
+    ["window", 2, 0], ["painting", 4, 0], ["lamp", 6, 0],
+    ["table", 5, 1], ["chair", 6, 1], ["chair", 5, 2], ["shelf", 7, 1],
+    ["rug", 3, 3], ["rug", 4, 3],
+    ["plant", 1, 3], ["crate", 1, 4], ["barrel", 1, 5],
+  ],
+  store: [ // general store: stocked shelves behind a teller counter line, crates + barrels of goods
+    ["window", 2, 0], ["painting", 4, 0], ["lamp", 6, 0],
+    ["shelf", 2, 1], ["shelf", 3, 1], ["shelf", 5, 1], ["shelf", 6, 1],
+    ["counter", 2, 2], ["counter", 3, 2], ["counter", 5, 2], ["counter", 6, 2],
+    ["barrel", 1, 3], ["crate", 1, 4], ["crate", 1, 5], ["barrel", 7, 4], ["crate", 7, 5],
+    ["rug", 4, 3],
+  ],
+  bank: [ // bank lobby: vaults + ledger shelves, teller counters, a writing desk, lobby plants, blue carpet
+    ["painting", 2, 0], ["lamp", 4, 0], ["painting", 6, 0],
+    ["vault", 2, 1], ["shelf", 3, 1], ["shelf", 5, 1], ["vault", 6, 1],
+    ["counter", 2, 2], ["counter", 3, 2], ["counter", 5, 2], ["counter", 6, 2],
+    ["plant", 1, 1], ["plant", 7, 1], ["table", 1, 4], ["chair", 1, 3],
+    ["rug", 4, 3, { color: "#3a5a8c", edge: "rgba(20,40,80,0.5)" }],
+  ],
+  armory: [ // smithy: weapon racks behind the counter, forge + anvil corner, supply crates
+    ["window", 2, 0], ["lamp", 4, 0], ["window", 6, 0],
+    ["rack", 2, 1], ["rack", 3, 1], ["rack", 5, 1], ["shelf", 6, 1],
+    ["counter", 2, 2], ["counter", 3, 2], ["counter", 5, 2], ["counter", 6, 2],
+    ["anvil", 1, 4], ["forge", 1, 5], ["barrel", 1, 3], ["crate", 7, 4], ["crate", 7, 5],
+    ["rug", 4, 3, { color: "#5a5e66", edge: "rgba(30,32,38,0.5)" }],
+  ],
+  apothecary: [ // herbalist: potion shelves, bubbling cauldron, potted herbs, moody lamps, purple carpet
+    ["lamp", 2, 0], ["painting", 4, 0], ["lamp", 6, 0],
+    ["shelf", 2, 1], ["shelf", 3, 1], ["shelf", 5, 1], ["shelf", 6, 1],
+    ["counter", 2, 2], ["counter", 3, 2], ["counter", 5, 2], ["counter", 6, 2],
+    ["plant", 1, 1], ["plant", 7, 1], ["plant", 1, 3], ["cauldron", 1, 4], ["barrel", 1, 5], ["crate", 7, 4],
+    ["rug", 4, 3, { color: "#6a4a8a", edge: "rgba(60,30,90,0.5)" }],
+  ],
+  church: [ // chapel nave: stone altar at the back-centre under stained-glass windows, three pew rows flanking a crimson aisle runner, wall sconces
+    ["window", 1, 0], ["window", 2, 0], ["painting", 4, 0], ["window", 6, 0], ["window", 7, 0], // stained-glass back wall + a central icon over the altar
+    ["altar", CHURCH_ALTAR.x, CHURCH_ALTAR.y], ["lamp", 5, 1], // altar + a candle (the priest stands at 3,1 on the altar's left)
+    ["plant", 1, 1], ["plant", 7, 1],
+    ["chair", 2, 2], ["chair", 3, 2], ["chair", 5, 2], ["chair", 6, 2], // pews — three rows each side (chairs stay walkable décor)
+    ["chair", 2, 3], ["chair", 3, 3], ["chair", 5, 3], ["chair", 6, 3],
+    ["chair", 2, 4], ["chair", 3, 4], ["chair", 5, 4], ["chair", 6, 4],
+    ["lamp", 1, 3], ["lamp", 7, 3], // wall sconces down the nave
+    ["rug", 4, 2, { color: "#8a2f3c", edge: "rgba(90,20,30,0.5)" }], ["rug", 4, 3, { color: "#8a2f3c", edge: "rgba(90,20,30,0.5)" }], ["rug", 4, 4, { color: "#8a2f3c", edge: "rgba(90,20,30,0.5)" }], ["rug", 4, 5, { color: "#8a2f3c", edge: "rgba(90,20,30,0.5)" }], // crimson aisle runner from the doorway up to the altar
+  ],
+};
 export function makeInterior(kind = "house", face = "sw") {
   const w = 9, h = 7;
-  const ground = new Uint8Array(w * h).fill(T.WOOD);
+  const ground = new Uint8Array(w * h).fill(kind === "church" ? T.STONE : T.WOOD); // the chapel gets a stone flagstone floor
   const props = new Array(w * h).fill(null);
   const idx = (x, y) => y * w + x;
   const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
@@ -614,16 +690,25 @@ export function makeInterior(kind = "house", face = "sw") {
 
   for (let x = 0; x < w; x++) { props[idx(x, 0)] = { type: "wall", inner: true }; props[idx(x, h - 1)] = { type: "wall" }; }
   for (let y = 0; y < h; y++) { props[idx(0, y)] = { type: "wall" }; props[idx(w - 1, y)] = { type: "wall" }; }
-  put(exit.x, exit.y, "mat"); // doorway out (overwrites the wall segment)
+  // furnish the room from the per-kind layout (see INTERIOR_FURNISH above)
+  for (const f of INTERIOR_FURNISH[kind] || INTERIOR_FURNISH.house) put(f[1], f[2], f[0], f[3]);
+  put(exit.x, exit.y, "mat"); // doorway out (overwrites the wall segment; placed AFTER furnishing so nothing covers it)
   // homes keep a bed; shops get a clickable shopkeeper NPC who opens the matching shop UI on talk.
   let bed = null, npcs = null;
   const SHOPKEEP = {
     store:  { name: "Shopkeeper", role: "shop_store",  look: { skin: "#caa078", hair: "#5a3a1a", hairStyle: "short", shirt: "#3a7ab0", pants: "#3a4654" } },
     bank:   { name: "Banker",     role: "shop_bank",   look: { skin: "#c89060", hair: "#3a2a1a", hairStyle: "short", shirt: "#2e6e4e", pants: "#3a3e44" }, beard: true },
     armory: { name: "Armourer",   role: "shop_armory", look: { skin: "#b88858", hair: "#7a4020", hairStyle: "short", shirt: "#8a3a30", pants: "#4a3a2a" }, beard: true },
+    apothecary: { name: "Potions Master", role: "shop_potions", look: { skin: "#c89878", hair: "#4a2a5a", hairStyle: "long", shirt: "#6a3a8a", pants: "#3a2a4a" }, beard: true },
   }[kind];
-  if (SHOPKEEP) npcs = [{ x: w >> 1, y: 2, ...SHOPKEEP }]; // behind a notional counter, off the doorway + reachable from spawn
-  else bed = { x: 2, y: 1 };
+  if (SHOPKEEP) {
+    npcs = [{ x: w >> 1, y: 2, ...SHOPKEEP }]; // in the counter-line gap at (4,2), off the doorway + reachable from spawn
+    // a walkable carpet runner from the doorway to the counter, matching the kind's rug colour
+    const rugDef = (INTERIOR_FURNISH[kind] || []).find((f) => f[0] === "rug");
+    for (const [rx, ry] of (east ? [[5, 3], [6, 3]] : [[4, 4], [4, 5]])) put(rx, ry, "rug", rugDef && rugDef[3]);
+  }
+  else if (kind === "church") npcs = [{ x: 3, y: 1, name: "Priest", role: "priest", beard: true, look: { skin: "#c8a884", hair: "#dcdcdc", hairStyle: "short", shirt: "#ece6d4", pants: "#cfc8b4" } }]; // a robed priest at the altar's left — talk (from the aisle) to recharge prayer
+  else bed = { x: 2, y: 1 }; // homes keep a bed; the church nave has none
 
   return {
     kind, w, h, ground, props, crops: new Map(),
@@ -714,13 +799,16 @@ export function makeVolcanoWorld() {
   };
 }
 
-// Deep maps: SEPARATE worlds chained off the Wilderness (north) and the Dunes (south). Each level is
-// darker/denser/tougher. Reuse the cave interior plumbing (isCave). kind "wild" = gnarled dark forest;
-// "desert" = dunes (+ pyramids, added by the server-side decorate). You arrive at the shallow edge and
-// descend at the far edge (wild deepens NORTH/top, desert deepens SOUTH/bottom).
+// Deep maps: SEPARATE worlds chained off the Wilderness (north), the Dunes (south), Frostpeak (west)
+// and Greenwood (east). Each level is darker/denser/tougher. Reuse the cave interior plumbing (isCave).
+// kind "wild" = gnarled dark forest; "desert" = dunes (+ pyramids, added by the server-side decorate);
+// "snow" = frozen wastes (pines -> bare rock/ice, NO lava); "grass" = dense deep forest (thickening
+// groves). You arrive at the shallow edge and descend at the far edge (desert deepens SOUTH/bottom;
+// wild/snow/grass deepen NORTH/top).
 export function makeDeepMap(kind, level) {
-  const w = 36, h = 30, desert = kind === "desert";
-  const ground = new Uint8Array(w * h).fill(desert ? T.SAND : T.DGRASS);
+  const w = 36, h = 30, desert = kind === "desert", snow = kind === "snow", grass = kind === "grass";
+  const baseTile = desert ? T.SAND : snow ? T.SNOW : T.DGRASS;
+  const ground = new Uint8Array(w * h).fill(baseTile);
   const props = new Array(w * h).fill(null);
   const idx = (x, y) => y * w + x;
   const inBounds = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
@@ -729,13 +817,30 @@ export function makeDeepMap(kind, level) {
   // IV (L3) a firey hell. (deepReachable + the cleared corridor/edge bands below still guarantee a path.)
   const lavaChance = [0, 0.05, 0.18, 0.32][level] || 0;   // T.LAVA pool density per depth
   const charChance = [0, 0.10, 0.42, 0.66][level] || 0;   // scorched CHARCOAL floor density per depth
+  // Deep Snow escalation: L1 sparse pines on snow -> L2 barer, more rock/ice -> L3 harsh frozen wastes (NO lava)
+  const pineChance = [0, 0.08, 0.05, 0.02][level] || 0;   // living pines thin out with depth
+  const iceChance  = [0, 0.03, 0.08, 0.13][level] || 0;   // "ice" boulders (rock props read as ice on snow) thicken
+  const bareChance = [0, 0.02, 0.05, 0.09][level] || 0;   // frozen dead trees thicken
+  // Deep Grass escalation: L1 woods -> L2 thick grove -> L3 heartwood (denser trees + undergrowth)
+  const groveChance = [0, 0.10, 0.14, 0.18][level] || 0;  // tree density per depth
+  const brushChance = [0, 0.05, 0.07, 0.09][level] || 0;  // bush undergrowth per depth
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
-    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { if (desert) props[i] = { type: "rock", hp: 8, variant: (x + y) % 4, ore: null }; continue; } // border: rock wall in the Dunes; OPEN ground in the Wilderness (out-of-bounds isSolid still pens you in)
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { if (desert || snow) props[i] = { type: "rock", hp: 8, variant: (x + y) % 4, ore: null }; continue; } // border: rock wall in the Dunes + icy cliff in the Frost; OPEN ground in the Wilderness/Woods (out-of-bounds isSolid still pens you in)
     const r = ch(x, y, 7);
     if (desert) {
       if (r < 0.05) props[i] = { type: "cactus", variant: (ch(x, y, 3) * 3) | 0 };
       else if (r > 0.965) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
+    } else if (snow) {
+      // frozen wastes: snowy pines thin out while ice boulders + frozen dead trees take over with depth
+      if (r < pineChance) props[i] = { type: "tree", variant: (ch(x, y, 3) * 3) | 0 };
+      else if (ch(x, y, 11) < iceChance) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
+      else if (ch(x, y, 13) < bareChance) props[i] = { type: "deadtree" };
+    } else if (grass) {
+      // deep forest: trees + bushes thicken with depth (the cleared bands/lane below keep it traversable)
+      if (r < groveChance) props[i] = { type: "tree", variant: (ch(x, y, 3) * 3) | 0 };
+      else if (ch(x, y, 9) < brushChance) props[i] = { type: "bush", variant: (ch(x, y, 15) * 3) | 0 };
+      else if (r > 0.975) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
     } else {
       // Deep Wild: dark dead forest at L1, charred + lava-flooded the deeper you go (level 1 -> 3)
       if (ch(x, y, 11) < lavaChance) { ground[i] = T.LAVA; }                                 // molten lava POOLS — a hint at II, lots at III, a firey hell at IV
@@ -747,7 +852,7 @@ export function makeDeepMap(kind, level) {
       }
     }
   }
-  const cx = w >> 1, base = desert ? T.SAND : T.DGRASS;
+  const cx = w >> 1, base = baseTile;
   const back = { x: cx, y: desert ? 1 : h - 2 };          // step to this edge row -> previous (shallower) map
   const spawnInside = { x: cx, y: desert ? 3 : h - 3 };   // you arrive just inside the shallow edge
   const safe = desert ? { x0: cx - 2, y0: 1, x1: cx + 2, y1: 3 } : { x0: cx - 2, y0: h - 4, x1: cx + 2, y1: h - 2 }; // no-aggro pocket at the shallow/back edge (mobs won't target you here)

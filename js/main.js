@@ -1,10 +1,11 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=119";
-import { Camera, gridToWorld } from "./iso.js?v=64";
-import { Renderer } from "./render.js?v=110";
-import { Net } from "./net.js?v=117";
-import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=64";
-import { MOB_TYPES, MOB_SPAWN } from "./mobtypes.js?v=64";
-import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=64";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=122";
+import { Camera, gridToWorld } from "./iso.js?v=78";
+import { Renderer } from "./render.js?v=112";
+import { Net } from "./net.js?v=118";
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
+import { MOB_TYPES } from "./mobtypes.js?v=78";
+import { PRAYERS } from "./prayers.js?v=1";
+import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=78";
 initAudio();
 
 // ---------------- setup ----------------
@@ -14,7 +15,7 @@ cam.zoom = 1; // zoomed out: 64x32 tiles, ~20 tiles across a 1280px view
 const world = new World(108, 108, 1337);
 const interiors = {};      // themed interior rooms, built + cached per kind
 function getInterior(kind, face) {
-  const k = ["bank", "store", "armory"].includes(kind) ? kind : "house";
+  const k = ["bank", "store", "armory", "apothecary", "church"].includes(kind) ? kind : "house";
   const key = k + ":" + (face === "se" ? "se" : "sw"); // exit wall depends on the building's facing
   if (!interiors[key]) interiors[key] = makeInterior(k, face);
   return interiors[key];
@@ -26,7 +27,7 @@ let activeWorld = world;   // swaps to an interior while indoors
 let inside = false;
 let caveReturn = null;     // where to drop the player when they leave the mine
 let returnPos = null; // where to drop the player when they leave an interior
-const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" };
+const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", apothecary: "Apothecary", church: "Church", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" };
 // ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
 const MAP_EDGE = 0;    // 0 = clip the render exactly to the current piece (no bleed into the neighbouring map)
@@ -35,7 +36,7 @@ let mapReadyMap = null, mapLoadDeadline = 0, worldEditMap = null; // map-switch 
 let _forceVeil = false; // test hook (e2e): force the loading veil on to verify it's opaque + blocks movement
 let pvpZoneName = null; // last PvP zone the player was in (for enter/exit warnings)
 // each map's display name, shown at the top of the screen
-const MAP_NAMES = { "1_1": "Mainland", "1_0": "Wilderness I", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Wilderness II", "wild2": "Wilderness III", "wild3": "Wilderness IV", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III" };
+const MAP_NAMES = { "1_1": "Mainland", "1_0": "Wilderness I", "1_2": "The Dunes", "0_1": "Frostpeak", "2_1": "Greenwood", "cave": "The Mines", "volcano": "The Volcano", "wild1": "Wilderness II", "wild2": "Wilderness III", "wild3": "Wilderness IV", "desert1": "Deep Dunes I", "desert2": "Deep Dunes II", "desert3": "Deep Dunes III", "snow1": "Frost Hollow", "snow2": "Glacier Deep", "snow3": "Frozen Throne", "grass1": "Deep Woods", "grass2": "Ancient Grove", "grass3": "Heartwood" };
 let lastMapName = "";
 function updateMapName() {
   const el = document.getElementById("map-name"); if (!el) return;
@@ -106,7 +107,6 @@ const PICKS = [
   { name: "Steel Pickaxe",  price: 500, color: "#9aa6b4", note: "+75% mining speed" },
 ];
 const weaponDmg = () => (player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].dmg : 0);
-const armorReduce = () => Math.min(0.6, (player.helmetTier || 0) * 0.04 + (player.bodyTier || 0) * 0.12 + (player.legsTier || 0) * 0.04);
 
 // ---- skills & XP ----
 const SKILLS = [
@@ -139,23 +139,14 @@ const WILD_GATE = [0, 10, 15, 20]; // Combat level required to enter Wilderness 
 const DEEP_GATE_W = 4; // the deep Wilderness/Dunes crossing is a 4-tile gate in the CENTRE of the edge (not the whole edge)
 function deepGateRange(b) { const cx = (b.x0 + b.x1) >> 1; return { lo: cx - (DEEP_GATE_W >> 1), hi: cx + (DEEP_GATE_W >> 1) }; } // [lo, hi) = the centre 4 tiles
 function inDeepGate(b, gx) { const r = deepGateRange(b); return gx >= r.lo && gx < r.hi; }
-function gainXp(id, amount) {
-  // SERVER-AUTHORITATIVE when online: the server grants XP on the actions it verifies (gather/harvest/
-  // fish/cook/kills) and pushes it via the econ snapshot (see applyServerSkills). Ignoring client-side
-  // grants here is what makes levels — and the Wilderness gate — impossible to forge from the browser.
-  if (net.connected) return;
-  // OFFLINE single-player save: accumulate locally as before.
-  const sk = player.skills[id]; if (!sk) return;
-  const before = skillLevel(sk.xp);
-  sk.xp += amount;
-  const after = skillLevel(sk.xp);
-  if (after > before) {
-    const meta = SKILLS.find((s) => s.id === id);
-    playSfx("levelup");
-    toast(`⭐ ${meta.name} reached level ${after}!`);
-    floatText(player.gx, player.gy, `${meta.name} Lv ${after}`, "#ffe14a");
-    if (questHook) questHook("level", { skill: id, level: after });
-  }
+// y-axis variant for the HORIZONTAL arms (Snow W / Grass E): the gate is the centre 4 tiles of the arm's HEIGHT on its outer x-edge
+function deepGateRangeY(b) { const cy = (b.y0 + b.y1) >> 1; return { lo: cy - (DEEP_GATE_W >> 1), hi: cy + (DEEP_GATE_W >> 1) }; }
+function inDeepGateY(b, gy) { const r = deepGateRangeY(b); return gy >= r.lo && gy < r.hi; }
+function gainXp(_id, _amount) {
+  // SERVER-AUTHORITATIVE: the server grants XP on the actions it verifies (gather/harvest/
+  // fish/cook/kills) and pushes it via the econ snapshot (see applyServerSkills). Ignoring
+  // client-side grants here is what makes levels — and the Wilderness gate — impossible to
+  // forge from the browser. Level-up fanfare fires in applyServerSkills on a snapshot raise.
 }
 let questHook = null; // set by the quest system (B) to observe progress
 let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
@@ -169,7 +160,7 @@ let pendingLoot = null;   // id of a clicked tombstone to loot once we walk up t
 let attackCd = 0;         // client attack-swing cooldown (s)
 let lastHealth = 100;     // for the "damage taken" hit splat (detect health drops)
 let toolsMigrated = false; // one-time localStorage->server tool migration; after that tools are server-authoritative
-const MOVE_TIME = 0.2; // seconds to glide one tile (lower = faster)
+const MOVE_TIME = 0.286; // seconds to glide one tile (lower = faster); base 0.2 slowed 30% (users moved too fast)
 const TREE_REGROW = 300; // chopped trees leave a stump and regrow after 5 minutes
 let regrowAccum = 0;
 
@@ -230,128 +221,31 @@ function shakeProp(tx, ty) {
 }
 
 // ---------------- mobs ----------------
-// Offline (single-player) the client simulates these locally. ONLINE, the server owns
-// the mobs (shared + authoritative) and these are replaced by the synced server mobs.
-const mobs = [];
-function spawnMob(type) {
-  const def = MOB_TYPES[type];
-  for (let tries = 0; tries < 200; tries++) {
-    const x = 8 + (Math.random() * (world.w - 16)) | 0;
-    const y = 8 + (Math.random() * (world.h - 16)) | 0;
-    if (world.isSolid(x, y)) continue;
-    if (Math.hypot(x - world.spawn.x, y - world.spawn.y) < 12) continue;
-    mobs.push({ type, x, y, hp: def.hp, maxHp: def.hp, facing: 0, moving: false, animT: Math.random() * 5, wanderT: 0, wdir: 0, attackT: 0, hurtT: 0 });
-    return;
-  }
-}
-function spawnMobs() {
-  for (let i = 0; i < 6; i++) spawnMob("wolf");
-  for (let i = 0; i < 4; i++) spawnMob("boar");
-  for (let i = 0; i < 2; i++) spawnMob("bear");
-  for (let i = 0; i < 7; i++) spawnMob("chicken");
-  for (let i = 0; i < 3; i++) spawnMob("cow");
-  for (let i = 0; i < 4; i++) spawnMob("sheep");
-  for (let i = 0; i < 6; i++) spawnMob("rabbit");
-  for (let i = 0; i < 4; i++) spawnMob("slime");
-  for (let i = 0; i < 3; i++) spawnMob("snake");
-}
-function updateMobs(dt) {
-  for (const m of mobs) {
-    const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
-    if (m.hurtT > 0) m.hurtT -= dt;
-    if (m.attackT > 0) m.attackT -= dt;
-    if (m.lungeT > 0) m.lungeT -= dt;
-    if (inside) { m.moving = false; continue; }
-    const dx = player.gx - m.x, dy = player.gy - m.y, dist = Math.hypot(dx, dy);
-    let mvx = 0, mvy = 0, chasing = false;
-    if (def.passive) {
-      // flee the player when close, otherwise wander
-      if (dist < (def.fleeRange || 5)) { chasing = true; if (dist > 0.1) { mvx = -dx / dist; mvy = -dy / dist; } }
-      else { m.wanderT -= dt; if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; } mvx = Math.cos(m.wdir) * 0.5; mvy = Math.sin(m.wdir) * 0.5; }
-    } else if (dist < def.aggro) {
-      chasing = true;
-      if (dist > 1.0) { mvx = dx / dist; mvy = dy / dist; }
-      if (dist < 1.4 && m.attackT <= 0) {
-        m.attackT = def.attackCd;
-        const dmg = def.dmg * (1 - armorReduce());
-        env.hurt = 0.5; spawnParticles(player.gx, player.gy, "#c0392b", 12, 28); // blood burst
-        const dl = dist || 1; m.lungeT = 0.28; m.lungeMax = 0.28; m.lungeDX = dx / dl; m.lungeDY = dy / dl; // lunge at the player
-        player.health = Math.max(0, player.health - dmg); if (player.health <= 0) respawnPlayer();
-      }
-    } else {
-      m.wanderT -= dt; if (m.wanderT <= 0) { m.wanderT = 1 + Math.random() * 2.5; m.wdir = Math.random() * Math.PI * 2; }
-      mvx = Math.cos(m.wdir) * 0.5; mvy = Math.sin(m.wdir) * 0.5;
-    }
-    const sp = def.speed * (chasing ? 1 : 0.5) * dt;
-    const nx = m.x + mvx * sp, ny = m.y + mvy * sp;
-    const ex = 0.45 * Math.sign(mvx), ey = 0.45 * Math.sign(mvy); // leading-edge margin: don't overlap solid tiles (houses/trees)
-    if (!world.isSolid(Math.round(nx + ex), Math.round(m.y))) m.x = nx;
-    if (!world.isSolid(Math.round(m.x), Math.round(ny + ey))) m.y = ny;
-    m.moving = Math.abs(mvx) + Math.abs(mvy) > 0.01;
-    if (m.moving) {
-      m.animT += dt;
-      // 8-direction facing: front screen-angle = 135° + d*45° (matches voxelSprite8)
-      const sdx = mvx - mvy, sdy = mvx + mvy;
-      m.facing = ((Math.round((Math.atan2(sdy, sdx) - 3 * Math.PI / 4) / (Math.PI / 4)) % 8) + 8) % 8;
-    }
-  }
-}
+// The SERVER owns all mobs (shared + authoritative). The client renders the synced
+// server mobs (env.mobs, eased in update()) and only ever sends attack intents.
 // mobs/combat are live on the surface AND inside cave-type interiors (volcano, deep wild) — but NOT houses
 function combatHere() { return !inside || (activeInterior && activeInterior.isCave); }
-// returns true if the tool hit a wolf (so it doesn't also till/etc.)
+// returns true if the tool hit a mob (so it doesn't also till/etc.)
 function attackMobs(t) {
   if (!combatHere()) return false;
-  // online the mob list IS the synced server mobs; offline it's the local sim
-  const list = net.connected ? env.mobs : mobs;
+  const list = env.mobs; // the synced server mobs
   let best = null, bd = 1.4;
   for (const m of (list || [])) { const d = Math.hypot(m.x - t.x, m.y - t.y); if (d < bd) { bd = d; best = m; } }
   if (!best || !inRange(best.x, best.y)) return false;
   const tool = TOOLS[selectedTool].id;
   const def = MOB_TYPES[best.type] || MOB_TYPES.wolf;
   swing(tool === "axe" || tool === "pick" ? tool : "hand");
-  if (net.connected) {
-    // server is authoritative: send the intent, play local feedback only
-    net.sendAttackMob(best.id);
-    const s = mobSmooth.get(best.id); if (s) s.hurtT = 0.25;
-    spawnParticles(best.x, best.y, def.blood, 6, 22);
-    playSfx("hit");
-    // hit splat comes from the server's rolled damage (net.onMobHit), not a local guess
-    return true;
-  }
-  const maxHit = Math.max(weaponDmg(), tool === "axe" ? 14 : tool === "pick" ? 10 : tool === "hand" ? 4 : 6) + lvl("combat"); // bare fists (hand) hit for very little
-  const dmg = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style roll 0..maxHit (offline fallback)
-  best.hp -= dmg; best.hurtT = 0.25;
-  floatHit(best.x, best.y, dmg); // hit splat
-  playSfx("hit"); // no per-hit XP — combat XP comes only on the kill
-  const kx = best.x - player.gx, ky = best.y - player.gy, kl = Math.hypot(kx, ky) || 1;
-  if (!world.isSolid(Math.round(best.x + kx / kl * 0.5), Math.round(best.y + ky / kl * 0.5))) {
-    best.x += kx / kl * 0.5; best.y += ky / kl * 0.5;
-  }
+  // server is authoritative: send the intent, play local feedback only
+  net.sendAttackMob(best.id);
+  const s = mobSmooth.get(best.id); if (s) s.hurtT = 0.25;
   spawnParticles(best.x, best.y, def.blood, 6, 22);
-  if (best.hp <= 0) {
-    mobs.splice(mobs.indexOf(best), 1);
-    const meatN = def.meat > 0 ? (Math.random() < 0.3 ? 2 : 1) : 0; // 1-2 meat per kill (70/30)
-    inv.meat = (inv.meat || 0) + meatN;
-    playMobSfx(best.type); playSfx("coin");
-    flash(`${def.label} defeated!`); if (meatN) floatText(best.x, best.y, `+${meatN} meat`, "#e09078");
-    spawnParticles(best.x, best.y, def.blood, 12, 30);
-    gainXp("combat", Math.round((best.maxHp || 30) * 1.5)); // RuneScape-style: scales with the mob's HP
-    if (Math.random() < 0.025) grantMount(); // rare mount drop
-    if (questHook) questHook("kill", { mob: best.type });
-  } else flash(`Hit the ${def.label.toLowerCase()}`);
+  playSfx("hit");
+  // hit splat comes from the server's rolled damage (net.onHitSplat), not a local guess
   return true;
 }
-function respawnPlayer() {
-  player.health = player.maxHealth;
-  if (inside) { inside = false; activeWorld = world; }
-  placePlayer(world.spawn.x, world.spawn.y);
-  player.facing = 0;
-  flash("You were knocked out — woke up at home");
-}
 
-// strike another player — only inside a PvP zone, both players, in range, online
+// strike another player — only inside a PvP zone, both players, in range
 function attackRemotePlayers(t) {
-  if (!net.connected) return false;
   const deepWildPvp = inside && activeInterior && activeInterior.isDeep && activeInterior.deepKind === "wild"; // the Deep Wilderness chain is PvP
   if (!deepWildPvp && (inside || !inPvpZone(Math.round(player.gx), Math.round(player.gy)))) return false;
   let best = null, bd = 1.4;
@@ -380,12 +274,12 @@ function startFishing(t) {
 function pickFish() { return "sardine"; } // only sardines early on (better rods/spots will unlock more later)
 function catchFish() {
   const f = pickFish();
-  econAct("econ_fish", { fish: f }, () => { inv.fish[f] = (inv.fish[f] || 0) + 1; });
+  econAct("econ_fish", { fish: f });
   const tile = fishing.tile;
   spawnParticles(tile.x, tile.y, FISH[f].color, 10, 24);
   playSfx("catch");
   flash(`Caught a ${FISH[f].name}! ($${FISH[f].value})`); floatText(tile.x, tile.y, `+1 ${FISH[f].name}`, FISH[f].color);
-  gainXp("fishing", 10 + (FISH[f].value || 0)); if (questHook) questHook("fish", { fish: f }); // RuneScape-style (sardine ≈ 20)
+  if (questHook) questHook("fish", { fish: f }); // fishing XP is granted server-side on the verified catch
   fishing = null;
 }
 function updateFishing(dt) { // count down the cast, then land exactly one fish
@@ -442,12 +336,10 @@ function tickGather(dt) {
     gathering = null;
   }
 }
-// RuneScape-inspired XP per ore type (coal>iron, gold richest); plain stone is the floor
-const MINING_XP = { coal: 50, iron: 35, gold: 65 };
-function finishGather(g, res) {
-  if (res === "wood") { econAct("econ_gather", { kind: "wood", x: g.x, y: g.y }, () => { inv.wood += 1; }); spawnParticles(g.x, g.y, "#8a5e34", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("woodcutting", 25); if (questHook) questHook("chop", {}); }
-  else if (res === "stone") { econAct("econ_gather", { kind: "stone", x: g.x, y: g.y }, () => { inv.stone += 1; }); spawnParticles(g.x, g.y, "#9aa0a2", 12, 30); spawnPropFx("break", g.x, g.y); gainXp("mining", MINING_XP[g.ore] || 18); if (questHook) questHook("mine", {}); }
-  else if (res === "berry") { econAct("econ_gather", { kind: "berry", x: g.x, y: g.y }, () => { inv.berry++; }); spawnParticles(g.x, g.y, "#d23b32", 8, 20); gainXp("farming", 8); }
+function finishGather(g, res) { // the server verifies the node + grants the yield/XP (net.onGathered floats the real amounts)
+  if (res === "wood") { econAct("econ_gather", { kind: "wood", x: g.x, y: g.y }); spawnParticles(g.x, g.y, "#8a5e34", 12, 30); spawnPropFx("break", g.x, g.y); if (questHook) questHook("chop", {}); }
+  else if (res === "stone") { econAct("econ_gather", { kind: "stone", x: g.x, y: g.y }); spawnParticles(g.x, g.y, "#9aa0a2", 12, 30); spawnPropFx("break", g.x, g.y); if (questHook) questHook("mine", {}); }
+  else if (res === "berry") { econAct("econ_gather", { kind: "berry", x: g.x, y: g.y }); spawnParticles(g.x, g.y, "#d23b32", 8, 20); }
 }
 
 // ---------------- save / load (localStorage) ----------------
@@ -469,6 +361,7 @@ function saveGame() {
       money: inv.money, seeds: inv.seeds, produce: inv.produce, fish: inv.fish,
       wood: inv.wood, stone: inv.stone, coal: inv.coal, iron: inv.iron, gold: inv.gold, berry: inv.berry, meat: inv.meat,
       flint: inv.flint, cookedFish: inv.cookedFish, cookedMeat: inv.cookedMeat,
+      silk: inv.silk, pelt: inv.pelt, venom: inv.venom, ember: inv.ember, ankh: inv.ankh, obsidian: inv.obsidian,
       bank: inv.bank,
       selectedSeed: inv.selectedSeed,
       appearance: player.appearance,
@@ -511,6 +404,7 @@ function loadGame() {
     for (const f in inv.fish) if (d.fish && f in d.fish) inv.fish[f] = d.fish[f];
     inv.wood = d.wood || 0; inv.stone = d.stone || 0; inv.coal = d.coal || 0; inv.berry = d.berry || 0; inv.meat = d.meat || 0;
     inv.flint = d.flint || 0; inv.cookedFish = d.cookedFish || 0; inv.cookedMeat = d.cookedMeat || 0;
+    inv.silk = d.silk || 0; inv.pelt = d.pelt || 0; inv.venom = d.venom || 0; inv.ember = d.ember || 0; inv.ankh = d.ankh || 0; inv.obsidian = d.obsidian || 0;
     if (d.selectedSeed && CROPS[d.selectedSeed]) inv.selectedSeed = d.selectedSeed;
     if (!lookEdited && d.appearance && typeof d.appearance === "object") {
       for (const k of Object.keys(DEFAULT_LOOK)) if (typeof d.appearance[k] === "string") player.appearance[k] = d.appearance[k];
@@ -531,13 +425,15 @@ const inv = {
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
   wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0, bones: 0,
-  strengthPotion: 0, regenPotion: 0,
+  silk: 0, pelt: 0, venom: 0, ember: 0, ankh: 0, obsidian: 0, // mob drops (spider/yeti/cobra/imp + boss trophies)
+  strengthPotion: 0, regenPotion: 0, healthPotion: 0, speedPotion: 0, antifirePotion: 0,
   cookedFish: 0, cookedMeat: 0,
+  kills: {}, bestiaryClaims: {}, // bestiary mirrors (server-authoritative; synced via the econ snapshot)
   weaponsOwned: [], armorsOwned: [], picksOwned: [], helmetsOwned: [], bodiesOwned: [], legsOwned: [], // tiers owned (1..3); equipped tier is on player
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
-const SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60 };
+const SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60, silk: 18, venom: 45, pelt: 120, ember: 25, ankh: 500, obsidian: 220 }; // mob-drop prices mirror server FLAT_SELL
 
 // ---- quests (B): a tutorial chain + daily quests, driven by questHook() events ----
 // Onboarding chain: each skill is gated behind MEETING its teacher (who hands you the tool), so a new
@@ -640,7 +536,7 @@ function loadHotbarSlots() {
 function saveHotbarSlots() { try { localStorage.setItem("mytharus_hotslots", JSON.stringify(hotbarSlots)); } catch { /* private mode */ } }
 // ---- food on the hotbar: drag a food item in, then TAP the slot or press its number key to eat one ----
 function foodDef(key) { // hotbar food key -> { count, heal, label, consume id, dec, display ico }. Heal amounts mirror eat() in the backpack.
-  const fimg = (id, alt) => `<img src="img/items/${id}.png?v=74" width="22" height="22" style="border-radius:4px" alt="${alt}">`; // same PNG as inventory/GE, sized for the hotbar
+  const fimg = (id, alt) => `<img src="img/items/${id}.png?v=78" width="22" height="22" style="border-radius:4px" alt="${alt}">`; // same PNG as inventory/GE, sized for the hotbar
   if (key === "food:cookedFish") return { count: () => inv.cookedFish || 0, heal: 42, label: "cooked fish", consume: "cookedFish", dec: () => { inv.cookedFish--; }, ico: fimg("cookedFish", "cooked fish") };
   if (key === "food:cookedMeat") return { count: () => inv.cookedMeat || 0, heal: 48, label: "cooked meat", consume: "cookedMeat", dec: () => { inv.cookedMeat--; }, ico: fimg("cookedMeat", "cooked meat") };
   if (key === "food:berry") return { count: () => inv.berry || 0, heal: 12, label: "berry", consume: "berry", dec: () => { inv.berry--; }, ico: fimg("berry", "berry") };
@@ -656,6 +552,18 @@ function foodKeyFromDrag(data) { // map a backpack drag key to a hotbar food key
   if (data.startsWith("produce:")) { const k = "food:p_" + data.slice(8); return foodDef(k) ? k : null; }
   return null;
 }
+// ---- potions on the hotbar: drag one in from the backpack, then TAP the slot or press its number key to drink one ----
+const POTION_ITEMS = { strength: "strengthPotion", regen: "regenPotion", health: "healthPotion", speed: "speedPotion", antifire: "antifirePotion" }; // econ `which` -> inv item
+function potionDef(key) { // hotbar potion key ("potion:strength") -> { count, which, item, label, display ico }. Mirrors foodDef.
+  if (typeof key !== "string" || !key.startsWith("potion:")) return null;
+  const which = key.slice(7), item = POTION_ITEMS[which];
+  if (!item) return null;
+  const label = { strength: "Strength Potion", regen: "Regen Potion", health: "Health Potion", speed: "Speed Potion", antifire: "Antifire Potion" }[which];
+  const ico = item === "antifirePotion"
+    ? '<span style="display:inline-block;width:20px;height:20px;border-radius:50%;background:#e06a2a;box-shadow:inset -3px -4px 6px rgba(0,0,0,.4),inset 2px 3px 5px rgba(255,255,255,.28),0 0 0 1px rgba(0,0,0,.35);vertical-align:middle"></span>' // no PNG yet -> swatch (same as the backpack)
+    : `<img src="img/items/${item}.png?v=78" width="22" height="22" style="border-radius:4px" alt="${label}">`; // same PNG as inventory/GE, sized for the hotbar
+  return { which, item, count: () => inv[item] || 0, label, ico };
+}
 // the usable (owned) tools currently in the bar — for number keys / scroll / first-owned selection
 function ownedHotbar() { return hotbarSlots.map((id, i) => ({ id, i })).filter((s) => s.id && (s.id === "hand" || player.tools[s.id])).map((s) => TOOLS.findIndex((t) => t.id === s.id)).filter((idx) => idx >= 0); }
 // a tool dropped onto a slot (from the backpack: "tool:axe") or another slot ("slot:3")
@@ -665,6 +573,7 @@ function hotbarDrop(data, slot) {
   else if (data.startsWith("seed:") || data.startsWith("s_")) { const crop = data.startsWith("seed:") ? data.slice(5) : data.slice(2); if (!CROPS[crop]) return; const key = "seed:" + crop; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a seed type lives in ONE slot
   else if (data.startsWith("pick:")) { const t = +data.slice(5); if (!PICKS[t - 1]) return; player.tools.pick = true; const key = "pick:" + t; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // each pickaxe TIER is its own slot (bronze/iron/steel coexist); the one you HOLD gives the mining boost
   else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
+  else if (data.startsWith("potion:")) { if (!potionDef(data)) return; hotbarSlots.forEach((s, i) => { if (s === data) hotbarSlots[i] = null; }); hotbarSlots[slot] = data; } // a potion TYPE lives in one slot; tap/number-key drinks one
   else if (foodKeyFromDrag(data)) { const key = foodKeyFromDrag(data); hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a food TYPE lives in one slot; tap/number-key eats one
   else return;
   saveHotbarSlots(); buildHotbar();
@@ -706,16 +615,24 @@ let started = false;
 let connLost = false; // server connection dropped -> game is paused (online-only, no offline play)
 let dialogOpen = false; // an NPC dialog box is open -> world input is captured by it
 let pointerTouch = false; // last input was touch -> hide the floor cursor
-// reconnect overlay: shown while the server is unreachable; play resumes only when back online
-let connEl = null;
-function showConnLost() {
+// connection overlay: shown while the server is unreachable — during the INITIAL connect
+// ("connect"/"retry" modes) AND on a mid-game drop ("lost", the default). The game is
+// paused (connLost) the whole time; play resumes only when we're back online.
+let connEl = null, connRetryNow = null; // connRetryNow: the "Retry" button short-circuits the auto-retry backoff
+function showConnLost(mode) {
   connLost = true;
   if (!connEl) {
     connEl = document.createElement("div");
     connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.74);color:#e8ecdd;font:600 19px Cinzel, serif;text-align:center;backdrop-filter:blur(2px)";
-    connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connection lost<br><span style="font:400 14px Cinzel, serif;opacity:.82">Reconnecting to the server…</span></div>`;
     document.body.appendChild(connEl);
   }
+  connEl.innerHTML = mode === "connect"
+    ? `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connecting…<br><span style="font:400 14px Cinzel, serif;opacity:.82">Reaching the Mytharus server</span></div>`
+    : mode === "retry"
+    ? `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Server unavailable<br><span style="font:400 14px Cinzel, serif;opacity:.82">Retrying automatically…</span><br><button id="conn-retry" style="margin-top:14px;padding:9px 22px;font:700 15px Cinzel, serif;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:8px;cursor:pointer">Retry now</button></div>`
+    : `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connection lost<br><span style="font:400 14px Cinzel, serif;opacity:.82">Reconnecting to the server…</span></div>`;
+  const rb = connEl.querySelector("#conn-retry");
+  if (rb) rb.onclick = () => { if (connRetryNow) connRetryNow(); };
   connEl.style.display = "flex";
 }
 function hideConnLost() { connLost = false; if (connEl) connEl.style.display = "none"; }
@@ -747,6 +664,8 @@ addEventListener("keydown", (e) => {
   if (k === "m") { if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); }
   if (k === "n") { toast(toggleMuted() ? "🔇 Sound off" : "🔊 Sound on"); }
   if (k === "l") openLeaderboard();
+  if (k === "g") { if (bestiaryEl.classList.contains("hidden")) openBestiary(); else closeBestiary(); }
+  if (k === "p") { if (prayersEl.classList.contains("hidden")) openPrayers(); else closePrayers(); }
   if (k === "o") { wardrobeOpen() ? closeWardrobe() : openWardrobe(); }
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -798,6 +717,7 @@ function selectTool(i) {
 function selectSlot(slot) {
   const t = slotTool(slot);
   if (t && t.id === "food") { eatFromHotbar(slot); return; } // a food slot: eat one, never equip it as a tool
+  if (t && t.id === "potion") { drinkFromHotbar(slot); return; } // a potion slot: drink one, never equip it as a tool
   if (!t) { selectedSlot = -1; selectedTool = TOOLS.findIndex((x) => x.id === "hand"); player.equip = { kind: "tool", tool: "hand" }; updateHotbar(); return; } // empty -> bare fists
   selectedSlot = slot;
   if (t.id === "seed" && t.crop) inv.selectedSeed = t.crop; // a seed slot makes ITS crop the active one to plant
@@ -805,7 +725,7 @@ function selectSlot(slot) {
   player.equip = { kind: "tool", tool: t.id, tier: t.tier || 0 }; // tier carries the HELD pickaxe's mining boost (client-side; no gear-toggle round-trip)
   updateHotbar();
 }
-function ownedSlots() { return hotbarSlots.map((id, i) => i).filter((i) => { const t = slotTool(i); return t && !(t.id === "food" && t.count <= 0); }); } // usable slots for scroll-cycling (skip depleted food)
+function ownedSlots() { return hotbarSlots.map((id, i) => i).filter((i) => { const t = slotTool(i); return t && !((t.id === "food" || t.id === "potion") && t.count <= 0); }); } // usable slots for scroll-cycling (skip depleted food/potions)
 function ensureSeedInHotbar(crop) { // drop a seed into the first free hotbar slot if it isn't already on the bar
   const key = "seed:" + crop;
   if (hotbarSlots.includes(key)) return;
@@ -828,7 +748,7 @@ function pruneSeedSlots() { // a seed slot whose stack is now empty leaves the h
 function giveTool(id) {
   if (player.tools[id]) return false;
   player.tools[id] = true;
-  econAct("econ_tool", { id }); // persist server-side so it survives disconnects (online); offline the local set above is enough
+  econAct("econ_tool", { id }); // persist server-side so it survives disconnects
   ensureInHotbar(id); // a freshly-received tool auto-fills a free hotbar slot
   buildHotbar(); updateHotbar(); saveGame();
   return true;
@@ -928,14 +848,14 @@ function handleTap(sx, sy) {
     if (op) { net.sendFriend("add", op.name); flash(`Added ${op.name} as a friend ✓`); playSfx && playSfx("coin"); return; }
   }
   const tool = TOOLS[selectedTool].id;
-  const hasMob = combatHere() && (net.connected ? env.mobs : mobs || []).some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4); // online mobs live in env.mobs
+  const hasMob = combatHere() && (env.mobs || []).some((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4); // the synced server mobs
   const deepWildPvp = inside && activeInterior && activeInterior.isDeep && activeInterior.deepKind === "wild"; // the whole Deep Wilderness chain is PvP
   const surfacePvp = !inside && inPvpZone(Math.round(player.gx), Math.round(player.gy));
-  const hasFoe = net.connected && (surfacePvp || deepWildPvp) &&
+  const hasFoe = (surfacePvp || deepWildPvp) &&
     env.remotePlayers.some((o) => (deepWildPvp || inPvpZone(Math.round(o.x), Math.round(o.y))) && Math.hypot(o.x - t.x, o.y - t.y) < 1.4);
   // click a mob -> chase it and auto-attack until it's dead (RuneScape-style)
   if (hasMob) {
-    const mb = (net.connected ? env.mobs : mobs).find((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
+    const mb = (env.mobs || []).find((m) => Math.hypot(m.x - t.x, m.y - t.y) < 1.4);
     if (mb && mb.id != null) {
       combatTarget = mb.id; pendingGather = null; pendingFish = null;
       if (inRange(mb.x, mb.y) && losClearC(mb.x, mb.y)) { player.nav = null; attackMobs(mb); attackCd = 0.6; }
@@ -955,7 +875,7 @@ function handleTap(sx, sy) {
     }
   }
   // tap a tombstone -> walk over and loot it (anyone can loot now)
-  if (!inside && net.connected && env.tombstones && env.tombstones.length) {
+  if (!inside && env.tombstones && env.tombstones.length) {
     const tb = env.tombstones.find((tb) => Math.hypot(tb.x - t.x, tb.y - t.y) < 1.2);
     if (tb) {
       if (Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8) { player.nav = null; net.sendLootTomb(tb.id); playSfx("coin"); flash("Looted the tombstone 💰"); }
@@ -1046,7 +966,7 @@ function useToolAt(t) {
   // a ripe crop harvests with ANY tool (just tap it)
   if (ripeCropAt(t)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); gainXp("farming", 8); if (questHook) questHook("harvest", { crop }); }
+    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); if (questHook) questHook("harvest", { crop }); }
     return;
   }
 
@@ -1061,17 +981,15 @@ function useToolAt(t) {
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
-    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s, x: t.x, y: t.y }, () => { inv.seeds[s]--; }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); pruneSeedSlots(); updateHotbar(); acted = true; if (questHook) questHook("plant"); } // offline: clear the slot if that was the last seed (online clears on the snapshot)
+    if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s, x: t.x, y: t.y }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); pruneSeedSlots(); updateHotbar(); acted = true; if (questHook) questHook("plant"); } // prune the slot instantly if that was the last seed (the econ snapshot confirms)
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
       swing("axe"); if (net.sendGatherSwing) net.sendGatherSwing("axe"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#7a5230", 6, 24);
-      gainXp("woodcutting", 3);
       if (r === "wood") {
-        // server verifies the tree + decides the yield (floats arrive via net.onGathered)
-        econAct("econ_gather", { kind: "wood", x: t.x, y: t.y }, () => { inv.wood += 2; }); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
-        gainXp("woodcutting", 10);
+        // server verifies the tree + decides the yield/XP (floats arrive via net.onGathered)
+        econAct("econ_gather", { kind: "wood", x: t.x, y: t.y }); spawnParticles(t.x, t.y, "#8a5e34", 10, 30);
         const st = activeWorld.props[activeWorld.idx(t.x, t.y)]; // a stump now — regrows later
         if (st && st.type === "stump") st.regrowAt = performance.now() / 1000 + TREE_REGROW;
         spawnPropFx("fall", t.x, t.y, st ? st.variant : 0, player.gx <= t.x ? 1 : -1); // topple away from you
@@ -1083,21 +1001,19 @@ function useToolAt(t) {
       swing("pick"); if (net.sendGatherSwing) net.sendGatherSwing("pick"); shakeProp(t.x, t.y); acted = true;
       const r = activeWorld.hitProp(t.x, t.y);
       spawnParticles(t.x, t.y, "#b6bcbe", 6, 24);
-      gainXp("mining", 3);
       if (r === "stone") {
-        // one server-verified gather; the server rolls coal/flint + sends the yield back
-        econAct("econ_gather", { kind: "stone", x: t.x, y: t.y }, () => { inv.stone += 2; if (Math.random() < 0.5) inv.coal = (inv.coal || 0) + 1; if (Math.random() < 0.4) inv.flint++; });
+        // one server-verified gather; the server rolls coal/flint + sends the yield/XP back
+        econAct("econ_gather", { kind: "stone", x: t.x, y: t.y });
         spawnParticles(t.x, t.y, "#9aa0a2", 10, 30); spawnPropFx("break", t.x, t.y, prop.variant); // rock shatters
-        gainXp("mining", 10);
         if (questHook) questHook("mine", {});
       }
     }
   } else if (tool === "hand") {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }, () => { inv.produce[crop]++; }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
+    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }); playSfx("harvest"); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); spawnParticles(t.x, t.y, CROPS[crop].color, 8, 22); acted = true; }
     else if (prop && prop.type === "bush" && prop.berries) {
       swing("hand"); if (net.sendGatherSwing) net.sendGatherSwing("hand");
-      if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry", x: t.x, y: t.y }, () => { inv.berry++; }); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
+      if (activeWorld.hitProp(t.x, t.y) === "berry") { econAct("econ_gather", { kind: "berry", x: t.x, y: t.y }); spawnParticles(t.x, t.y, "#d23b32", 6, 20); acted = true; }
     }
   }
 }
@@ -1115,6 +1031,24 @@ function nearBed() {
 function nearBank() {
   return !inside && !!world.bank && Math.hypot(world.bank.x - player.gx, world.bank.y - player.gy) <= 1.8;
 }
+// the church ALTAR — an "altar" prop (interior of the church, or anywhere the server places one).
+// Standing on/next to it + Use/E sends pray_altar; the SERVER re-verifies proximity and recharges.
+function nearAltar() {
+  const w = activeWorld;
+  if (!w || !w.props) return false;
+  const px = Math.round(player.gx), py = Math.round(player.gy);
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++) {
+      const x = px + dx, y = py + dy;
+      if (w.inBounds(x, y) && w.props[w.idx(x, y)]?.type === "altar" && Math.hypot(dx, dy) <= 1.8) return true;
+    }
+  return false;
+}
+function prayAtAltar() {
+  net.sendPrayAltar(); // server-verified: recharges prayerPoints to prayerMax at the altar
+  playSfx("levelup");
+  flash("Your prayer points are restored.");
+}
 
 // ---- campfire & cooking ----
 const FIRE_COST = { flint: 1, wood: 3 };
@@ -1126,14 +1060,14 @@ function makeFire() {
   // toggle: if your campfire is in front, PICK IT UP (server refunds 1 wood)
   if (world.props[i] && world.props[i].type === "campfire") {
     world.props[i] = null;
-    econAct("econ_unbuild", { type: "fire" }, () => { inv.wood += 1; });
+    econAct("econ_unbuild", { type: "fire" });
     playSfx("plant"); flash("Picked up the campfire (+1 wood)"); saveGame(); return;
   }
   // otherwise place a new one
   if (inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood) { flash(`Need ${FIRE_COST.flint} flint + ${FIRE_COST.wood} wood (mine rocks for flint)`); return; }
   if (world.props[i] || world.isSolid(f.x, f.y) || world.onBuilding(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("Can't place a fire there"); return; }
   world.props[i] = { type: "campfire", placed: true };
-  econAct("econ_build", { type: "fire" }, () => { inv.flint -= FIRE_COST.flint; inv.wood -= FIRE_COST.wood; });
+  econAct("econ_build", { type: "fire" });
   playSfx("fire"); flash("Made a campfire — cook here, or face it + press again to pick it up"); spawnParticles(f.x, f.y, "#e8902a", 12, 22);
   saveGame();
 }
@@ -1146,14 +1080,14 @@ function makeShack() {
   // toggle: face your shack + press H to pack it up (server refunds half)
   if (world.props[i] && world.props[i].type === "shack") {
     world.props[i] = null; player.shackAt = null;
-    econAct("econ_unbuild", { type: "shack" }, () => { inv.wood += SHACK_COST.wood >> 1; inv.stone += SHACK_COST.stone >> 1; });
+    econAct("econ_unbuild", { type: "shack" });
     playSfx("plant"); flash("Packed up your shack (refunded half)"); saveGame(); return;
   }
   if (player.shackAt) { flash("You can only have one shack — go pack up the old one"); return; }
   if (inv.wood < SHACK_COST.wood || inv.stone < SHACK_COST.stone) { flash(`Need ${SHACK_COST.wood} wood + ${SHACK_COST.stone} stone`); return; }
   if (world.props[i] || world.isSolid(f.x, f.y) || world.ground[i] === T.WATER || world.ground[i] === T.DOCK) { flash("No room for a shack there"); return; }
   world.props[i] = { type: "shack" }; player.shackAt = { x: f.x, y: f.y };
-  econAct("econ_build", { type: "shack" }, () => { inv.wood -= SHACK_COST.wood; inv.stone -= SHACK_COST.stone; });
+  econAct("econ_build", { type: "shack" });
   playSfx("fire"); flash("Built a shack! Face it + press H to pack it up."); spawnParticles(f.x, f.y, "#8a5e34", 14, 26); saveGame();
 }
 function nearFire() {
@@ -1204,6 +1138,9 @@ function checkDoor() {
     const eb = mapBounds(clientMap);
     if (clientMap === "1_0" && py <= eb.y0 + 1 && inDeepGate(eb, px)) { caveReturn = { map: "1_0", x: px, y: eb.y0 + 2 }; enterDeep("wild", 1); return; }
     if (clientMap === "1_2" && py >= eb.y1 - 2 && inDeepGate(eb, px)) { caveReturn = { map: "1_2", x: px, y: eb.y1 - 3 }; enterDeep("desert", 1); return; }
+    // HORIZONTAL arms: walk ONTO the Snow left-edge strip / Grass right-edge strip (central-height gate) -> enter their deep chains
+    if (clientMap === "0_1" && px <= eb.x0 + 1 && inDeepGateY(eb, py)) { caveReturn = { map: "0_1", x: eb.x0 + 2, y: py }; enterDeep("snow", 1); return; }
+    if (clientMap === "2_1" && px >= eb.x1 - 2 && inDeepGateY(eb, py)) { caveReturn = { map: "2_1", x: eb.x1 - 3, y: py }; enterDeep("grass", 1); return; }
   } else if (activeInterior) {
     if (activeInterior.isDeep) {
       if (activeInterior.deeper && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // walk to the deep edge ROW (any x) -> descend
@@ -1261,16 +1198,22 @@ function enterDeep(kind, level, arriveDeeper) {
   const dw = makeDeepMap(kind, level);
   activeInterior = dw; inside = true; activeWorld = dw;
   const s = (arriveDeeper && dw.arriveDeep) ? dw.arriveDeep : dw.spawnInside; // climbing back UP -> arrive 1 tile inside the deep edge (no instant re-descend)
-  placePlayer(s.x, s.y); player.facing = kind === "desert" ? 0 : 3;
+  placePlayer(s.x, s.y); player.facing = (dw.deeper ? dw.deeper.y > s.y : (dw.exit && dw.exit.y < s.y)) ? 0 : 3; // face the deeper edge (away from the back edge at the bottom level) — geometric, so it holds for every chain
   if (net.connected) net.switchMap(kind + level, s.x, s.y, { combat: combatLevel() }); // client pre-gate only; the server re-checks AUTHORITATIVELY from the account's own skills (this claim is ignored)
   playSfx("door"); env.secFlash = 0.6; flash((MAP_NAMES[kind + level] || "Deeper") + " — watch yourself");
+}
+function deepSurfaceReturn(kind) { // fallback surface drop for each chain: just inside the gate edge of its arm
+  if (kind === "desert") return { map: "1_2", x: (world.deepDuneEdge ? world.deepDuneEdge.x : 40), y: 78 };
+  if (kind === "snow") { const b = mapBounds("0_1"); return { map: "0_1", x: b.x0 + 1, y: (b.y0 + b.y1) >> 1 }; }
+  if (kind === "grass") { const b = mapBounds("2_1"); return { map: "2_1", x: b.x1 - 2, y: (b.y0 + b.y1) >> 1 }; }
+  return { map: "1_0", x: (world.deepWildEdge ? world.deepWildEdge.x : 30), y: 1 };
 }
 function deepBack() {
   const kind = activeInterior.deepKind, lvl = activeInterior.deepLevel;
   if (lvl > 1) { enterDeep(kind, lvl - 1, true); }    // up one level, arriving at its descent point
   else {                                               // back out to the surface
     inside = false; activeInterior = null; activeWorld = world;
-    const r = caveReturn || (kind === "desert" ? { map: "1_2", x: (world.deepDuneEdge ? world.deepDuneEdge.x : 40), y: 78 } : { map: "1_0", x: (world.deepWildEdge ? world.deepWildEdge.x : 30), y: 1 });
+    const r = caveReturn || deepSurfaceReturn(kind); // caveReturn is set on every entry; the fallback covers debug drops straight into a chain
     clientMap = r.map; placePlayer(r.x, r.y); player.facing = 0;
     if (net.connected) net.switchMap(r.map, r.x, r.y);
     playSfx("door"); env.secFlash = 0.6; flash("You climb back to the surface");
@@ -1289,7 +1232,7 @@ function frontTile() {
 
 function interact() {
   // loot a nearby tombstone (your death-drop)
-  if (!inside && net.connected && env.tombstones) {
+  if (!inside && env.tombstones) {
     const tomb = env.tombstones.find((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
     if (tomb) { net.sendLootTomb(tomb.id); playSfx("coin"); flash("Looted the tombstone 💰"); return; }
   }
@@ -1299,6 +1242,7 @@ function interact() {
   if (nearBin()) { openShop(); return; }
   if (nearTrader()) { openTrader(); return; }
   if (nearBank()) { openBank(); return; }
+  if (nearAltar()) { prayAtAltar(); return; }
   if (nearBed()) { trySleep(); return; }
   // act with the current tool on the tile in front of the player
   const f = frontTile();
@@ -1316,25 +1260,13 @@ function interact() {
   const t = env.target;
   if (t && inRange(t.x, t.y)) {
     const crop = activeWorld.harvest(t.x, t.y);
-    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }, () => { inv.produce[crop]++; }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); }
+    if (crop) { econAct("econ_harvest", { crop, x: t.x, y: t.y }); floatText(t.x, t.y, "+1 " + CROPS[crop].name, CROPS[crop].color); }
   }
 }
 
 function sellAll() {
   playSfx("coin");
-  if (net.connected) { net.sendEcon("econ_sellall"); flash("Sold produce"); return; } // server tallies + pays
-  let total = 0;
-  for (const c of SEED_ORDER) {
-    total += inv.produce[c] * CROPS[c].sell;
-    inv.produce[c] = 0;
-  }
-  for (const f in inv.fish) { total += inv.fish[f] * FISH[f].value; inv.fish[f] = 0; }
-  total += inv.wood * SELL.wood + inv.stone * SELL.stone + inv.berry * SELL.berry + inv.meat * SELL.meat;
-  total += inv.flint * SELL.flint + (inv.coal || 0) * SELL.coal + inv.cookedFish * SELL.cookedFish + inv.cookedMeat * SELL.cookedMeat;
-  inv.wood = inv.stone = inv.coal = inv.berry = inv.meat = inv.flint = inv.cookedFish = inv.cookedMeat = 0;
-  if (total > 0) { inv.money += total; flash(`Sold produce for $${total}`); }
-  else flash("Nothing to sell");
-  updateHud();
+  net.sendEcon("econ_sellall"); flash("Sold produce"); // server tallies + pays (the econ snapshot updates the mirror)
 }
 
 function buySeed() {
@@ -1342,7 +1274,7 @@ function buySeed() {
   const s = inv.selectedSeed;
   const cost = CROPS[s].seed;
   if (inv.money < cost) { flash("Not enough cash"); return; } // precheck vs mirrored balance
-  econAct("econ_buyseed", { crop: s }, () => { inv.money -= cost; inv.seeds[s]++; });
+  econAct("econ_buyseed", { crop: s });
   playSfx("buy");
   flash(`Bought ${CROPS[s].name} seed ($${cost})`);
   updateHud(); updateHotbar();
@@ -1382,11 +1314,11 @@ function buildMmCache() { // the terrain is static per map -> render it once to 
 }
 function drawMinimap() {
   if (!mmx || !started || mmCanvas.classList.contains("hidden")) return;
-  const key = clientMap + "|" + (inside ? "in" : "out") + "|" + activeWorld.w + "x" + activeWorld.h;
+  const key = clientMap + "|" + (inside ? "in" + (activeInterior && activeInterior.isDeep ? ":" + activeInterior.deepKind + activeInterior.deepLevel : "") : "out") + "|" + activeWorld.w + "x" + activeWorld.h; // deep levels share clientMap + size, so the cache keys on kind+level too
   if (key !== mmCacheKey || !mmCache) { buildMmCache(); mmCacheKey = key; }
   const W = mmCanvas.width, H = mmCanvas.height, sx = W / activeWorld.w, sy = H / activeWorld.h;
   mmx.clearRect(0, 0, W, H); mmx.imageSmoothingEnabled = false; mmx.drawImage(mmCache, 0, 0, W, H);
-  try { if (net && net.others) for (const o of net.others()) { mmx.fillStyle = "#fff"; mmx.fillRect(o.x * sx - 1, o.y * sy - 1, 3, 3); } } catch (e) { /* offline */ }
+  try { if (net && net.others) for (const o of net.others()) { mmx.fillStyle = "#fff"; mmx.fillRect(o.x * sx - 1, o.y * sy - 1, 3, 3); } } catch (e) { /* state not synced yet */ }
   for (const n of (activeWorld.npcs || [])) { mmx.fillStyle = "#ffd24a"; mmx.fillRect(n.x * sx - 1.5, n.y * sy - 1.5, 3, 3); }
   mmx.fillStyle = "#3ad0ff"; mmx.strokeStyle = "#06121a"; mmx.lineWidth = 1.5;
   mmx.beginPath(); mmx.arc(player.gx * sx, player.gy * sy, 3.2, 0, 7); mmx.fill(); mmx.stroke();
@@ -1415,14 +1347,18 @@ function questTargetPos() {
 
 // ---------------- update ----------------
 let last = performance.now();
-let buffStrengthUntil = 0, buffRegenUntil = 0; // potion buffs — the SERVER enforces the real effect; these drive the on-screen indicator
+let buffStrengthUntil = 0, buffRegenUntil = 0, buffSpeedUntil = 0, buffAntifireUntil = 0, healthDrinkCd = 0; // potion buffs — the SERVER enforces the real effect; these drive the on-screen indicator + (speed) the local move multiplier; healthDrinkCd mirrors the server's ~1s health-potion drink gate
+// combined local move-speed multiplier: mounts +70%, Speed Potion +40% while active (server tracks speedUntil too)
+function moveSpeedMult() { return (player.mount ? 1.7 : 1) * (buffSpeedUntil > Date.now() ? 1.4 : 1); }
 let _buffEl = null;
 function updateBuffBadge() {
   if (!_buffEl) { _buffEl = document.createElement("div"); _buffEl.id = "buffs"; _buffEl.style.cssText = "position:fixed;top:62px;left:10px;z-index:9;display:flex;gap:6px;font-size:13px;font-weight:700;text-shadow:0 1px 2px #000;pointer-events:none"; document.body.appendChild(_buffEl); }
-  const t = Date.now(), s = Math.ceil((buffStrengthUntil - t) / 1000), r = Math.ceil((buffRegenUntil - t) / 1000);
+  const t = Date.now(), s = Math.ceil((buffStrengthUntil - t) / 1000), r = Math.ceil((buffRegenUntil - t) / 1000), sp = Math.ceil((buffSpeedUntil - t) / 1000), af = Math.ceil((buffAntifireUntil - t) / 1000);
   let h = "";
   if (s > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #d8a060;border-radius:5px;padding:2px 6px">💪 ${s}s</span>`;
   if (r > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #d86060;border-radius:5px;padding:2px 6px">❤️ ${r}s</span>`;
+  if (sp > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #60a0d8;border-radius:5px;padding:2px 6px">💨 ${sp}s</span>`;
+  if (af > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #e07030;border-radius:5px;padding:2px 6px">🔥 ${af}s</span>`;
   if (_buffEl.innerHTML !== h) _buffEl.innerHTML = h;
 }
 function loop(now) {
@@ -1474,9 +1410,11 @@ function edgeCross(ntx, nty) {
   const [c, r] = clientMap.split("_").map(Number);
   const b = mapBounds(clientMap); // teleport ONLY if the neighbour cell is part of the cross
   // deep-map crossings: off the Wilderness TOP edge (via the lava path) -> Deep Wild; off the Dunes BOTTOM -> Deep Dunes
-  const gx = Math.round(player.gx);
+  const gx = Math.round(player.gx), gy = Math.round(player.gy);
   if (clientMap === "1_0" && nty < b.y0 && inDeepGate(b, gx)) { caveReturn = { map: "1_0", x: gx, y: b.y0 + 1 }; enterDeep("wild", 1); return "tp"; }   // step off the wilderness top-edge GATE (centre 4) -> Deep Wild
   if (clientMap === "1_2" && nty >= b.y1 && inDeepGate(b, gx)) { caveReturn = { map: "1_2", x: gx, y: b.y1 - 2 }; enterDeep("desert", 1); return "tp"; } // step off the dunes bottom-edge GATE (centre 4) -> Deep Dunes
+  if (clientMap === "0_1" && ntx < b.x0 && inDeepGateY(b, gy)) { caveReturn = { map: "0_1", x: b.x0 + 1, y: gy }; enterDeep("snow", 1); return "tp"; }   // step off the snow LEFT-edge GATE (centre 4 of the height) -> Frost Hollow
+  if (clientMap === "2_1" && ntx >= b.x1 && inDeepGateY(b, gy)) { caveReturn = { map: "2_1", x: b.x1 - 2, y: gy }; enterDeep("grass", 1); return "tp"; } // step off the grass RIGHT-edge GATE (centre 4 of the height) -> Deep Woods
   if (ntx >= b.x1) { if (!isCrossCell(c + 1, r)) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
   if (ntx < b.x0)  { if (!isCrossCell(c - 1, r)) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
   if (nty >= b.y1) { if (!isCrossCell(c, r + 1)) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
@@ -1593,10 +1531,10 @@ function update(dt) {
     if (pendingCross && !player.nav) { const pc = pendingCross; pendingCross = null; stepTile(pc[0], pc[1]); } // reached the edge tile -> step across to the next piece
   }
   tickGather(dt); // advance the auto-mine timer (also works while standing still)
-  if (net.connected && world.crops.size) { const cn = Date.now(); for (const c of world.crops.values()) if (c.ripeAt && c.plantAt) { const st = CROPS[c.crop].stages; c.stage = Math.max(0, Math.min(st - 1, Math.floor((cn - c.plantAt) / (c.ripeAt - c.plantAt) * (st - 1)))); } } // crops ripen on the server's real-time clock; *(st-1) so the FINAL/ripe stage lands exactly at ripeAt (looks-ripe == server-harvestable, no early "ready" look)
+  if (world.crops.size) { const cn = Date.now(); for (const c of world.crops.values()) if (c.ripeAt && c.plantAt) { const st = CROPS[c.crop].stages; c.stage = Math.max(0, Math.min(st - 1, Math.floor((cn - c.plantAt) / (c.ripeAt - c.plantAt) * (st - 1)))); } } // crops ripen on the server's real-time clock; *(st-1) so the FINAL/ripe stage lands exactly at ripeAt (looks-ripe == server-harvestable, no early "ready" look)
   if (attackCd > 0) attackCd -= dt;
   if (combatTarget != null && !inside) { // chase + auto-attack the targeted mob
-    const mb = (net.connected ? env.mobs : mobs || []).find((m) => m.id === combatTarget);
+    const mb = (env.mobs || []).find((m) => m.id === combatTarget);
     if (!mb) { combatTarget = null; }
     else if (inRange(mb.x, mb.y) && losClearC(mb.x, mb.y)) { player.nav = null; if (attackCd <= 0) { attackMobs(mb); attackCd = 0.6; } }
     else { player.nav = { x: Math.round(mb.x), y: Math.round(mb.y) }; } // walk toward it
@@ -1608,7 +1546,7 @@ function update(dt) {
     else { player.nav = { x: Math.round(op.x), y: Math.round(op.y) }; } // run them down
   }
   if (player.moving) {
-    player.moveT += dt / (MOVE_TIME * (player.stepDist || 1)) * (player.mount ? 1.7 : 1); // mounts move ~70% faster
+    player.moveT += dt / (MOVE_TIME * (player.stepDist || 1)) * moveSpeedMult(); // mounts +70%, Speed Potion +40%
     player.animT += dt;
     if (player.moveT >= 1) {
       player.gx = player.tx; player.gy = player.ty;
@@ -1629,7 +1567,9 @@ function update(dt) {
   if (inside) {
     env.clip = null; env.mapExits = null; // interiors fill the screen
     if (activeInterior && activeInterior.isDeep) { // deep Wilderness/Dunes: floor arrows along the deeper + back edge rows (edge-to-edge crossings)
-      const di = activeInterior, ddir = di.deepKind === "desert" ? "s" : "n", bdir = di.deepKind === "desert" ? "n" : "s";
+      // derive the arrow directions from the map GEOMETRY (deeper/back are y-rows for every chain): deeper edge in the lower half -> "s" (desert-style); at the bottom level (deeper null) infer from the back edge instead
+      const di = activeInterior, dSouth = di.deeper ? di.deeper.y > di.h / 2 : (di.exit && di.exit.y < di.h / 2);
+      const ddir = dSouth ? "s" : "n", bdir = dSouth ? "n" : "s";
       env.mapExits = [];
       if (di.deeper) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.deeper.y, dir: ddir });
       if (di.exit) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.exit.y, dir: bdir });
@@ -1658,6 +1598,9 @@ function update(dt) {
     // the deep-Wilderness / deep-Dunes crossing is a 4-tile GATE in the centre of the edge (walk onto it -> cross; see checkDoor + inDeepGate)
     if (clientMap === "1_0") { const r = deepGateRange(b); along("y", b.y0, "n", r.lo, r.hi); along("y", b.y0 + 1, "n", r.lo, r.hi); }
     if (clientMap === "1_2") { const r = deepGateRange(b); along("y", b.y1 - 1, "s", r.lo, r.hi); along("y", b.y1 - 2, "s", r.lo, r.hi); }
+    // the Snow / Grass crossings gate on the arm HEIGHT (centre 4 of the outer x-edge; see checkDoor + inDeepGateY)
+    if (clientMap === "0_1") { const r = deepGateRangeY(b); along("x", b.x0, "w", r.lo, r.hi); along("x", b.x0 + 1, "w", r.lo, r.hi); }
+    if (clientMap === "2_1") { const r = deepGateRangeY(b); along("x", b.x1 - 1, "e", r.lo, r.hi); along("x", b.x1 - 2, "e", r.lo, r.hi); }
     const wxmin = gridToWorld(gx0, gy1).x, wxmax = gridToWorld(gx1, gy0).x;
     const wymin = gridToWorld(gx0, gy0).y, wymax = gridToWorld(gx1, gy1).y;
     const hw = cam.vw / (2 * cam.zoom), hh = cam.vh / (2 * cam.zoom);
@@ -1710,6 +1653,9 @@ function update(dt) {
   env.inside = inside;
   env.now = performance.now() / 1000;
   if (inside) env.ambient = { r: 0, g: 0, b: 0, a: 0 }; // no day/night tint indoors
+  // Blood Moon surge (server event): red scene tint while live, cleared at `until` (fades out over the last 2s)
+  if (bloodMoonUntil > 0 && Date.now() >= bloodMoonUntil) { bloodMoonUntil = 0; flash("🌙 The Blood Moon wanes…"); }
+  env.bloodMoon = bloodMoonUntil > Date.now() ? Math.min(1, (bloodMoonUntil - Date.now()) / 2000) : 0;
 
   // multiplayer: DEAD-RECKONING. Instead of streaming our position ~10x/sec, we send our movement
   // INTENT (position + velocity) only when it changes (start/turn/stop) + a slow keepalive WHILE
@@ -1717,7 +1663,7 @@ function update(dt) {
   netSendAccum += dt;
   let vx = 0, vy = 0;
   if (player.moving) {
-    const st = MOVE_TIME * (player.stepDist || 1) / (player.mount ? 1.7 : 1); // seconds for this tile step
+    const st = MOVE_TIME * (player.stepDist || 1) / moveSpeedMult(); // seconds for this tile step (mount + Speed Potion aware)
     vx = (player.tx - player.fromx) / st; vy = (player.ty - player.fromy) / st;
     lastMoveVel.x = vx; lastMoveVel.y = vy; moveStoppedT = 0;
   } else { moveStoppedT += dt; if (moveStoppedT < 0.1) { vx = lastMoveVel.x; vy = lastMoveVel.y; } } // bridge the 1-frame gap between tile steps
@@ -1760,14 +1706,13 @@ function update(dt) {
   }
   if (elOnline) {
     if (net.connected) { elOnline.textContent = `● ${net.others().length + 1} online`; elOnline.className = "on"; }
-    else { elOnline.textContent = "offline"; elOnline.className = "off"; }
+    else { elOnline.textContent = "reconnecting…"; elOnline.className = "off"; }
   }
   if (marketEl && !marketEl.classList.contains("hidden")) refreshMarketCoins();
 
-  // mobs: ONLINE the server owns them (shared) — render the synced mobs, eased toward
-  // their latest server position; OFFLINE the client simulates them locally.
-  if (net.connected) {
-    if (mobs.length) mobs.length = 0; // server is authoritative now
+  // mobs: the SERVER owns them (shared + authoritative) — render the synced mobs,
+  // eased toward their latest dead-reckoned intent.
+  {
     const sm = net.serverMobs();
     const seenM = new Set();
     const km = 1 - Math.exp(-dt * 14);
@@ -1788,17 +1733,15 @@ function update(dt) {
     }
     for (const id of mobSmooth.keys()) if (!seenM.has(id)) mobSmooth.delete(id);
     env.mobs = combatHere() ? sm : []; // show server mobs in the cave-type interiors (volcano/deep wild), hide the surface mobs while in a house
-  } else {
-    updateMobs(dt);
-    env.mobs = inside ? [] : mobs;
   }
-  env.tombstones = (!inside && net.connected) ? net.serverTombs() : [];
+  env.tombstones = !inside ? net.serverTombs() : [];
   updateFishing(dt);
   env.fishing = fishing;
   env.gather = gathering ? { x: gathering.x, y: gathering.y, frac: Math.min(1, gathering.t / gathering.dur) } : null;
   if (env.hurt > 0) env.hurt -= dt;
-  if (player.health < player.maxHealth) player.health = Math.min(player.maxHealth, player.health + dt * 1.5); // slow regen
+  if (!net.connected && player.health < player.maxHealth) player.health = Math.min(player.maxHealth, player.health + dt * 1.5); // slow regen — OFFLINE ONLY (online, the server owns health; this vestigial client regen was creeping the health bar UP during a map switch while selfHealth() was briefly null -> "health regens on switch")
   updateHealth();
+  updatePrayerHud(); // prayer orb (+ open panel) mirrors the synced points/mask each frame
 
   // targeting — only show the floor cursor for mouse input, not touch
   const tt = targetTile();
@@ -1881,6 +1824,7 @@ const slotTool = (slot) => { // the usable tool/seed in a slot (null = empty/uno
   }
   if (id.startsWith("pick:")) { const t = +id.slice(5); return (PICKS[t - 1] && (inv.picksOwned || []).includes(t)) ? { id: "pick", tier: t, lbl: PICKS[t - 1].name } : null; } // per-tier pickaxe slot — the held tier is the mining boost
   if (id.startsWith("food:")) { const fd = foodDef(id); return fd ? { id: "food", food: id, count: fd.count(), lbl: fd.label } : null; } // food slot stays on the bar even at 0 (greyed); tapping it eats one
+  if (id.startsWith("potion:")) { const pd = potionDef(id); return pd ? { id: "potion", potion: id, count: pd.count(), lbl: pd.label } : null; } // potion slot stays on the bar even at 0 (greyed); tapping it drinks one
   return (id === "hand" || player.tools[id]) ? TOOLS.find((t) => t.id === id) : null;
 };
 function buildHotbar() {
@@ -1892,7 +1836,7 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = !tool ? "" : tool.id === "food" ? ((foodDef(hotbarSlots[slot]) || {}).ico || "") : `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png") : (TOOL_ICONS[tool.id] || ""))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">`; // seed=pouch, pick=tier icon, food=emoji/crop img, empty=blank
+    const ico = !tool ? "" : tool.id === "food" ? ((foodDef(hotbarSlots[slot]) || {}).ico || "") : tool.id === "potion" ? ((potionDef(hotbarSlots[slot]) || {}).ico || "") : `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png") : (TOOL_ICONS[tool.id] || ""))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">`; // seed=pouch, pick=tier icon, food/potion=item img, empty=blank
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
@@ -1936,9 +1880,9 @@ function updateHotbar() {
     d.classList.toggle("active", slot === selectedSlot || (!tool && fistsSel)); // the active slot glows; empty slots glow when fists are equipped
     const lbl = d.querySelector(".lbl"), qty = d.querySelector(".qty");
     lbl.textContent = ""; // no tool name in the hotbar
-    const fc = tool && tool.id === "food" ? (foodDef(hotbarSlots[slot]) || { count: () => 0 }).count() : null; // food stack count for THIS slot
-    qty.textContent = tool && tool.id === "seed" ? (inv.seeds[tool.crop] || 0) : (fc != null ? fc : ""); // per-crop seed count, or food stack count
-    const icoEl = d.querySelector(".ico"); if (icoEl) icoEl.style.opacity = fc === 0 ? "0.35" : ""; // grey out depleted food
+    const fc = tool && tool.id === "food" ? (foodDef(hotbarSlots[slot]) || { count: () => 0 }).count() : tool && tool.id === "potion" ? (potionDef(hotbarSlots[slot]) || { count: () => 0 }).count() : null; // food/potion stack count for THIS slot
+    qty.textContent = tool && tool.id === "seed" ? (inv.seeds[tool.crop] || 0) : (fc != null ? fc : ""); // per-crop seed count, or food/potion stack count
+    const icoEl = d.querySelector(".ico"); if (icoEl) icoEl.style.opacity = fc === 0 ? "0.35" : ""; // grey out depleted food/potions
     d.title = tool ? (tool.id === "seed" ? CROPS[tool.crop].name + " seed" : tool.lbl) : ""; // name on hover only
   });
 }
@@ -1980,8 +1924,8 @@ function updateContextHint() {
   // Fire button only when you can actually build one; Use button only when something's usable
   elFire.classList.toggle("hidden", inside || inv.flint < FIRE_COST.flint || inv.wood < FIRE_COST.wood);
   const f = frontTile();
-  const nearTomb = !inside && net.connected && env.tombstones && env.tombstones.some((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
-  const useAvail = atBin || nearTrader() || nearBank() || nearBed() || nearNpc() || nearSpinner() || nearCaveExit() || nearTomb || ripeCropNear() || !!fishing ||
+  const nearTomb = !inside && env.tombstones && env.tombstones.some((tb) => Math.hypot(tb.x - player.gx, tb.y - player.gy) <= 1.8);
+  const useAvail = atBin || nearTrader() || nearBank() || nearAltar() || nearBed() || nearNpc() || nearSpinner() || nearCaveExit() || nearTomb || ripeCropNear() || !!fishing ||
     (activeWorld.inBounds(f.x, f.y) && validForTool(TOOLS[selectedTool].id, f));
   elUse.classList.toggle("hidden", !useAvail);
   if (performance.now() < hintTimer) return; // a flash() message is showing
@@ -2000,6 +1944,9 @@ function updateContextHint() {
     elHint.classList.add("show");
   } else if (nearBank()) {
     elHint.textContent = "Bank Vault — Use/E to deposit & withdraw items";
+    elHint.classList.add("show");
+  } else if (nearAltar()) {
+    elHint.textContent = "Altar — Use/E to pray (restores prayer points)";
     elHint.classList.add("show");
   } else if (nearBed()) {
     elHint.textContent = "Bed — Use/Space: sleep until morning";
@@ -2071,7 +2018,7 @@ const startBtn = document.getElementById("start-btn"); // repurposed as the "Con
 const loginErr = document.getElementById("login-error");
 const loginNote = document.getElementById("login-note");
 const walletListEl = document.getElementById("wallet-list");
-const AUTH_BASE = "https://jailmine.co.uk/mytharus-auth";
+const AUTH_BASE = "https://game.jailmine.co.uk/mytharus-auth";
 
 // remember the session so players don't re-login every visit
 const AUTH_STORE = "mytharus_auth";
@@ -2083,7 +2030,7 @@ function tokenValid(token) { return !!token && Date.now() < tokenExp(token) - 30
 
 // ---- Sign-In With Ethereum (EIP-4361) over any EVM wallet (EIP-6963 discovery) ----
 const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
-window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); } });
+window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); renderMobileWalletHelp(); } });
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
 
 // If the wallet isn't on Base, prompt to switch — and if Base isn't added, add it (EIP-3326/3085).
@@ -2126,7 +2073,13 @@ async function connectAndPlay(detail) {
   startBtn.disabled = true; startBtn.textContent = "Check your wallet…";
   try {
     const provider = detail ? detail.provider : (window.ethereum || null);
-    if (!provider) { loginErr.textContent = "No EVM wallet found — install MetaMask, Coinbase Wallet or Rabby."; return; }
+    if (!provider) {
+      loginErr.textContent = isMobileClient()
+        ? "No wallet in this browser — open this page inside your wallet app (buttons below)."
+        : "No EVM wallet found — install MetaMask, Coinbase Wallet or Rabby.";
+      renderMobileWalletHelp();
+      return;
+    }
     const vr = await siweLogin(provider);
     showDashboard(vr.address, vr.token); // lobby; Play Now enters the game
   } catch (e) {
@@ -2141,6 +2094,39 @@ function renderWalletPicker() {
   walletListEl.innerHTML = list.map((w) => `<button class="wallet-opt" data-rdns="${clean(w.info.rdns)}" style="display:flex;align-items:center;gap:8px;width:100%;margin:4px 0;padding:8px;background:#2a3122;border:1px solid #5a6150;border-radius:6px;color:#e8e2d0;cursor:pointer"><img src="${clean(w.info.icon)}" width="20" height="20" alt=""> ${clean(w.info.name)}</button>`).join("");
   walletListEl.querySelectorAll(".wallet-opt").forEach((b) => b.addEventListener("click", () => connectAndPlay(eipWallets.get(b.dataset.rdns))));
 }
+// ---- mobile-wallet detection ----
+// A phone browser (Safari/Chrome) with NO injected provider and no EIP-6963 wallet can never
+// connect: extensions don't exist on mobile. The no-dependency fix is deep-links that reopen
+// THIS page inside a wallet app's in-app browser, where window.ethereum WILL exist and the
+// normal one-tap SIWE flow works. (No WalletConnect SDK — keep the client build-free.)
+function isMobileClient() {
+  const coarse = !!(window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches);
+  return coarse || /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || "");
+}
+function walletDeepLinks() {
+  const page = location.host + location.pathname;                        // live host+path — works on any deploy
+  const full = encodeURIComponent(location.origin + location.pathname);
+  return [
+    { name: "MetaMask", href: `https://metamask.app.link/dapp/${page}` },
+    { name: "Coinbase Wallet", href: `https://go.cb-w.com/dapp?cb_url=${full}` },
+    { name: "Trust Wallet", href: `https://link.trustwallet.com/open_url?url=${full}` },
+  ];
+}
+function deepLinkHtml() { // plain same-tab anchors: universal links must navigate to hand off to the app
+  return walletDeepLinks().map((l) => `<a class="mw-link" href="${l.href}">${l.name}</a>`).join("");
+}
+// Title screen: if we're on mobile with no wallet at all, surface the deep-links right under the
+// Connect button (instead of a dead end). Cleared again if a provider shows up late.
+function renderMobileWalletHelp() {
+  if (!walletListEl) return;
+  if (eipWallets.size || window.ethereum || !isMobileClient()) {
+    if (walletListEl.dataset.mw) { delete walletListEl.dataset.mw; walletListEl.innerHTML = ""; }
+    return;
+  }
+  walletListEl.dataset.mw = "1";
+  walletListEl.innerHTML = `<div class="mw-note">On mobile? Open this page in your wallet app:</div>${deepLinkHtml()}` +
+    `<div class="mw-sub">The wallet app's built-in browser reopens Jailmine with its wallet connected.</div>`;
+}
 // Wallet picker MODAL — the primary connect UX: lists every detected EIP-6963 wallet.
 function renderWalletModal() {
   const listEl = document.getElementById("wallet-modal-list");
@@ -2150,9 +2136,18 @@ function renderWalletModal() {
   const opt = (inner, attr) => `<button class="wallet-opt" ${attr} style="display:flex;align-items:center;gap:10px;width:100%;margin:6px 0;padding:11px 12px;background:#2a3122;border:1px solid #5a6150;border-radius:8px;color:#e8e2d0;cursor:pointer;font-family:inherit;font-size:15px;text-align:left">${inner}</button>`;
   if (list.length) {
     listEl.innerHTML = list.map((w) => opt(`<img src="${clean(w.info.icon)}" width="24" height="24" alt="" style="border-radius:5px">${clean(w.info.name)}`, `data-rdns="${clean(w.info.rdns)}"`)).join("");
+  } else if (window.ethereum) {
+    // injected provider but no EIP-6963 announcement — typical of a wallet app's in-app
+    // browser on mobile (MetaMask / Coinbase / Trust internal browser). One tap connects it.
+    listEl.innerHTML = `<p style="color:#b8c0a8;font-size:13px;margin:2px 0 10px">Wallet detected in this browser.</p>` +
+      opt(isMobileClient() ? "Connect this wallet" : "Connect injected wallet", `data-generic="1"`);
+  } else if (isMobileClient()) {
+    // regular mobile browser with no wallet: deep-link this page into a wallet app instead
+    listEl.innerHTML = `<p style="color:#b8c0a8;font-size:13px;margin:2px 0 10px">No wallet in this browser — open this page inside your wallet app to connect:</p>` +
+      deepLinkHtml() +
+      `<p style="color:#8a917c;font-size:12px;margin:10px 0 0;line-height:1.55">Don't have one? Get <a href="https://metamask.io/download/" target="_blank" rel="noopener" style="color:#ffe9b0">MetaMask</a>, <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener" style="color:#ffe9b0">Coinbase Wallet</a> or <a href="https://trustwallet.com/download" target="_blank" rel="noopener" style="color:#ffe9b0">Trust</a>, then tap its button above.</p>`;
   } else {
     listEl.innerHTML = `<p style="color:#b8c0a8;font-size:13px;margin:2px 0 10px">No EVM wallet detected in this browser.</p>` +
-      (window.ethereum ? opt("Connect injected wallet", `data-generic="1"`) : "") +
       `<p style="color:#8a917c;font-size:12px;margin:10px 0 0;line-height:1.55">Install <a href="https://metamask.io/download/" target="_blank" rel="noopener" style="color:#ffe9b0">MetaMask</a>, <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener" style="color:#ffe9b0">Coinbase Wallet</a> or <a href="https://rabby.io" target="_blank" rel="noopener" style="color:#ffe9b0">Rabby</a>, then reopen.</p>`;
   }
   listEl.querySelectorAll(".wallet-opt").forEach((b) => b.addEventListener("click", () => { hideWalletModal(); connectAndPlay(b.dataset.generic ? null : eipWallets.get(b.dataset.rdns)); }));
@@ -2168,6 +2163,7 @@ document.getElementById("wallet-modal")?.addEventListener("click", (e) => { if (
 startBtn.textContent = "Connect Wallet"; startBtn.disabled = false;
 loginNote.textContent = "Connect an EVM wallet to play — on Base";
 startBtn.addEventListener("click", openWalletModal);
+setTimeout(renderMobileWalletHelp, 700); // let EIP-6963 announcements land before concluding "no wallet on this phone"
 
 // ---- first-join username picker (wallet accounts choose a display name once) ----
 const unameModal = document.getElementById("uname-modal");
@@ -2197,8 +2193,8 @@ async function beginGame(name, token) {
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
   net.onPvpSplat = (m) => { // a PvP hit landed -> float the damage number over the target (attacker + bystanders all see it)
     if (!m) return;
-    if (m.target === net.self) floatHit(player.gx, player.gy, m.dmg | 0); // I got hit -> show it over me
-    else { const o = (env.remotePlayers || []).find((o) => o.id === m.target); if (o) floatHit(o.x, o.y, m.dmg | 0); } // show it over the foe that was hit
+    if (m.target === net.self) return; // MY damage is shown ONCE by the local health-drop splat below (avoids a 2nd number at a different spot -> trailing/repeat while running)
+    const o = (env.remotePlayers || []).find((o) => o.id === m.target); if (o) floatHit(o.x, o.y, m.dmg | 0); // show it over the foe that was hit
   };
   net.onDied = (by) => {
     playSfx("die");
@@ -2216,8 +2212,23 @@ async function beginGame(name, token) {
   const returning = loadGame();
   buildHotbar(); updateHotbar(); // loadGame set player.tools — rebuild so the hotbar shows the loaded tools (was built once at startup with only Hand)
   clientMap = mapIdAt(player.gx, player.gy);
-  const ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
-  if (!ok) return false; // online-only — no offline fallback; the caller surfaces the error
+  // ONLINE-ONLY: the game NEVER starts without a live server connection. The connLost
+  // overlay covers the INITIAL connect too — "Connecting…" while an attempt is in
+  // flight, then "Server unavailable — Retry" between attempts (auto-retry with capped
+  // backoff; the Retry button skips the wait). The game stays paused (started=false,
+  // connLost=true) until the join succeeds.
+  let ok = false;
+  for (let attempt = 0; !ok; attempt++) {
+    showConnLost("connect");
+    ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
+    if (!ok) {
+      showConnLost("retry");
+      const delay = Math.min(8000, 1000 * Math.pow(2, attempt));
+      await new Promise((res) => { const t = setTimeout(res, delay); connRetryNow = () => { clearTimeout(t); res(); }; });
+      connRetryNow = null;
+    }
+  }
+  hideConnLost();
   document.getElementById("title").classList.add("hidden");
   document.getElementById("chat").classList.remove("hidden");
   started = true;
@@ -2269,7 +2280,7 @@ function showDashboard(name, token) {
   let loginStr = "First visit — welcome!";
   try { if (prevLogin) loginStr = new Date(prevLogin).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); } catch { /* ignore */ }
   // inventory preview from the SAVE (the dashboard shows before the game/live inv loads)
-  const ITEMS = [["money", "🪙"], ...["gold", "wood", "stone", "coal", "iron", "berry", "meat", "flint", "cookedFish", "cookedMeat"].map((k) => [k, itemMeta(k).ico])]; // money=coins; rest via the central itemMeta registry
+  const ITEMS = [["money", "🪙"], ...["gold", "wood", "stone", "coal", "iron", "berry", "meat", "flint", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"].map((k) => [k, itemMeta(k).ico])]; // money=coins; rest via the central itemMeta registry
   const sumv = (o) => o ? Object.values(o).reduce((a, b) => a + (b || 0), 0) : 0;
   let items = ITEMS.map(([k, ic]) => ({ ic, n: Math.floor(d[k] || 0) })).filter((x) => x.n > 0);
   if (sumv(d.fish)) items.push({ ic: "🐟", n: sumv(d.fish) });
@@ -2386,8 +2397,7 @@ function dismount() { if (player.mount) { player.mount = null; toast("Released y
 // ---- leaderboard (richest players; server-owned coins) ----
 let lbEl = null;
 function openLeaderboard() {
-  if (net.connected) net.sendLeaderboard();
-  else renderLeaderboard([{ name: username, coins: inv.money }]);
+  net.sendLeaderboard(); // server replies with the rows -> renderLeaderboard
 }
 function renderLeaderboard(rows) {
   if (!lbEl) {
@@ -2401,7 +2411,7 @@ function renderLeaderboard(rows) {
   lbEl.style.display = "block";
 }
 
-// ---- casino spinner (free spin every 12h; server-authoritative when online) ----
+// ---- casino spinner (free spin every 12h; server-authoritative) ----
 function currentNpc() { const list = inside ? (activeInterior && activeInterior.npcs) : world.npcs; return list ? list.find((n) => Math.hypot(n.x - player.gx, n.y - player.gy) <= 1.8) : null; }
 function nearNpc() { return !!currentNpc(); }
 // ---- RuneScape-style NPC dialog box (portrait + name + click-through pages + options) ----
@@ -2462,6 +2472,7 @@ function advanceDialog() {
   closeDialog();
 }
 function selectOption(o) {
+  if (o.act) { closeDialog(); o.act(); return; }                                   // option runs an action (e.g. open the prayer menu) then closes
   if (o.reply) { convo.pages = o.reply.slice(); convo.page = 0; renderDialog(); } // reply, then options return
   else closeDialog();
 }
@@ -2480,6 +2491,15 @@ function talkToNpc() {
   if (npc.role === "shop_armory") { openTrader(); return; } // Armourer -> weapons / armor / pickaxes
   if (npc.role === "shop_potions") { openPotions(); return; } // Potions Master -> apothecary (Strength / Regen)
   if (npc.role === "shop_bank") { openBank(); return; }     // Banker -> the vault
+  if (npc.role === "priest") {                              // Priest by the altar -> blessing that restores prayer + opens the prayer menu
+    net.sendPrayAltar();                                    // he stands beside the altar, so talking to him restores your prayer points (server verifies altar proximity; the 'recharge' reply flashes confirmation)
+    playSfx("levelup");
+    openDialog(npc.name, ["Peace be with you, traveller.", "Kneel here and your devotion is restored — go forth, and let prayer steady your hand in the wilds."], [
+      { label: "Show me my prayers.", act: openPrayers },
+      { label: "Bless you, Father.", reply: null },
+    ]);
+    return;
+  }
   if (npc.role === "tutor") {
     const step = TUTORIAL[quests.tutorialStep];
     const intro = ["Well met, traveller. I am Elder Rowan, keeper of Jailmine."];
@@ -2507,15 +2527,7 @@ function talkToNpc() {
   ]);
 }
 function nearSpinner() { return !inside && world.spinner && Math.hypot(world.spinner.x - player.gx, world.spinner.y - player.gy) <= 1.8; }
-function doSpin() {
-  if (net.connected) { net.sendSpin(); return; }
-  const last = +(lsGet("mytharus_spin") || 0), now = Date.now(), CD = 12 * 3600 * 1000;
-  if (now - last < CD) { toast(`Free spin in ~${Math.ceil((CD - (now - last)) / 3600000)}h`); return; }
-  const table = [[50, 40], [100, 30], [250, 18], [500, 9], [1500, 3]]; const tot = table.reduce((s, t) => s + t[1], 0);
-  let r = Math.random() * tot, prize = 50; for (const [g, w] of table) { if ((r -= w) < 0) { prize = g; break; } }
-  inv.money += prize; try { localStorage.setItem("mytharus_spin", String(now)); } catch {}
-  updateHud(); playSfx("levelup"); toast(`🎰 You won $${prize}!`);
-}
+function doSpin() { net.sendSpin(); } // server rolls the prize + enforces the 12h cooldown (net.onSpin shows the result)
 
 // slash commands typed into chat
 function handleCommand(text) {
@@ -2537,16 +2549,16 @@ function handleCommand(text) {
   } else if (cmd === "top" || cmd === "leaderboard") {
     openLeaderboard();
   } else if (cmd === "online") {
-    if (net.connected) net.sendOnline(); else toast("Offline — nobody else around");
+    net.sendOnline();
   } else if (cmd === "friends") {
-    if (net.connected) net.sendFriend("list", ""); else toast("Offline");
+    net.sendFriend("list", "");
   } else if (cmd === "friend") {
     const op = (parts[1] || "").toLowerCase(), name = parts.slice(2).join(" ");
-    if ((op === "add" || op === "remove") && name && net.connected) net.sendFriend(op, name);
+    if ((op === "add" || op === "remove") && name) net.sendFriend(op, name);
     else toast("Usage: /friend add <name> · /friend remove <name>");
   } else if (cmd === "dm" || cmd === "msg" || cmd === "w") {
     const name = parts[1], text = parts.slice(2).join(" ");
-    if (name && text && net.connected) net.sendDm(name, text);
+    if (name && text) net.sendDm(name, text);
     else toast("Usage: /dm <name> <message>");
   } else {
     toast(`Unknown command: /${cmd}`);
@@ -2557,7 +2569,7 @@ chatInputEl.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const text = chatInputEl.value.trim();
     if (text && text[0] === "/") handleCommand(text);
-    else if (text) { net.sendChat(text); setBubble(username, text); if (!net.connected) addChat(username, text); }
+    else if (text) { net.sendChat(text); setBubble(username, text); }
     chatInputEl.value = "";
     chatInputEl.blur();
   } else if (e.key === "Escape") {
@@ -2573,7 +2585,7 @@ const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
 // AI-generated (Imagen) item icons rendered as <img> (consumers interpolate ico into HTML)
-const ITEM_IMG = (src, alt) => `<img src="${src}?v=74" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
+const ITEM_IMG = (src, alt) => `<img src="${src}?v=78" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
 const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
@@ -2585,7 +2597,7 @@ const ORE_ICO = { coal: ITEM_IMG("img/items/coal.png", "Coal"), iron: ITEM_IMG("
 const FISH_ICO = {}; for (const _f of Object.keys(FISH)) FISH_ICO[_f] = ITEM_IMG("img/fish/" + _f + ".png", (FISH[_f] || {}).name || _f); // AI voxel fish icons (replace the generic emoji)
 // Pickaxe icons: per-tier transparent PNG (bronze/iron/steel) — pick=tier1, pick2=tier2, pick3=tier3
 const PICK_IMG = (t) => ITEM_IMG("img/tools/pick" + (t > 1 ? t : "") + ".png", (PICKS[t - 1] || {}).name || "pickaxe");
-const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44" };
+const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44", silk: "#e8e4d0", pelt: "#cfd8de", venom: "#7aa83a", ember: "#f08030", ankh: "#e8c33a", obsidian: "#2a2630" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" data-key="${kind}:${id}" role="button" draggable="true"` : "";
   const eq = / ✓$/.test(name);                          // equipped marker -> show as a glow (name is hover-only now)
@@ -2634,8 +2646,17 @@ function renderInventory() {
   if (inv.berry) stacks.push(cell(MAT_META.berry.ico, "Berry", inv.berry, "material", "berry"));
   if (inv.meat) stacks.push(cell(MAT_META.meat.ico, "Raw Meat", inv.meat, "material", "meat"));
   if (inv.bones) stacks.push(cell(MAT_META.bones.ico, "Bones", inv.bones, "material", "bones"));
+  if (inv.silk) stacks.push(cell(MAT_META.silk.ico, "Silk", inv.silk, "material", "silk"));
+  if (inv.pelt) stacks.push(cell(MAT_META.pelt.ico, "Yeti Pelt", inv.pelt, "material", "pelt"));
+  if (inv.venom) stacks.push(cell(MAT_META.venom.ico, "Venom Sac", inv.venom, "material", "venom"));
+  if (inv.ember) stacks.push(cell(MAT_META.ember.ico, "Ember", inv.ember, "material", "ember"));
+  if (inv.ankh) stacks.push(cell(MAT_META.ankh.ico, "Golden Ankh", inv.ankh, "material", "ankh"));
+  if (inv.obsidian) stacks.push(cell(MAT_META.obsidian.ico, "Obsidian Shard", inv.obsidian, "material", "obsidian"));
   if (inv.strengthPotion) stacks.push(cell(MAT_META.strengthPotion.ico, "Strength Potion", inv.strengthPotion, "potion", "strength"));
   if (inv.regenPotion) stacks.push(cell(MAT_META.regenPotion.ico, "Regen Potion", inv.regenPotion, "potion", "regen"));
+  if (inv.healthPotion) stacks.push(cell(MAT_META.healthPotion.ico, "Health Potion", inv.healthPotion, "potion", "health"));
+  if (inv.speedPotion) stacks.push(cell(MAT_META.speedPotion.ico, "Speed Potion", inv.speedPotion, "potion", "speed"));
+  if (inv.antifirePotion) stacks.push(cell(MAT_META.antifirePotion.ico, "Antifire Potion", inv.antifirePotion, "potion", "antifire"));
   // place each stack at its saved slot (server-stored, cosmetic positions); unplaced -> first free slot
   const order = inv.slotOrder || {}, slots = new Array(24).fill(null), overflow = [];
   for (const st of stacks) { const s = order[st.key]; if (Number.isInteger(s) && s >= 0 && s < 24 && slots[s] === null) slots[s] = st; else overflow.push(st); }
@@ -2657,7 +2678,32 @@ function eatFromHotbar(slot) {
   const fd = foodDef(hotbarSlots[slot]);
   if (!fd) return;
   if (fd.count() <= 0) { flash(`No ${fd.label} left`); return; }
-  if (eat(fd.heal, fd.label)) { econAct("econ_consume", { id: fd.consume }, () => { fd.dec(); }); updateHotbar(); if (invEl && !invEl.classList.contains("hidden")) renderInventory(); }
+  if (eat(fd.heal, fd.label)) { econAct("econ_consume", { id: fd.consume }); updateHotbar(); if (invEl && !invEl.classList.contains("hidden")) renderInventory(); }
+}
+// drink one potion — SHARED by the backpack tap and the hotbar slot. Sends econ_drinkpotion (the
+// server owns the real effect); the buff timers here only drive the on-screen indicators, and the
+// count decrements optimistically (the econ snapshot confirms within a frame).
+function drinkPotion(which) {
+  const item = POTION_ITEMS[which];
+  if (!item) return false;
+  const pd = potionDef("potion:" + which);
+  if (!(inv[item] > 0)) { flash(`No ${pd.label} left`); return false; }
+  if (which === "health" && Date.now() < healthDrinkCd) return false; // health has a ~1s drink gate (mirrors the server)
+  econAct("econ_drinkpotion", { which });
+  inv[item]--; // optimistic — the authoritative snapshot corrects any drift
+  if (which === "strength") { buffStrengthUntil = Date.now() + 60000; flash("Drank Strength Potion · +25% damage 60s 💪"); }
+  else if (which === "regen") { buffRegenUntil = Date.now() + 5000; flash("Drank Regen Potion · regenerating ❤️"); }
+  else if (which === "health") { healthDrinkCd = Date.now() + 1000; flash("Drank Health Potion · +50 HP ❤️"); } // server applies +50 HP (synced back within a frame)
+  else if (which === "speed") { buffSpeedUntil = Date.now() + 30000; flash("Drank Speed Potion · +40% speed 30s 💨"); }
+  else if (which === "antifire") { buffAntifireUntil = Date.now() + 60000; flash("Drank Antifire Potion · fire damage halved 60s 🔥"); } // server enforces the real halving vs demon/dragon/imp/obsidian
+  playSfx("coin");
+  return true;
+}
+// drink one potion from a hotbar slot (number key / tap) — same econ_drinkpotion as the backpack
+function drinkFromHotbar(slot) {
+  const pd = potionDef(hotbarSlots[slot]);
+  if (!pd) return;
+  if (drinkPotion(pd.which)) { updateHotbar(); if (invEl && !invEl.classList.contains("hidden")) renderInventory(); }
 }
 function equipInventory(kind, id) {
   if (kind === "pick") { // pickaxe: add THIS tier to the hotbar + HOLD it (held tier = the mining boost; picks are NOT gear-toggled)
@@ -2673,7 +2719,7 @@ function equipInventory(kind, id) {
   if (GEAR_KINDS[kind] || kind === "armor") { // tap gear in the backpack to equip/unequip (works on mobile)
     const tier = +id, cur = equippedTier(kind);
     const next = cur === tier ? 0 : tier;
-    econAct("econ_equipgear", { kind, idx: tier - 1 }, () => setEquipped(kind, next));
+    econAct("econ_equipgear", { kind, idx: tier - 1 }); // the snapshot flips the worn tier
     flash(next ? `Equipped ${gearTable(kind)[tier - 1].name}` : `Unequipped ${gearTable(kind)[tier - 1].name}`);
     renderInventory(); return;
   }
@@ -2693,17 +2739,17 @@ function equipInventory(kind, id) {
   // ---- food: raw fish/meat must be cooked at a campfire; veg/berries eat raw ----
   if (kind === "fish" && inv.fish[id] > 0) {
     if (!nearFire()) flash("Raw — cook it at a campfire (press C near flint+wood)");
-    else { econAct("econ_cook", { id: "f_" + id }, () => { inv.fish[id]--; inv.cookedFish++; }); playSfx("cook"); floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 12); if (questHook) questHook("cook", {}); }
+    else { econAct("econ_cook", { id: "f_" + id }); playSfx("cook"); floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); if (questHook) questHook("cook", {}); }
   } else if (kind === "material" && id === "meat" && inv.meat > 0) {
     if (!nearFire()) flash("Raw meat — cook it at a campfire first");
-    else { econAct("econ_cook", { id: "meat" }, () => { inv.meat--; inv.cookedMeat++; }); floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); gainXp("cooking", 14); if (questHook) questHook("cook", {}); }
+    else { econAct("econ_cook", { id: "meat" }); floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); if (questHook) questHook("cook", {}); }
   } else if (kind === "cooked") {
-    if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) econAct("econ_consume", { id: "cookedFish" }, () => { inv.cookedFish--; }); }
-    else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) econAct("econ_consume", { id: "cookedMeat" }, () => { inv.cookedMeat--; }); }
-  } else if (kind === "produce" && inv.produce[id] > 0) { if (eat(22, CROPS[id].name)) econAct("econ_consume", { id: "p_" + id }, () => { inv.produce[id]--; }); }
-  else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) econAct("econ_consume", { id: "berry" }, () => { inv.berry--; }); }
-  else if (kind === "material" && id === "bones" && inv.bones > 0) { econAct("econ_bury", {}, () => { removeItem("bones", 1); gainXp("prayer", 15); }); flash("Buried bones · +15 Prayer XP 🙏"); playSfx("coin"); floatText(player.gx, player.gy, "+15 Prayer XP", "#cfe0ff"); }
-  else if (kind === "potion") { const item = id === "strength" ? "strengthPotion" : "regenPotion"; if (inv[item] > 0) { econAct("econ_drinkpotion", { which: id }, () => { removeItem(item, 1); }); if (id === "strength") { buffStrengthUntil = Date.now() + 60000; flash("Drank Strength Potion · +25% damage 60s 💪"); } else { buffRegenUntil = Date.now() + 5000; flash("Drank Regen Potion · regenerating ❤️"); } playSfx("coin"); } }
+    if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) econAct("econ_consume", { id: "cookedFish" }); }
+    else if (id === "meat" && inv.cookedMeat > 0) { if (eat(48, "cooked meat")) econAct("econ_consume", { id: "cookedMeat" }); }
+  } else if (kind === "produce" && inv.produce[id] > 0) { if (eat(22, CROPS[id].name)) econAct("econ_consume", { id: "p_" + id }); }
+  else if (kind === "material" && id === "berry" && inv.berry > 0) { if (eat(12, "berry")) econAct("econ_consume", { id: "berry" }); }
+  else if (kind === "material" && id === "bones" && inv.bones > 0) { econAct("econ_bury", {}); flash("Buried bones · +15 Prayer XP 🙏"); playSfx("coin"); floatText(player.gx, player.gy, "+15 Prayer XP", "#cfe0ff"); }
+  else if (kind === "potion") { drinkPotion(id); updateHotbar(); } // shared with the hotbar quick-drink (drinkFromHotbar)
   renderInventory();
 }
 let invOpenedAt = 0;
@@ -2718,9 +2764,11 @@ document.getElementById("logout-btn").addEventListener("click", () => { net.leav
 // ---------------- player marketplace (online, server-authoritative) ----------------
 // Item ids: produce = "p_<crop>", fish = "f_<fish>", else a material id. These map
 // the local backpack to the server's tradeable-item vocabulary.
-const TRADE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+const TRADE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"];
 // CENTRAL item-icon registry: every material -> the SAME voxel PNG, used by inventory, GE, shop + hotbar (via itemMeta).
 const MAT_IMG = (id, name) => ITEM_IMG("img/items/" + id + ".png", name);
+// glossy color-swatch icon for drop items that don't have a rendered PNG yet
+const MAT_DOT = (color) => `<span style="display:inline-block;width:26px;height:26px;border-radius:50%;background:${color};box-shadow:inset -4px -5px 8px rgba(0,0,0,.4),inset 3px 4px 6px rgba(255,255,255,.28),0 0 0 1px rgba(0,0,0,.35);vertical-align:middle"></span>`;
 const MAT_META = {
   wood: { ico: MAT_IMG("wood", "Wood"), name: "Wood" }, stone: { ico: MAT_IMG("stone", "Stone"), name: "Stone" },
   coal: { ico: MAT_IMG("coal", "Coal"), name: "Coal" }, iron: { ico: MAT_IMG("iron", "Iron Ore"), name: "Iron Ore" },
@@ -2729,6 +2777,12 @@ const MAT_META = {
   cookedFish: { ico: MAT_IMG("cookedFish", "Cooked Fish"), name: "Cooked Fish" }, cookedMeat: { ico: MAT_IMG("cookedMeat", "Cooked Meat"), name: "Cooked Meat" },
   bones: { ico: MAT_IMG("bones", "Bones"), name: "Bones" }, bond: { ico: MAT_IMG("bond", "Bond"), name: "Bond" },
   strengthPotion: { ico: MAT_IMG("strengthPotion", "Strength Potion"), name: "Strength Potion" }, regenPotion: { ico: MAT_IMG("regenPotion", "Regen Potion"), name: "Regen Potion" },
+  healthPotion: { ico: MAT_IMG("healthPotion", "Health Potion"), name: "Health Potion" }, speedPotion: { ico: MAT_IMG("speedPotion", "Speed Potion"), name: "Speed Potion" },
+  antifirePotion: { ico: MAT_DOT("#e06a2a"), name: "Antifire Potion" }, // crafted at the Potions Master (2 ember + 1 venom + 🪙80); no PNG yet -> swatch icon
+  // mob-drop items (no PNG yet): rounded color-swatch icons in the spec colors (MAT_COLOR)
+  silk: { ico: MAT_DOT("#e8e4d0"), name: "Silk" }, pelt: { ico: MAT_DOT("#cfd8de"), name: "Yeti Pelt" },
+  venom: { ico: MAT_DOT("#7aa83a"), name: "Venom Sac" }, ember: { ico: MAT_DOT("#f08030"), name: "Ember" },
+  ankh: { ico: MAT_DOT("#e8c33a"), name: "Golden Ankh" }, obsidian: { ico: MAT_DOT("#2a2630"), name: "Obsidian Shard" },
 };
 function itemMeta(id) {
   id = String(id);
@@ -2743,17 +2797,6 @@ function itemCount(id) {
   if (id.startsWith("f_")) return inv.fish[id.slice(2)] || 0;
   if (id.startsWith("s_")) return inv.seeds[id.slice(2)] || 0;
   return inv[id] || 0;
-}
-function addItem(id, qty) {
-  id = String(id); qty = Math.max(0, Math.floor(qty || 0));
-  if (id.startsWith("p_")) inv.produce[id.slice(2)] = (inv.produce[id.slice(2)] || 0) + qty;
-  else if (id.startsWith("f_")) inv.fish[id.slice(2)] = (inv.fish[id.slice(2)] || 0) + qty;
-  else if (id.startsWith("s_")) inv.seeds[id.slice(2)] = (inv.seeds[id.slice(2)] || 0) + qty;
-  else inv[id] = (inv[id] || 0) + qty;
-}
-function removeItem(id, qty) { // returns true if the player had enough
-  if (itemCount(id) < qty) return false;
-  addItem(id, -qty); return true;
 }
 function myTradeables() {
   const out = [];
@@ -2770,7 +2813,7 @@ const marketCoinsEl = document.getElementById("market-coins");
 let geItem = "bond", geBook = null, geMine = { orders: [], box: { coins: 0, items: {} } }, geTab = "mine", geSide = "buy";
 const GE_SLOTS = 6;
 const myKey = () => (username || "").toLowerCase();
-const GE_ITEMS = ["bond", "wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", ...SEED_ORDER.map((c) => "p_" + c), ...Object.keys(FISH).map((f) => "f_" + f)];
+const GE_ITEMS = ["bond", "wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian", ...SEED_ORDER.map((c) => "p_" + c), ...Object.keys(FISH).map((f) => "f_" + f)];
 // marketplace grid state (browse ALL items, no dropdown): nav = a category id | "orders" | "detail"
 let geNav = "produce", geBackCat = "produce", gePrices = {}, geSearch = "";
 const GE_CATS = [
@@ -2858,7 +2901,7 @@ function geMineHtml() { // My Offers — the 6 escrow slots + collection box
 }
 function renderMarket() { // Grand Exchange — browse ALL items as a grid; tap one for its order book
   refreshMarketCoins();
-  if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">The Grand Exchange is online only — you're offline.</div>`; return; }
+  if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">Reconnecting to the server…</div>`; return; } // connection-status guard (play is paused while disconnected)
   const main = geNav === "orders" ? geMineHtml() : geNav === "detail" ? geDetailHtml() : geGridHtml(geNav);
   marketBody.innerHTML = `<div class="ge-wrap">${geSideBar()}<div class="ge-main">${main}</div></div>`;
   if (geNav === "detail") geSyncTotal();
@@ -2870,7 +2913,7 @@ function geFilterGrid() { // live search without re-render (keeps input focus)
 }
 function geSwitchTab(tab) { geTab = tab; document.querySelectorAll(".mk-tab").forEach((x) => x.classList.toggle("sel", x.dataset.tab === tab)); if (tab === "ex") net.sendGeQuery(geItem); else net.sendGeMine(); renderMarket(); }
 function openMarket() {
-  if (!net.connected) { toast("🏪 The Grand Exchange is online only."); return; }
+  if (!net.connected) { toast("🏪 Reconnecting to the server…"); return; } // connection-status guard
   geNav = "produce"; geBackCat = "produce"; geSearch = "";
   net.sendGePrices(GE_ITEMS); net.sendGeMine();
   renderMarket(); marketEl.classList.remove("hidden");
@@ -2913,17 +2956,16 @@ marketBody.addEventListener("click", (e) => {
   else if (act === "collect") { net.sendGeCollect(); }
 });
 // market network events
-// Route an inventory change: ONLINE send a server intent (the authoritative `econ`
-// snapshot updates the mirror); OFFLINE apply the local mutation. Visual feedback at
-// the call site runs either way.
-function econAct(type, payload, localFn) {
-  if (net.connected) net.sendEcon(type, payload || {});
-  else if (localFn) localFn();
+// Route an inventory change to the server: it validates + mutates the authoritative
+// account and replies with an `econ` snapshot that refreshes the client mirror.
+// Visual feedback at the call site runs immediately; the snapshot corrects any drift.
+function econAct(type, payload) {
+  net.sendEcon(type, payload || {});
 }
-// ONLINE the server owns the inventory — apply its authoritative snapshot into the
+// The server owns the inventory — apply its authoritative snapshot into the
 // client mirror (the displayed `inv`) + equipped gear, then refresh any open UI.
 // Skills are SERVER-AUTHORITATIVE — the econ snapshot is the source of truth. The first snapshot seeds
-// silently; later snapshots fire a level-up toast on any increase. (Offline play still uses gainXp.)
+// silently; later snapshots fire a level-up toast on any increase.
 let skillsSeeded = false;
 function applyServerSkills(serverSkills) {
   // Skills start FRESH server-side (user 1611) — no localStorage import; the server snapshot is the only source.
@@ -2959,7 +3001,12 @@ function applyEconSnapshot(s) {
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bones = it.bones || 0;
+  inv.silk = it.silk || 0; inv.pelt = it.pelt || 0; inv.venom = it.venom || 0;
+  inv.ember = it.ember || 0; inv.ankh = it.ankh || 0; inv.obsidian = it.obsidian || 0;
   inv.strengthPotion = it.strengthPotion || 0; inv.regenPotion = it.regenPotion || 0;
+  inv.healthPotion = it.healthPotion || 0; inv.speedPotion = it.speedPotion || 0;
+  inv.antifirePotion = it.antifirePotion || 0;
+  inv.kills = (s && s.kills) || {}; inv.bestiaryClaims = (s && s.bestiaryClaims) || {}; // bestiary (feature B) — read-only mirrors; tolerate servers that don't send them yet
   inv.bank = s.bank || {};
   inv.slotOrder = s.slotOrder || {}; // cosmetic backpack positions (server-stored)
   inv.weaponsOwned = s.weaponsOwned || []; inv.picksOwned = s.picksOwned || [];
@@ -2975,7 +3022,7 @@ function applyEconSnapshot(s) {
     toolsMigrated = true;
     const local = { ...player.tools };
     player.tools = { hand: true, ...serverTools };
-    for (const id in local) if (local[id]) { player.tools[id] = true; if (id !== "hand" && !serverTools[id] && net.connected) net.sendEcon("econ_tool", { id }); }
+    for (const id in local) if (local[id]) { player.tools[id] = true; if (id !== "hand" && !serverTools[id]) net.sendEcon("econ_tool", { id }); }
   } else {
     player.tools = { hand: true, ...serverTools };
   }
@@ -2983,7 +3030,7 @@ function applyEconSnapshot(s) {
   if (Object.keys(player.tools).filter((k) => player.tools[k]).sort().join(",") !== toolsBefore) buildHotbar();
   // FARMING (server-authoritative): rebuild the SURFACE crops + tilled soil from the snapshot, so they
   // survive reloads + map switches. Tiles the server no longer lists revert to dirt (harvested/elsewhere).
-  if (net.connected) {
+  {
     const nk = new Set(), til = s.tilled || {}, scr = s.crops || {};
     for (const k in til) { const i = keyToIdx(k); if (i >= 0) { if (world.ground[i] !== T.TILLED) world.ground[i] = T.TILLED; nk.add(i); } }
     for (const k in scr) { const i = keyToIdx(k), c = scr[k]; if (i >= 0 && c && CROPS[c.crop]) { world.ground[i] = T.TILLED; world.crops.set(i, { crop: c.crop, plantAt: c.plantAt, ripeAt: c.ripeAt, stage: 0, watered: !!c.watered }); nk.add(i); } }
@@ -2996,6 +3043,7 @@ function applyEconSnapshot(s) {
   if (traderEl && !traderEl.classList.contains("hidden")) renderTrader();
   if (marketEl && !marketEl.classList.contains("hidden")) renderMarket();
   if (bankEl && !bankEl.classList.contains("hidden")) renderBank(); // refresh the vault + coin row on every snapshot
+  if (bestiaryEl && !bestiaryEl.classList.contains("hidden")) renderBestiary(); // live kill counts / milestone ticks
   saveGame(); // mirror the AUTHORITATIVE server inventory into localStorage every snapshot, so the lobby dashboard preview matches your in-game inventory (no stale items)
 }
 net.onEcon = (s) => applyEconSnapshot(s);
@@ -3005,9 +3053,10 @@ net.onMobAttack = (m) => { // a mob struck a player: lunge it + spray blood (+ f
   const s = mobSmooth.get(m.id);
   if (s) {
     const dx = m.x - s.x, dy = m.y - s.y, dl = Math.hypot(dx, dy) || 1;
-    s.lungeT = 0.28; s.lungeMax = 0.28; s.lungeDX = dx / dl; s.lungeDY = dy / dl;
+    if (m.ranged) { for (let i = 1; i <= 5; i++) spawnParticles(s.x + dx * i / 6, s.y + dy * i / 6, m.blood || "#c0392b", 1, 6); } // ranged bite: projectile streak in the mob's blood color
+    else { s.lungeT = 0.28; s.lungeMax = 0.28; s.lungeDX = dx / dl; s.lungeDY = dy / dl; }
   }
-  if (m.dmg != null) floatHit(m.x, m.y, m.dmg | 0); // the damage the victim took, shown for all viewers
+  if (m.dmg != null && m.victim !== net.self) floatHit(m.x, m.y, m.dmg | 0); // damage over the victim (NOT me — my own hit is shown once by the local health-drop splat, so it can't trail/repeat while I run)
   playMobSfx(m.type);                          // the mob's attack cry
   if (m.victim && m.victim === net.self) { env.hurt = 0.5; playSfx("hurt"); }
 };
@@ -3017,19 +3066,31 @@ net.onHitSplat = (m) => { // server rolled damage on a mob -> show the splat for
   if (mob) { floatHit(mob.x, mob.y, m.dmg | 0); const ms = mobSmooth.get(mob.id); if (ms) ms.hurtT = 0.25; }
   if (m.by && m.by !== net.self) { const s = remoteSmooth.get(m.by); if (s) { s.swingEnd = env.now + 0.3; s.swingTool = "hand"; } } // a remote player's hands swing on their hit
 };
-net.onMobKill = (m) => { // server confirmed a kill -> feedback + xp (loot arrives via econ snapshot)
+net.onMobKill = (m) => { // server confirmed a kill -> feedback only (loot + XP arrive via the econ snapshot)
   if (!m || !m.type) return;
   const def = MOB_TYPES[m.type] || MOB_TYPES.wolf;
-  if (!net.connected && m.meat) { inv.meat = (inv.meat || 0) + m.meat; } // offline only
-  if (!net.connected && m.bones) { inv.bones = (inv.bones || 0) + m.bones; } // offline only
   if (m.meat) floatText(player.gx, player.gy, `+${m.meat} meat`, "#e09078");
   if (m.bones) floatText(player.gx, player.gy, `+${m.bones} 🦴`, "#e8e0d0");
+  if (m.drops) { // per-mob loot table rolls (silk/pelt/venom/ember/ankh/obsidian/...)
+    let dy = 0.45;
+    for (const k in m.drops) {
+      floatText(player.gx, player.gy - dy, `+${m.drops[k]} ${itemMeta(k).name}`, MAT_COLOR[k] || "#fff7e6"); dy += 0.45;
+    }
+  }
   playMobSfx(m.type); playSfx("coin");
   flash(`${def.label} defeated!`);
-  gainXp("combat", Math.round((def.hp || 30) * 1.5)); // kill-only XP, scaled by the mob's HP
   if (Math.random() < 0.025) grantMount(); // rare mount drop
   if (questHook) questHook("kill", { mob: m.type });
   updateHud();
+};
+// room-wide world events (server broadcast "event"): currently {kind:"bloodmoon", until:<ms epoch>}.
+// PURE presentation — the server owns the surge spawns/XP/drops; we only tint the scene + banner it.
+let bloodMoonUntil = 0;
+net.onEvent = (m) => {
+  if (!m || m.kind !== "bloodmoon") return; // unknown kinds: ignore (forward-compatible)
+  const until = +m.until || 0;
+  if (until > Date.now()) { if (!(bloodMoonUntil > Date.now())) toast("🌙 Blood Moon — the horde surges!"); bloodMoonUntil = until; }
+  else bloodMoonUntil = 0; // a past/zero `until` clears an active surge (server can cancel early)
 };
 net.onLeaderboard = (rows) => renderLeaderboard(rows);
 net.onSpin = (m) => { if (!m) return; if (m.ok) { playSfx("levelup"); toast(`🎰 You won $${m.prize}!`); } else flash(m.msg || "No spin available"); };
@@ -3169,7 +3230,7 @@ function drawSkillIcon(c, id) {
   }
 }
 function buildSkillIcons() {
-  for (const s of SKILLS) if (s.id !== "prayer") SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=72"; // AI-generated (Imagen) icons; prayer has no PNG -> emoji fallback in renderSkills
+  for (const s of SKILLS) SKILL_ICONS[s.id] = "img/skills/" + s.id + ".png?v=78"; // AI-generated (Imagen) painterly icons — prayer.png now included (Vertex Imagen)
 }
 // drawn 24x24 hotbar tool icons (so each label matches its picture on every device)
 function drawToolIcon(c, id) {
@@ -3205,13 +3266,13 @@ function drawToolIcon(c, id) {
   }
 }
 function buildToolIcons() {
-  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=72"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
+  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=78"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
 }
 function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
   let total = 0;
   // RuneScape-style grid: icon + level/99 + a thin XP bar; hover shows XP & XP-to-next
-  skillsBody.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:7px;padding:4px";
+  skillsBody.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:7px;padding:4px"; // auto-reflow: 3 cols desktop, 2 cols on phones
   const cells = SKILLS.map((s) => {
     const xp = Math.floor(player.skills[s.id].xp), l = skillLevel(xp); total += l;
     const cur = xpForLevel(l), next = xpForLevel(l + 1);
@@ -3244,6 +3305,144 @@ function closeSkills() { skillsEl.classList.add("hidden"); }
 document.getElementById("skills-close").addEventListener("click", closeSkills);
 document.getElementById("skills-btn").addEventListener("click", (e) => { e.stopPropagation(); openSkills(); });
 skillsEl.addEventListener("click", (e) => { if (e.target === skillsEl) closeSkills(); });
+
+// ---------------- bestiary panel (feature B) ----------------
+// Kill counts + milestone claims are SERVER-AUTHORITATIVE (econ snapshot `kills` / `bestiaryClaims`);
+// milestones pay coins+XP once server-side — this panel is a pure read-only view, no client→server messages.
+const bestiaryEl = document.getElementById("bestiary");
+const bestiaryBody = document.getElementById("bestiary-body");
+const bestiaryTotalEl = document.getElementById("bestiary-total");
+const bestiaryTiers = (def) => (def && def.boss) ? [3, 10, 25] : [10, 50, 250];
+function mobDropHint(def) { // what this mob can drop (meat/bones + its loot table)
+  const parts = [];
+  if (def && def.meat) parts.push("meat");
+  parts.push("bones");
+  for (const d of ((def && def.drops) || [])) parts.push(itemMeta(d.id).name);
+  return parts.join(" · ");
+}
+function renderBestiary() {
+  const kills = (inv && inv.kills) || {}, claims = (inv && inv.bestiaryClaims) || {}; // defensive: fields may be absent until the server ships them
+  let total = 0;
+  bestiaryBody.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:6px;max-height:62vh;overflow-y:auto";
+  bestiaryBody.innerHTML = Object.keys(MOB_TYPES).map((t) => {
+    const def = MOB_TYPES[t] || {};
+    const n = kills[t] | 0; total += n;
+    const tiers = bestiaryTiers(def), next = tiers.find((m) => n < m);
+    const chips = tiers.map((m) => { // milestone pips: ✓ once claimed (or already reached, before the claim syncs)
+      const done = !!claims[`${t}:${m}`] || n >= m;
+      return `<span style="font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px;border:1px solid ${done ? "#7fe04a" : "#5a4a30"};color:${done ? "#7fe04a" : "#9a8048"}">${done ? "✓" : ""}${m}</span>`;
+    }).join("");
+    const swatch = `<span style="position:relative;flex:0 0 auto;width:42px;height:42px;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%, #4a3a22, #281e10);border-radius:8px;box-shadow:inset 0 0 6px rgba(0,0,0,.5)"><img src="img/mobs/${t}.png?v=78" width="40" height="40" alt="" draggable="false" style="filter:drop-shadow(0 1px 2px #000)" onerror="this.replaceWith(Object.assign(document.createElement('span'),{style:'width:14px;height:14px;border-radius:50%;background:${def.blood || "#888"}'}))"></span>`;
+    return `<div style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid ${def.boss ? "#8a5a2a" : "#6b5232"};border-radius:7px;padding:7px 10px" title="${def.label || t} — milestones pay coins + combat XP automatically">
+      ${swatch}
+      <span style="display:flex;flex-direction:column;line-height:1.2;flex:1;min-width:0">
+        <span style="color:#e8dcc0;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 0 #000">${def.boss ? "👑 " : ""}${def.label || t}</span>
+        <span style="color:#9a8048;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Drops: ${mobDropHint(def)}</span>
+      </span>
+      <span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:0 0 auto">
+        <span style="color:#ffd24a;font-weight:800;font-size:14px;text-shadow:0 1px 0 #000">${n}<span style="color:#9a8048;font-size:10px;font-weight:600"> kill${n === 1 ? "" : "s"}</span></span>
+        <span style="display:flex;gap:3px">${chips}</span>
+      </span>
+      ${next ? `<span style="flex:0 0 auto;color:#c9a36a;font-size:10px;text-align:right;line-height:1.25">next<br><b style="color:#ffe9b0;font-size:12px">${n}/${next}</b></span>` : `<span style="flex:0 0 auto;color:#7fe04a;font-size:11px;font-weight:700">MASTERED</span>`}
+    </div>`;
+  }).join("");
+  bestiaryTotalEl.textContent = `${total.toLocaleString()} kills`;
+}
+function openBestiary() { renderBestiary(); bestiaryEl.classList.remove("hidden"); }
+function closeBestiary() { bestiaryEl.classList.add("hidden"); }
+document.getElementById("bestiary-close").addEventListener("click", closeBestiary);
+document.getElementById("bestiary-btn").addEventListener("click", (e) => { e.stopPropagation(); openBestiary(); });
+bestiaryEl.addEventListener("click", (e) => { if (e.target === bestiaryEl) closeBestiary(); });
+
+// ---------------- prayer panel + HUD orb ----------------
+// Points/active-set are SERVER-AUTHORITATIVE (synced Player fields, read via net.selfPrayer());
+// the client only renders + sends pray_toggle/pray_altar intents. The level requirement reads
+// the same synced prayer skill the Skills panel shows (lvl("prayer")). selfPrayer() is null
+// until the schema syncs (or on an old server) — everything below tolerates that.
+const prayersEl = document.getElementById("prayers");
+const prayersBody = document.getElementById("prayers-body");
+const prayersLvlEl = document.getElementById("prayers-lvl");
+const prayersPtsFill = document.getElementById("prayers-points-fill");
+const prayersPtsTxt = document.getElementById("prayers-points-txt");
+const elPrayerOrb = document.getElementById("prayer");
+const elPrayerFill = document.getElementById("prayer-fill");
+const elPrayerTxt = document.getElementById("prayer-txt");
+const PRAY_ICO = { defence: "🛡️", strength: "💪", accuracy: "🎯", restore: "❤️", protect: "✨" };
+const PRAY_FX = { // effect text per prayer group (mag -> human-readable)
+  defence: (m) => `−${Math.round(m * 100)}% damage taken`,
+  strength: (m) => `+${Math.round(m * 100)}% damage dealt`,
+  accuracy: (m) => `+${Math.round(m * 100)}% accuracy`,
+  restore: (m) => `${m}× HP regen`,
+  protect: (m) => `−${Math.round(m * 100)}% mob & PvP damage`,
+};
+function selfPrayerSafe() { // defensive read: null until connected + schema-synced, never throws
+  try { return (net && net.selfPrayer && net.selfPrayer()) || null; } catch { return null; }
+}
+let prayerRowsKey = null; // rows rebuild only when the active mask / prayer level changes (cheap per-frame refresh)
+function renderPrayers(force) {
+  if (!prayersBody) return;
+  const sp = selfPrayerSafe();
+  const mask = sp ? sp.mask | 0 : 0;
+  const plvl = Math.max(1, lvl("prayer"));
+  const key = mask + ":" + plvl;
+  if (!force && key === prayerRowsKey) return;
+  prayerRowsKey = key;
+  prayersBody.innerHTML = PRAYERS.map((pr, i) => {
+    const unlocked = plvl >= pr.level;
+    const active = unlocked && !!(mask & (1 << i));
+    const fx = (PRAY_FX[pr.effect] || (() => ""))(pr.mag);
+    const tip = unlocked ? (active ? `${pr.name} — click to deactivate` : `${pr.name} — click to activate (${pr.drain} pts/s)`) : `Requires Prayer level ${pr.level} — bury bones to train Prayer`;
+    return `<div class="pray-row${active ? " active" : ""}${unlocked ? "" : " locked"}" data-pray="${pr.id}" title="${tip}">
+      <span class="pray-ico"><img src="img/prayers/${pr.id}.png?v=78" width="34" height="34" alt="" draggable="false" style="border-radius:6px;filter:drop-shadow(0 1px 2px #000)"></span>
+      <span class="pray-meta">
+        <span class="pray-name">${pr.name}</span>
+        <span class="pray-fx">${fx} · drains ${pr.drain}/s</span>
+      </span>
+      <span class="pray-lvl">${unlocked ? (active ? "ACTIVE" : "Lv " + pr.level) : "🔒 Lv " + pr.level}</span>
+    </div>`;
+  }).join("");
+}
+// one delegated handler: click a row -> toggle that prayer (server validates level + points again)
+if (prayersBody) prayersBody.addEventListener("click", (e) => {
+  const row = e.target && e.target.closest ? e.target.closest("[data-pray]") : null;
+  if (!row) return;
+  const i = PRAYERS.findIndex((p) => p.id === row.dataset.pray);
+  if (i < 0) return;
+  const pr = PRAYERS[i];
+  if (Math.max(1, lvl("prayer")) < pr.level) { playSfx("error"); flash(`You need Prayer level ${pr.level} for ${pr.name} — bury bones to train`); return; }
+  const sp = selfPrayerSafe();
+  if (!sp) { flash("Prayer isn't synced yet — try again in a moment"); return; }
+  if (sp.points <= 0 && !(sp.mask & (1 << i))) { playSfx("error"); flash("You have no prayer points — recharge at the church altar"); return; }
+  playSfx("click");
+  net.sendPrayToggle(pr.id); // the synced mask flips on the next patch -> row re-renders as active
+});
+// per-frame HUD refresh: orb fill/txt always; the panel's bar + rows only while it's open.
+let _prayPrevMask = 0;
+function updatePrayerHud() {
+  const sp = selfPrayerSafe();
+  const pts = sp ? Math.max(0, sp.points | 0) : 0;
+  const max = sp ? Math.max(1, sp.max | 0) : 1;
+  const mask = sp ? sp.mask | 0 : 0;
+  const pct = Math.max(0, Math.min(100, (pts / max) * 100));
+  if (elPrayerFill) elPrayerFill.style.width = pct + "%";
+  if (elPrayerTxt) elPrayerTxt.textContent = `${pts}/${max}`;
+  if (elPrayerOrb) elPrayerOrb.classList.toggle("praying", mask !== 0);
+  // the server auto-clears all prayers at 0 points — surface it (mask nonzero -> zero at 0 pts)
+  if (sp && _prayPrevMask !== 0 && mask === 0 && pts <= 0) { playSfx("error"); flash("You have run out of prayer points"); }
+  _prayPrevMask = mask;
+  if (prayersEl && !prayersEl.classList.contains("hidden")) {
+    if (prayersPtsFill) prayersPtsFill.style.width = pct + "%";
+    if (prayersPtsTxt) prayersPtsTxt.textContent = `${pts} / ${max}`;
+    if (prayersLvlEl) prayersLvlEl.textContent = `Prayer ${Math.max(1, lvl("prayer"))}`;
+    renderPrayers(false); // no-op unless the mask/level actually changed
+  }
+}
+function openPrayers() { renderPrayers(true); updatePrayerHud(); prayersEl.classList.remove("hidden"); }
+function closePrayers() { prayersEl.classList.add("hidden"); }
+document.getElementById("prayers-close").addEventListener("click", closePrayers);
+document.getElementById("prayer-btn").addEventListener("click", (e) => { e.stopPropagation(); openPrayers(); });
+prayersEl.addEventListener("click", (e) => { if (e.target === prayersEl) closePrayers(); });
+if (elPrayerOrb) elPrayerOrb.addEventListener("click", () => { if (prayersEl.classList.contains("hidden")) openPrayers(); else closePrayers(); }); // the HUD orb opens the menu too
 
 // ---------------- friends panel ----------------
 const friendsEl = document.getElementById("friends"), friendsBody = document.getElementById("friends-body"), friendsCount = document.getElementById("friends-count");
@@ -3413,13 +3612,15 @@ const shopEl = document.getElementById("shop");
 const shopBody = document.getElementById("shop-body");
 const shopCash = document.getElementById("shop-cash");
 let shopOpenedAt = 0;
-let shopMode = "general", invSellMode = false; // "general" = Shopkeeper · "potions" = Potions Master · invSellMode = store open -> tap backpack items to sell
+let shopMode = "general", invSellMode = false; // "general" = Shopkeeper · "potions" = Potions Master · invSellMode = store open -> a manually opened backpack also marks sellables (the shop panel has its own Sell section)
 const shopTitleEl = shopEl.querySelector(".inv-head span");
 let proxAnchor = null; // tile where a proximity panel (shop/potions/trader/bank) opened — the loop auto-closes it if you walk away
 function closeProxPanels() { if (!shopEl.classList.contains("hidden")) closeShop(); if (!traderEl.classList.contains("hidden")) closeTrader(); if (!bankEl.classList.contains("hidden")) closeBank(); proxAnchor = null; }
-function openShop() { shopMode = "general"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); toggleInventory(true); } // also open the backpack to sell from
-function openPotions() { shopMode = "potions"; proxAnchor = { x: player.gx, y: player.gy }; if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
-function closeShop() { invSellMode = false; proxAnchor = null; document.body.classList.remove("shopping"); shopEl.classList.add("hidden"); toggleInventory(false); }
+// ONE unified store GUI: the #shop panel holds BOTH a Buy section (wares) and a Sell section
+// (your sellable stacks) — the separate backpack no longer opens alongside it.
+function openShop() { shopMode = "general"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
+function openPotions() { shopMode = "potions"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
+function closeShop() { invSellMode = false; proxAnchor = null; document.body.classList.remove("shopping"); shopEl.classList.add("hidden"); }
 function shopCell(ico, name, qty, price, attrs) {
   return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${price}</div></div>`;
 }
@@ -3440,35 +3641,54 @@ function sellOne(kind, id) {
   const have = kind === "produce" ? inv.produce[id] : kind === "fish" ? inv.fish[id]
     : kind === "cooked" ? (id === "fish" ? inv.cookedFish : inv.cookedMeat) : inv[id];
   if (have <= 0) return;
-  econAct("econ_sell", { id: econId(kind, id), qty: 1 }, () => {
-    if (kind === "produce") inv.produce[id]--;
-    else if (kind === "fish") inv.fish[id]--;
-    else if (kind === "cooked") { if (id === "fish") inv.cookedFish--; else inv.cookedMeat--; }
-    else inv[id]--;
-    inv.money += sellValue(kind, id);
-  });
+  econAct("econ_sell", { id: econId(kind, id), qty: 1 }); // server pays + the snapshot updates the counts
   updateHud(); renderShop(); if (invEl && !invEl.classList.contains("hidden")) renderInventory(); // refresh the open backpack so the count + price update
 }
 function buyOne(crop) {
   const cost = CROPS[crop].seed;
   if (inv.money < cost) { flash("Not enough cash"); return; }
-  econAct("econ_buyseed", { crop }, () => { inv.money -= cost; inv.seeds[crop]++; });
+  econAct("econ_buyseed", { crop });
   updateHud(); updateHotbar(); renderShop();
+}
+// enumerate the player's sellable stacks (produce / fish / cooked food / flat-sell materials) for the Sell section
+function sellableStacks() {
+  const out = [];
+  const add = (ico, name, qty, kind, id) => { const sv = sellValue(kind, id); if (sv > 0 && qty > 0) out.push({ ico, name, qty, kind, id, sv }); };
+  for (const c of SEED_ORDER) add(CROP_ICO[c], CROPS[c].name, inv.produce[c], "produce", c);
+  for (const f of Object.keys(FISH)) add(FISH_ICO[f] || "🐟", FISH[f].name, inv.fish[f], "fish", f);
+  add(MAT_META.cookedFish.ico, "Cooked Fish", inv.cookedFish, "cooked", "fish");
+  add(MAT_META.cookedMeat.ico, "Cooked Meat", inv.cookedMeat, "cooked", "meat");
+  for (const m of ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"]) add((MAT_META[m] || {}).ico || "📦", (MAT_META[m] || {}).name || m, inv[m], "material", m); // only ids with a SELL price pass the sv>0 filter
+  return out;
+}
+// a Sell-section cell mirrors a backpack cell (icon + qty badge) + the gold price badge; tap = sell ONE
+function sellCell(s) {
+  const nm = String(s.name).replace(/"/g, "&quot;");
+  return `<div class="inv-item bag clickable selling" data-act="sell" data-kind="${s.kind}" data-id="${s.id}" role="button" data-name="${nm}" title="Sell ${nm} for 🪙${s.sv}"><div class="ii-ico">${s.ico}</div><div class="ii-qty">${s.qty}</div><div class="ii-sell">$${s.sv}</div></div>`;
 }
 function renderShop() {
   shopCash.textContent = "$" + inv.money;
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
-  if (shopMode === "potions") { // Potions Master — apothecary only (potions moved here, out of the general store)
-    shopBody.innerHTML =
-      `<div class="inv-section-title">Potions${dim("tap to buy · drink from your backpack")}</div>` +
-      `<div class="inv-grid">${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}</div>`;
-    return;
+  // ---- Buy section (wares vary by shopMode) ----
+  let buyHtml;
+  if (shopMode === "potions") { // Potions Master — apothecary wares (potions moved here, out of the general store)
+    buyHtml =
+      `<div class="inv-section-title">Buy — Potions${dim("tap to buy · drink from your backpack")}</div>` +
+      `<div class="inv-grid">${shopCell("💗", "Health Potion", "buy", 90, ' data-act="buypotion" data-id="health"')}${shopCell("💨", "Speed Potion", "buy", 120, ' data-act="buypotion" data-id="speed"')}${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}${shopCell("🔥", "Antifire Potion", "craft", 80, ` data-act="buypotion" data-id="antifire" title="Craft: 2× Ember + 1× Venom + $80 — halves fire damage for 60s (you have ${inv.ember | 0} ember, ${inv.venom | 0} venom)"`)}</div>` +
+      `<div style="text-align:center;color:var(--ui-dim);font-size:11px;padding:7px 2px 2px">🔥 Antifire is crafted: 2× Ember + 1× Venom + $80 · halves demon &amp; dragonfire for 60s</div>`;
+  } else {
+    const buy = SEED_ORDER.map((c) => shopCell(CROP_ICO[c], CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join(""); // show the crop each seed grows (RS low-poly icon)
+    buyHtml = `<div class="inv-section-title">Buy — Seeds${dim("tap to buy one")}</div><div class="inv-grid">${buy}</div>`;
   }
-  const buy = SEED_ORDER.map((c) => shopCell(CROP_ICO[c], CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join(""); // show the crop each seed grows (RS low-poly icon)
-  shopBody.innerHTML =
-    `<div style="text-align:center;color:var(--ui-dim);font-size:12px;padding:2px 0 9px">💰 Sell by tapping items in your backpack →</div>` +
-    `<div class="inv-section-title">Buy seeds${dim("tap to buy one")}</div>` +
-    `<div class="inv-grid">${buy}</div>`;
+  // ---- Sell section (your sellable stacks, right in the shop panel — no separate backpack) ----
+  const sellable = sellableStacks();
+  const sellHtml =
+    `<div class="shop-divider"></div>` +
+    `<div class="inv-section-title">Sell${dim("tap an item to sell one")}</div>` +
+    (sellable.length
+      ? `<div class="inv-grid shop-sell-grid">${sellable.map(sellCell).join("")}</div><div class="shop-sellall-row"><button class="shop-allbtn">💰 Sell all produce</button></div>`
+      : `<div class="inv-empty">Nothing to sell — harvest crops, catch fish or gather materials.</div>`);
+  shopBody.innerHTML = buyHtml + sellHtml;
 }
 document.getElementById("shop-close").addEventListener("click", closeShop);
 shopEl.addEventListener("click", (e) => { if (e.target === shopEl && performance.now() - shopOpenedAt > 300) closeShop(); });
@@ -3481,11 +3701,15 @@ shopBody.addEventListener("click", (e) => {
   else if (cell.dataset.act === "buy") buyOne(cell.dataset.id);
   else if (cell.dataset.act === "buypotion") buyPotion(cell.dataset.id);
 });
+const POTION_SHOP = { strength: { cost: 120, item: "strengthPotion", name: "Strength" }, regen: { cost: 80, item: "regenPotion", name: "Regen" }, health: { cost: 90, item: "healthPotion", name: "Health" }, speed: { cost: 120, item: "speedPotion", name: "Speed" }, antifire: { cost: 80, item: "antifirePotion", name: "Antifire", craft: { ember: 2, venom: 1 } } };
 function buyPotion(which) {
-  const cost = which === "strength" ? 120 : 80, item = which === "strength" ? "strengthPotion" : "regenPotion";
-  if (inv.money < cost) { flash("Not enough cash"); return; }
-  econAct("econ_buypotion", { which }, () => { inv.money -= cost; inv[item] = (inv[item] || 0) + 1; });
-  flash(`Bought ${which === "strength" ? "Strength" : "Regen"} Potion`); updateHud(); renderShop();
+  const p = POTION_SHOP[which]; if (!p) return;
+  if (inv.money < p.cost) { flash("Not enough cash"); return; }
+  if (p.craft) for (const k in p.craft) if ((inv[k] | 0) < p.craft[k]) { // crafted potions also take ingredients — friendly local hint; the SERVER takes them all-or-nothing
+    flash(`Needs ${Object.entries(p.craft).map(([id, n]) => `${n}× ${itemMeta(id).name}`).join(" + ")} + 🪙${p.cost}`); return;
+  }
+  econAct("econ_buypotion", { which });
+  flash(`Bought ${p.name} Potion`); updateHud(); renderShop();
 }
 
 // ---------------- trader (armor & weapons) ----------------
@@ -3538,20 +3762,16 @@ function gearAction(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
   if (!owned.includes(tier)) {
     if (inv.money < item.price) { flash("Not enough cash"); return; }
-    econAct("econ_buygear", { kind, idx }, () => { inv.money -= item.price; owned.push(tier); setEquipped(kind, tier); });
+    econAct("econ_buygear", { kind, idx });
     flash(`Bought & equipped ${item.name}`);
-  } else if (equippedTier(kind) === tier) { econAct("econ_equipgear", { kind, idx }, () => setEquipped(kind, 0)); flash(`Unequipped ${item.name}`); }
-  else { econAct("econ_equipgear", { kind, idx }, () => setEquipped(kind, tier)); flash(`Equipped ${item.name}`); }
+  } else if (equippedTier(kind) === tier) { econAct("econ_equipgear", { kind, idx }); flash(`Unequipped ${item.name}`); }
+  else { econAct("econ_equipgear", { kind, idx }); flash(`Equipped ${item.name}`); }
   updateHud(); renderTrader();
 }
 function sellGear(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
   const i = owned.indexOf(tier); if (i < 0) return;
-  econAct("econ_sellgear", { kind, idx }, () => {
-    owned.splice(i, 1);
-    inv.money += Math.floor(item.price * 0.5);
-    if (equippedTier(kind) === tier) setEquipped(kind, owned.length ? Math.max(...owned) : 0);
-  });
+  econAct("econ_sellgear", { kind, idx }); // server pays half + the snapshot updates ownership/worn tier
   flash(`Sold ${item.name} (+$${Math.floor(item.price * 0.5)})`); updateHud(); renderTrader();
 }
 document.getElementById("trader-close").addEventListener("click", closeTrader);
@@ -3567,7 +3787,7 @@ traderBody.addEventListener("click", (e) => {
 const bankEl = document.getElementById("bank");
 const bankBody = document.getElementById("bank-body");
 let bankOpenedAt = 0;
-const BANKABLE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat"];
+const BANKABLE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"];
 function bankBackpackIds() { // depositable items currently in the backpack
   const out = [];
   for (const c of SEED_ORDER) if (inv.seeds[c] > 0) out.push("s_" + c);
@@ -3582,12 +3802,12 @@ function bankSlotCount() { return Object.keys(inv.bank || {}).filter((id) => inv
 function deposit(id, qty) {
   if (itemCount(id) < qty || qty <= 0) return;
   if (!(inv.bank[id] > 0) && bankSlotCount() >= BANK_SLOTS) { toast("Vault full — 64 slots"); return; } // mirror the server cap
-  econAct("econ_deposit", { id, qty }, () => { addItem(id, -qty); inv.bank[id] = (inv.bank[id] || 0) + qty; });
+  econAct("econ_deposit", { id, qty });
   updateHud(); renderBank();
 }
 function withdraw(id, qty) {
   if ((inv.bank[id] || 0) < qty || qty <= 0) return;
-  econAct("econ_withdraw", { id, qty }, () => { inv.bank[id] -= qty; if (inv.bank[id] <= 0) delete inv.bank[id]; addItem(id, qty); });
+  econAct("econ_withdraw", { id, qty });
   updateHud(); renderBank();
 }
 function bankCoins(op, n) { // move coins between the carried purse (inv.money) and the safe bank (inv.bankCoins); server is authoritative
@@ -3595,10 +3815,7 @@ function bankCoins(op, n) { // move coins between the carried purse (inv.money) 
   let amt = (n === "All") ? (op === "deposit" ? carried : banked) : (Math.floor(Number(n)) || 0);
   amt = op === "deposit" ? Math.min(amt, carried) : Math.min(amt, banked);
   if (amt <= 0) { flash(op === "deposit" ? "No coins to deposit" : "No coins banked"); return; }
-  econAct("econ_bankcoins", { op, n: amt }, () => {
-    if (op === "deposit") { inv.money = carried - amt; inv.bankCoins = banked + amt; }
-    else { inv.bankCoins = banked - amt; inv.money = carried + amt; }
-  });
+  econAct("econ_bankcoins", { op, n: amt }); // server moves the coins; the snapshot updates both balances
   flash(`${op === "deposit" ? "Banked" : "Withdrew"} ${amt.toLocaleString()} 🪙`);
   updateHud(); renderBank();
 }
@@ -3619,7 +3836,7 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
     `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">🪙 Carried <b>${cc.toLocaleString()}</b> &nbsp;·&nbsp; 🏦 Banked <b>${bc.toLocaleString()}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
     `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span></div></div>`;
   bankBody.innerHTML =
-    `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it.${net.connected ? " Saved server-side." : ""}</div>` +
+    `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it. Saved server-side.</div>` +
     coinRow +
     `<div class="inv-section-title">Vault — <b>${used} / ${BANK_SLOTS}</b></div><div class="inv-grid bank-zone" data-zone="vault">${vault}</div>` +
     `<div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div>`;
@@ -3672,7 +3889,6 @@ buildHotbar();
 updateHud();
 updateHealth();
 updateEnergy();
-spawnMobs();
 onResize();
 requestAnimationFrame(loop);
 
@@ -3702,15 +3918,16 @@ window.__mytharus = {
 }
 
 // read-only test hook for the headless E2E suite (only when the page is opened with ?e2e). Exposes
-// client state (already inspectable via the console) + self-damage (the server-side mobhit test hook,
-// which can only hurt the sender) — no economy/progression cheat, the server stays authoritative.
+// client state (already inspectable via the console) + self-damage via `hurt` (the server's mobhit
+// test hook, which only takes effect when the server runs with MYTHARUS_TEST_HOOKS=1 — it is a no-op
+// in production, where mob damage is fully server-authoritative). No economy/progression cheat.
 if (location.search.includes("e2e")) {
   window.__dbg = {
     pos: () => ({ x: Math.round(player.gx), y: Math.round(player.gy), map: clientMap, hp: Math.round(player.health), inside }),
     tools: () => Object.keys(player.tools).filter((k) => player.tools[k]),
     slots: () => hotbarSlots.slice(),
     inv: () => ({ wood: inv.wood, stone: inv.stone, coal: inv.coal, iron: inv.iron, seeds: Object.values(inv.seeds).reduce((s, n) => s + n, 0), money: inv.money, weapons: (inv.weaponsOwned || []).length }),
-    openstore: () => { openShop(); return { shopping: document.body.classList.contains("shopping"), invOpen: !document.getElementById("inventory").classList.contains("hidden") }; }, // test: open the store + backpack (sell by tapping pack items)
+    openstore: () => { openShop(); return { shopping: document.body.classList.contains("shopping"), shopOpen: !shopEl.classList.contains("hidden"), buyCells: shopBody.querySelectorAll('[data-act="buy"],[data-act="buypotion"]').length, sellCells: shopBody.querySelectorAll('[data-act="sell"]').length }; }, // test: open the UNIFIED store (Buy + Sell sections in the one #shop panel)
     tombs: () => (net.room && net.room.state && net.room.state.tombstones) ? net.room.state.tombstones.size : 0,
     hurt: (n) => { if (net.room) net.room.send("mobhit", { dmg: n }); },
     give: (id) => { giveTool(id); ensureInHotbar(id); buildHotbar(); updateHotbar(); return window.__dbg.slots(); }, // ensure owned + slotted (idempotent, even if already owned) — tools have no economic value (gathering is node-gated server-side)
@@ -3723,7 +3940,7 @@ if (location.search.includes("e2e")) {
     deepstate: () => { const ai = activeInterior; let lava = 0; if (ai && ai.isDeep && ai.ground) for (let k = 0; k < ai.ground.length; k++) if (ai.ground[k] === T.LAVA) lava++; return { kind: ai && ai.deepKind, lvl: ai && ai.deepLevel, inside, mobs: (env.mobs || []).length, inCave: !!env.inCave, py: Math.round(player.gy), deeperY: ai && ai.deeper ? ai.deeper.y : null, backY: ai && ai.exit ? ai.exit.y : null, lava, reach: (ai && ai.isDeep) ? deepReachable(ai) : null }; }, // test: deep-map state + lava count + reachability
     deepedge: (which) => { const ai = activeInterior; if (!ai || !ai.isDeep) return null; const row = which === "deeper" ? (ai.deeper && ai.deeper.y) : ai.exit.y; if (row == null) return window.__dbg.deepstate(); const tx = Math.min(ai.w - 2, ((ai.deeper && ai.deeper.x) || ai.exit.x) + 3); placePlayer(tx, row); checkDoor(); return window.__dbg.deepstate(); }, // test: walk to the deeper/back edge at a NON-portal x -> transition
     deepcheck: () => { checkDoor(); return window.__dbg.deepstate(); }, // test: run checkDoor at the current pos (no-bounce check)
-    enterdeep: (kind, lvl) => { enterDeep(kind || "wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into a deep chain (wild|desert)
+    enterdeep: (kind, lvl) => { enterDeep(kind || "wild", lvl || 1); return window.__dbg.deepstate(); }, // test: drop into a deep chain (wild|desert|snow|grass)
     deepstep: (dir) => { if (dir === "out") deepBack(); else if (activeInterior && activeInterior.isDeep) enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return window.__dbg.deepstate(); }, // "in" = descend, "out" = back up
     tp: (x, y) => { if (!inside) teleportTo(x, y); return window.__dbg.pos(); }, // test: teleport on the current surface
     walk: (k, ms) => new Promise((res) => { keys.add(k); setTimeout(() => { keys.delete(k); res(window.__dbg.deepstate ? window.__dbg.deepstate() : window.__dbg.pos()); }, ms || 600); }), // test: hold a movement key
@@ -3745,7 +3962,7 @@ if (location.search.includes("e2e")) {
     npcScreen: (i) => { const ai = activeInterior; const n = (((ai && ai.npcs) || (world && world.npcs)) || [])[i || 0]; if (!n) return null; const wp = gridToWorld(n.x, n.y), s = cam.worldToScreen(wp.x, wp.y); return { sx: Math.round(s.x), sy: Math.round(s.y), gx: n.x, gy: n.y }; }, // test: a shopkeeper's screen pos for a real mouse click
     uiOpen: (id) => { const el = document.getElementById(id); return !!(el && !el.classList.contains("hidden")); }, // test: is a panel visible
     closePanels: () => { ["shop", "trader", "bank"].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); }); }, // test: reset shop panels between checks
-    gainXp: (id, amt) => { if (net.connected) net.sendEcon("econ_testxp", { id, xp: amt || 0 }); else gainXp(id, amt || 0); return { id, lvl: lvl(id), combat: combatLevel() }; }, // test: grant skill XP (online routes to server econ_testxp, honoured only when the server runs MYTHARUS_TEST_HOOKS — so it can't forge on live)
+    gainXp: (id, amt) => { net.sendEcon("econ_testxp", { id, xp: amt || 0 }); return { id, lvl: lvl(id), combat: combatLevel() }; }, // test: grant skill XP (server econ_testxp, honoured only when the server runs MYTHARUS_TEST_HOOKS — so it can't forge on live)
     combatLevel: () => ({ combat: combatLevel(), combatSkill: lvl("combat"), levels: SKILLS.reduce((o, s) => (o[s.id] = lvl(s.id), o), {}) }), // test: the RuneScape-style combo level + its inputs
     nearby: (r) => { // test: nearby mobs + gatherables + water with TILE and SCREEN coords (lets the autonomous gamer bot click real targets)
       r = r || 7; const px = player.gx, py = player.gy, out = { pos: window.__dbg.pos(), mobs: [], gather: [], water: [] };

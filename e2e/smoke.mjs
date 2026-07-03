@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { gameLogin } from "./_auth.mjs";
-const URL = "https://jailmine.co.uk/mytharus/";
+const URL = process.env.MYTHARUS_E2E_URL || "https://game.jailmine.co.uk/"; // live deploy (was the stale jailmine.co.uk/mytharus/)
 const USER = "e2esmoke", PASS = "e2e-smoke-pass-7";
 const errs = [], results = [];
 const ok = (cond, label) => { results.push((cond ? "✓" : "✗ FAIL") + " " + label); return cond; };
