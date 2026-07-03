@@ -3,9 +3,13 @@
 // join, so a client can't impersonate another account by just claiming a name.
 import crypto from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const SECRET_FILE = process.env.MYTHARUS_SECRET_FILE || "/home/ec2-user/mytharus-game/server/data/secret";
+// default: data/secret NEXT TO THIS MODULE — never a hardcoded host path. The old
+// /home/ec2-user default silently failed on any other box, which meant an EPHEMERAL
+// secret per boot: every restart invalidated every player's session token.
+const SECRET_FILE = process.env.MYTHARUS_SECRET_FILE || join(dirname(fileURLToPath(import.meta.url)), "data", "secret");
 const TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 function loadSecret() {
