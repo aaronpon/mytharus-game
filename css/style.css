@@ -401,7 +401,7 @@ canvas#game {
   outline: none;
 }
 #username:focus, #password:focus { border-color: var(--accent); }
-#login-note { color: var(--ui-dim); font-size: 11px; letter-spacing: 1px; margin-bottom: 8px; }
+#login-note { color: #a8b092; font-size: 12px; letter-spacing: 2px; font-variant: small-caps; margin-bottom: 10px; text-shadow: 0 1px 3px #000; }
 #login-error { color: #e06b54; font-size: 12px; min-height: 16px; margin-bottom: 8px; }
 #auth-toggle { margin-top: 12px; font-size: 12px; color: var(--ui-dim); }
 #auth-toggle a { color: var(--accent); cursor: pointer; text-decoration: underline; }
@@ -541,10 +541,13 @@ body.touch #touch-zoom, body.touch #touch-actions { display: flex; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- Title ---------- */
+/* Title / loading screen — a translucent vignette over the LIVE rendered valley (the world
+   draws underneath and the camera drifts slowly pre-login), not an opaque wall. */
 #title {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 40%, #1a1d17 0%, #0a0b09 100%);
+  background: radial-gradient(ellipse at 50% 38%, rgba(9,11,8,.42) 0%, rgba(8,10,8,.66) 52%, rgba(4,6,4,.94) 100%);
+  box-shadow: inset 0 0 220px 60px rgba(0,0,0,.6);   /* cinematic corner vignette */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -553,28 +556,58 @@ body.touch #touch-zoom, body.touch #touch-actions { display: flex; }
   transition: opacity .6s;
 }
 #title.hidden { opacity: 0; pointer-events: none; }
+/* the title vignette is TRANSLUCENT (live world behind) — keep the in-game HUD from bleeding
+   through it until the game actually starts */
+body:has(#title:not(.hidden)) :is(#hud, #hotbar, #chat, #minimap, #map-name, #touch-actions, #touch-zoom, #quest-tracker) { visibility: hidden; }
 #title h1 {
-  font-size: 64px;
-  letter-spacing: 14px;
-  color: #c4cba0;
-  text-shadow: 0 3px 0 #2a2f22, 0 6px 18px #000;
-  margin-left: 14px;
+  font-size: 68px;
+  letter-spacing: 16px;
+  margin-left: 16px;                                  /* optically recentre the tracked-out caps */
+  background: linear-gradient(180deg, #f2e6b8 0%, #d8c273 45%, #a9853f 78%, #d8c273 100%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(20, 16, 4, .9)) drop-shadow(0 8px 22px rgba(0, 0, 0, .8));
 }
-#title .tag { color: var(--ui-dim); letter-spacing: 4px; margin: 8px 0 36px; font-size: 14px; }
+#title .tag {
+  color: #b9c2a2;
+  font-variant: small-caps;
+  letter-spacing: 7px;
+  margin: 10px 0 0;
+  font-size: 15px;
+  text-shadow: 0 1px 3px #000;
+}
+/* thin gold rule with a centre ornament between the wordmark and the login block */
+.title-rule { display: flex; align-items: center; gap: 12px; width: min(360px, 72vw); margin: 18px 0 30px; color: #c9a13a; font-size: 12px; text-shadow: 0 0 6px #c9a13a66; }
+.title-rule::before, .title-rule::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #c9a13a99); }
+.title-rule::after { background: linear-gradient(90deg, #c9a13a99, transparent); }
 #start-btn {
-  background: #2a2f22;
-  border: 2px solid #5a6150;
-  color: #d6dcc0;
+  background: linear-gradient(180deg, rgba(58,50,30,.92), rgba(38,32,20,.92));
+  border: 1px solid #c9a13a;
+  color: #ecd88f;
   font-family: inherit;
   font-size: 18px;
   letter-spacing: 3px;
-  padding: 12px 40px;
-  border-radius: 6px;
+  padding: 13px 46px;
+  border-radius: 8px;
   cursor: pointer;
-  transition: background .15s, transform .1s;
+  box-shadow: 0 4px 18px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,236,170,.18);
+  text-shadow: 0 1px 2px #000;
+  transition: box-shadow .2s, border-color .2s, transform .1s, background .2s;
 }
-#start-btn:hover { background: #38402c; }
+#start-btn:hover { border-color: #ecd88f; box-shadow: 0 4px 24px rgba(201,161,58,.35), inset 0 1px 0 rgba(255,236,170,.22); background: linear-gradient(180deg, rgba(70,60,34,.95), rgba(44,37,22,.95)); }
 #start-btn:active { transform: translateY(2px); }
+/* gentle staggered entrance (skipped for reduced-motion users) */
+@media (prefers-reduced-motion: no-preference) {
+  #title h1, #title .tag, .title-rule, #login-note, #start-btn, #title .controls { animation: titleIn .8s cubic-bezier(.2,.7,.2,1) both; }
+  #title .tag { animation-delay: .12s; }
+  .title-rule { animation-delay: .22s; }
+  #login-note { animation-delay: .3s; }
+  #start-btn { animation-delay: .38s; }
+  #title .controls { animation-delay: .55s; }
+  .title-rule span { animation: ornamentSpin 14s linear infinite; display: inline-block; }
+}
+@keyframes titleIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes ornamentSpin { to { transform: rotate(360deg); } }
 /* character customizer on the title screen */
 #customize {
   margin-top: 18px;
@@ -629,16 +662,19 @@ body.touch #touch-zoom, body.touch #touch-actions { display: flex; }
 }
 .cust-sw.sel { border-color: #e8c33a; box-shadow: 0 0 0 1px #e8c33a; }
 #title .controls {
-  margin-top: 40px;
+  margin-top: 44px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(201,161,58,.18);        /* hairline echoing the title rule */
   display: flex;
   gap: 22px;
   flex-wrap: wrap;
   justify-content: center;
   max-width: 560px;
-  color: var(--ui-dim);
-  font-size: 12px;
+  color: #7e8570;
+  font-size: 11.5px;
+  text-shadow: 0 1px 2px #000;
 }
-#title .controls b { color: var(--accent); }
+#title .controls b { color: #c9b26a; font-weight: 600; }
 
 /* ---------- Wallet connect: picker modal + mobile deep-links ---------- */
 #wallet-modal-list { max-height: 62vh; overflow-y: auto; -webkit-overflow-scrolling: touch; } /* many wallets / short screens -> the list scrolls, the modal doesn't overflow */

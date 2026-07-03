@@ -511,7 +511,13 @@ export class Renderer {
       for (let gx = x0; gx <= x1; gx++) {
         const i = world.idx(gx, gy);
         const p = world.props[i];
-        if (p && !world.isWater(gx, gy)) ents.push({ d: gx + gy, gx, gy, kind: "prop", data: p }); // never draw a prop sitting on water (admin water-paint / edge cases)
+        // rugs/mats are FLAT floor décor: paint them now (right after the ground pass) instead of
+        // depth-sorting them with entities — sorted, a rug spanning toward the camera overdraws the
+        // feet of a player standing just north of it (visible walking glitch on carpets)
+        if (p && (p.type === "rug" || p.type === "mat") && !world.isWater(gx, gy)) {
+          const wpt = gridToWorld(gx, gy), s = cam.worldToScreen(wpt.x, wpt.y);
+          this._prop(Math.round(s.x), Math.round(s.y), z, p, gx, gy);
+        } else if (p && !world.isWater(gx, gy)) ents.push({ d: gx + gy, gx, gy, kind: "prop", data: p }); // never draw a prop sitting on water (admin water-paint / edge cases)
         const cr = world.crops.get(i);
         if (cr) ents.push({ d: gx + gy + 0.015, gx, gy, kind: "crop", data: cr }); // below the player/mob/npc tie-break offsets so a character standing ON a crop draws OVER it (not under)
       }
@@ -698,11 +704,32 @@ export class Renderer {
       ctx.fillStyle = `rgba(6,8,6,${Math.min(0.82, env.secFlash * 1.7)})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
-    if (env.mapLoading) { // map-switch veil: full cover + a label until the new map's mobs/players have synced
-      ctx.fillStyle = "#060806"; ctx.fillRect(0, 0, cam.vw, cam.vh); // fully opaque — completely hide the still-loading map
-      ctx.fillStyle = "#e8dcc0"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.font = `600 ${Math.round(20 * (cam.vh / 540))}px Cinzel, serif`;
-      ctx.fillText("Loading" + ".".repeat(1 + (Math.floor((env.tNow || 0) / 350) % 3)), cam.vw / 2, cam.vh / 2);
+    if (env.mapLoading) { // map-switch veil: full cover + ornament until the new map's mobs/players have synced
+      const t = (env.tNow || 0) / 1000, mx = cam.vw / 2, my = cam.vh / 2, S = cam.vh / 540;
+      const rg = ctx.createRadialGradient(mx, my, 0, mx, my, Math.max(cam.vw, cam.vh) * 0.7);
+      rg.addColorStop(0, "#0d100c"); rg.addColorStop(1, "#040604"); // fully opaque — completely hide the still-loading map
+      ctx.fillStyle = rg; ctx.fillRect(0, 0, cam.vw, cam.vh);
+      // slowly turning gilded diamond ornament with a breathing glow
+      const pulse = 0.75 + 0.25 * Math.sin(t * 2.2), R = 17 * S;
+      ctx.save();
+      ctx.translate(mx, my - 44 * S); ctx.rotate(t * 0.7);
+      ctx.strokeStyle = `rgba(201,161,58,${0.85 * pulse})`; ctx.lineWidth = Math.max(1, 1.6 * S);
+      ctx.shadowColor = "rgba(201,161,58,0.55)"; ctx.shadowBlur = 14 * S * pulse;
+      ctx.strokeRect(-R / 2, -R / 2, R, R);
+      ctx.rotate(Math.PI / 4); ctx.strokeStyle = `rgba(236,216,143,${0.5 * pulse})`;
+      ctx.strokeRect(-R / 2.9, -R / 2.9, R / 1.45, R / 1.45); // inner counter-diamond
+      ctx.restore();
+      // label: tracked serif caps + slow-cycling dots, flanked by thin gold rules
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "#e6d9b8"; ctx.font = `600 ${Math.round(19 * S)}px Cinzel, serif`;
+      const dots = ".".repeat(1 + (Math.floor((env.tNow || 0) / 350) % 3));
+      try { ctx.letterSpacing = `${Math.round(5 * S)}px`; } catch { /* older canvas */ }
+      ctx.fillText("LOADING" + dots, mx + 2 * S, my + 8 * S);
+      try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
+      const rw = 92 * S, ry = my + 30 * S;
+      const lg1 = ctx.createLinearGradient(mx - rw, ry, mx + rw, ry);
+      lg1.addColorStop(0, "rgba(201,161,58,0)"); lg1.addColorStop(0.5, "rgba(201,161,58,0.55)"); lg1.addColorStop(1, "rgba(201,161,58,0)");
+      ctx.fillStyle = lg1; ctx.fillRect(mx - rw, ry, rw * 2, Math.max(1, S));
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     }
   }

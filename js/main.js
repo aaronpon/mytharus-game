@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=123";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=114";
+import { Renderer } from "./render.js?v=115";
 import { Net } from "./net.js?v=119";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1382,6 +1382,10 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (started && !connLost) { update(dt); } // freeze the world while reconnecting (online-only)
+  else if (!started) { // title-screen attract mode: the live valley drifts slowly behind the vignette
+    const t = now / 1000;
+    cam.follow(player.gx + Math.sin(t * 0.055) * 7, player.gy + Math.cos(t * 0.042) * 5.5);
+  }
   if (proxAnchor && started && Math.hypot(player.gx - proxAnchor.x, player.gy - proxAnchor.y) > 3.5) closeProxPanels(); // walked away from the shopkeeper/bin -> close the panel
   env.chatBubbles = chatBubbles; env.tNow = now; env.selfName = username; env.questArrow = questTargetPos();
   // map-switch loading veil: hold a "Loading…" overlay until the NEW map's state (your own entity + mobs/players)
