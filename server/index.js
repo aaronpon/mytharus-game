@@ -1313,7 +1313,7 @@ class MytharusRoom extends Room {
       // "inside" only grants mob safety when the SERVER confirms you're actually on a building footprint.
       // A client-set inside:true on an OPEN surface tile was free mob-immunity (risk-free farming + a
       // mob-immune PvP gank in the Wilderness). Combat arenas (volcano/deep) always aggro regardless.
-      const housed = p.inside && !combatRoom && this.world.onBuilding(Math.round(lp.x), Math.round(lp.y));
+      const housed = p.inside && !combatRoom && !!this.world.onBuilding && this.world.onBuilding(Math.round(lp.x), Math.round(lp.y)); // guard: only the surface World has onBuilding — an inside:true player in the MINES (cave world, not a combat room) crashed the process here every mob tick
       if (!(!housed && p.connected && !(p._mobGraceUntil > now))) return; // skip genuinely-housed/disconnected players + the just-arrived grace window
       if (combatRoom && this.world.inSafe && this.world.inSafe(Math.round(lp.x), Math.round(lp.y))) return; // standing in the arena's safe pocket (rift/entrance) -> mobs don't target or bite you
       players.push({ x: lp.x, y: lp.y, ref: p }); // extrapolated live pos + ref
