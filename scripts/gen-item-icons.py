@@ -46,6 +46,10 @@ ITEMS = {  # id -> subject (drops from js/mobtypes.js + the Potions Master's ant
     "ankh":     "A golden egyptian ankh amulet constructed from flat angular gold facets, faceted geometric loop and cross",
     "obsidian": "A jagged black obsidian crystal shard, sharp oversized triangular facets, angular geometric gem cut",
     "antifirePotion": "A corked potion flask of bright orange liquid, bottle body sculpted from flat angular glass facets",
+    "strengthPotion": "A corked round potion flask of deep crimson red liquid, bottle body sculpted from flat angular glass facets",
+    "regenPotion": "A corked round potion flask of rich emerald green liquid, bottle body sculpted from flat angular glass facets",
+    "healthPotion": "A corked heart-shaped potion bottle of bright rose pink liquid, sculpted from flat angular glass facets",
+    "speedPotion": "A corked tall slim potion vial of bright sky blue liquid, sculpted from flat angular glass facets",
 }
 
 def gen(item):
