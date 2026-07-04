@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=129";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=126";
-import { Net } from "./net.js?v=122";
+import { Net } from "./net.js?v=123";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -489,6 +489,9 @@ function checkBadges() {
     }
   }
 }
+function syncQuests() { // push quest progress to the server (persisted in the account; survives death/relog/new device)
+  try { net.sendQuests({ tutorialStep: quests.tutorialStep | 0, dailyDay: quests.dailyDay | 0, daily: (quests.daily || []).map((q) => ({ id: q.event, n: q.count | 0, need: q.target | 0, done: !!q.done, label: q.label || "", reward: q.gold | 0 })) }); } catch { /* offline; localStorage still holds it */ }
+}
 function rollDailies(day) {
   const pool = DAILY_POOL.slice(), picks = [];
   for (let i = 0; i < 3 && pool.length; i++) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
@@ -497,6 +500,7 @@ function rollDailies(day) {
     return { event: p.event, target, count: 0, done: false, gold: target * p.per, xp: target * 5, skill: p.skill, label: `${p.verb} ${target} ${p.noun}` };
   });
   quests.dailyDay = day;
+  syncQuests();
 }
 questHook = (event, detail) => {
   if (event in player.stats) { player.stats[event]++; checkBadges(); } // lifetime totals -> badges
@@ -507,11 +511,15 @@ questHook = (event, detail) => {
     toast(`✅ ${step.desc.split(" (")[0]} (+$${step.gold})`);
     floatText(player.gx, player.gy, `+$${step.gold}`, "#ffe14a"); updateHud();
     if (quests.tutorialStep >= TUTORIAL.length) toast("🏆 Tutorial complete! Daily quests await — press J.");
+    syncQuests();
   }
+  let dailyChanged = false;
   for (const q of quests.daily) {
     if (q.done || q.event !== event) continue;
     if (++q.count >= q.target) { q.done = true; inv.money += q.gold; gainXp(q.skill, q.xp); toast(`🏅 Daily done: ${q.label} (+$${q.gold})`); updateHud(); }
+    dailyChanged = true;
   }
+  if (dailyChanged) syncQuests();
   if (typeof renderQuests === "function" && questsEl && !questsEl.classList.contains("hidden")) renderQuests();
   if (typeof updateTracker === "function") updateTracker();
 };
@@ -3131,6 +3139,17 @@ function applyEconSnapshot(s) {
   inv.money = s.coins | 0;
   inv.bankCoins = s.bankCoins | 0;
   if (s.skills) applyServerSkills(s.skills);
+  if (s.quests) { // server-persisted quests are authoritative (survive death / new device); reconcile with local
+    const sv = s.quests, before = quests.tutorialStep;
+    quests.tutorialStep = Math.max(quests.tutorialStep | 0, sv.tutorialStep | 0);
+    if (typeof sv.dailyDay === "number" && sv.dailyDay >= (quests.dailyDay | 0) && Array.isArray(sv.daily) && sv.daily.length) {
+      quests.dailyDay = sv.dailyDay;
+      quests.daily = sv.daily.map((d) => ({ event: d.id, target: d.need | 0, count: d.n | 0, done: !!d.done, gold: d.reward | 0, xp: 0, skill: "", label: d.label || "" }));
+    }
+    if (quests.tutorialStep !== before && quests.tutorialStep > (sv.tutorialStep | 0)) syncQuests(); // local was ahead -> push it up
+    if (typeof updateTracker === "function") updateTracker();
+    if (typeof renderQuests === "function" && questsEl && !questsEl.classList.contains("hidden")) renderQuests();
+  }
   for (const c in inv.seeds) inv.seeds[c] = (s.seeds && s.seeds[c]) || 0;
   for (const c in inv.produce) inv.produce[c] = (s.produce && s.produce[c]) || 0;
   for (const f in inv.fish) inv.fish[f] = (s.fish && s.fish[f]) || 0;

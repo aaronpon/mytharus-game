@@ -1014,6 +1014,17 @@ class MytharusRoom extends Room {
       return false;
     }));
     this.onMessage("econ_reorder", this.onEcon((p, a, m) => econ.reorder(a, m.order))); // cosmetic backpack slot positions (counts untouched)
+    // quest progress -> account inv (was localStorage-only, so it reset on a new device / cleared storage).
+    // tutorialStep is MONOTONIC server-side (a forged packet can't rewind it to re-farm step rewards).
+    this.onMessage("set_quests", this.onEcon((p, a, m) => {
+      if (!m || typeof m !== "object") return false;
+      const q = a.inv.quests || (a.inv.quests = { tutorialStep: 0, daily: [], dailyDay: -1 });
+      const step = Math.max(0, Math.min(64, Number(m.tutorialStep) || 0));
+      q.tutorialStep = Math.max(q.tutorialStep | 0, step); // never decreases
+      if (Array.isArray(m.daily)) q.daily = m.daily.slice(0, 12).map((d) => ({ id: String((d && d.id) || "").slice(0, 40), n: Math.max(0, Math.min(9999, Number(d && d.n) || 0)), need: Math.max(0, Math.min(9999, Number(d && d.need) || 0)), done: !!(d && d.done), label: String((d && d.label) || "").slice(0, 80), reward: Math.max(0, Math.min(100000, Number(d && d.reward) || 0)) }));
+      if (typeof m.dailyDay === "number") q.dailyDay = m.dailyDay | 0;
+      return true;
+    }));
     // (skills start FRESH server-side per user 1611 — no localStorage import handler)
     // TEST-ONLY skill grant — gated behind MYTHARUS_TEST_HOOKS so it NEVER exists on the live server.
     // The suite uses it to level an account authoritatively for the deep-Wilderness gate tests.

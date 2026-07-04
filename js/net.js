@@ -80,6 +80,7 @@ export class Net {
   sendOnline() { if (this.connected && this.room) this.room.send("online", {}); }
   sendGatherSwing(tool) { if (this.connected && this.room) this.room.send("gatherswing", { tool }); }
   sendSetUsername(name) { if (this.connected && this.room) this.room.send("set_username", { name }); }
+  sendQuests(q) { if (this.connected && this.room) this.room.send("set_quests", q); } // persist quest progress server-side
   sendFriend(op, name) { if (this.connected && this.room) this.room.send("friend", { op, name }); }
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }
   sendSetTile(o) { if (this.connected && this.room) this.room.send("admin_settile", o); } // admin map edit (server-gated)
