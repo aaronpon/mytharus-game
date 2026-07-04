@@ -370,7 +370,7 @@ canvas#game {
 .lvl-badge { position: absolute; top: 4px; left: 4px; font-size: 9px; font-weight: 800; letter-spacing: .5px; padding: 1px 5px; border-radius: 4px; background: #24301e; border: 1px solid #4a5a3a; color: #9fd06a; }
 .lvl-badge.lk { background: #32201c; border-color: #6a3a2c; color: #e08a6a; }
 .inv-item .ii-ico { font-size: 22px; filter: saturate(.7); }
-.inv-item .ii-name { font-size: 10px; color: var(--ui-dim); margin-top: 3px; }
+.inv-item .ii-name { font-size: 10px; color: var(--ui-dim); margin-top: 3px; max-width: 100%; overflow-wrap: anywhere; overflow: hidden; } /* long names (Strawberry, Cauliflower…) wrap inside the cell instead of bleeding into neighbours */
 .inv-item .ii-qty { font-size: 14px; color: #ffe06a; font-weight: bold; text-shadow: 0 1px 2px #000; }
 .inv-empty { color: var(--ui-dim); font-size: 12px; padding: 4px 2px; }
 .inv-item.clickable { cursor: pointer; transition: border-color .12s, transform .1s; }
