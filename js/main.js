@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=130";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=126";
-import { Net } from "./net.js?v=123";
+import { Net } from "./net.js?v=124";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -3284,6 +3284,7 @@ net.onGePrices = (m) => { if (m && m.prices) { gePrices = m.prices; if (!marketE
 // ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
 const BLD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 5, apothecary: 3, lodge: 3 }; // mirrors server BUILD_FOOT (editor cursor sizing)
 let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editFace = "sw", moveCarry = null, editorBuilt = false;
+let mapConnections = []; // admin-editable map graph (from worldedit); edited in the Map Links panel
 function applyTileEdit(o) { // apply one override to the SURFACE world (the renderer reads world.ground/props each frame)
   if (!world.inBounds(o.x, o.y)) return;
   const i = world.idx(o.x, o.y);
@@ -3322,10 +3323,103 @@ function paintTile(x, y) {
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.depleted) || []).forEach((n) => applyRemoteGather(n.x | 0, n.y | 0, n.type, (n.remainMs || 280000) / 1000)); if (mapAdmin) buildEditorUI(); worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; record that this surface map's edits are applied (veil waits for it)
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); if (d && Array.isArray(d.connections)) mapConnections = d.connections; ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.depleted) || []).forEach((n) => applyRemoteGather(n.x | 0, n.y | 0, n.type, (n.remainMs || 280000) / 1000)); if (mapAdmin) buildEditorUI(); worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; record that this surface map's edits are applied (veil waits for it)
 net.onTileEdit = (o) => applyTileEdit(o);
 net.onBuildingEdit = (o) => applyBuildingEdit(o);
 net.onNpcEdit = (o) => applyNpcEdit(o);
+// ---------------- admin Map Links panel ----------------
+// A visual overview of every map. The plus of surface cells sits in a 3x3 grid; the special maps
+// (Mines / Volcano / deep chains) are satellite nodes. Define a connection two ways: DRAG from one
+// map onto another (auto-picks the facing sides), or select a map and click a N/S/E/W ARROW to link
+// it to the neighbour in that direction. Saves the graph to the server (authoring; live crossing
+// still uses the built-in edges until stage 2 wires this in).
+const MAP_NODES = { // id -> { label, col, row } on the editor grid (cols/rows are display cells)
+  "1_0": { label: "Wilderness", col: 1, row: 0 },
+  "0_1": { label: "Snow",       col: 0, row: 1 },
+  "1_1": { label: "Town",       col: 1, row: 1 },
+  "2_1": { label: "Grass",      col: 2, row: 1 },
+  "1_2": { label: "Dunes",      col: 1, row: 2 },
+  "cave":    { label: "Mines",   col: 3, row: 0 },
+  "volcano": { label: "Volcano", col: 3, row: 1 },
+  "wild1":   { label: "Deep Wild", col: 3, row: 2 },
+  "desert1": { label: "Deep Dunes", col: 0, row: 2 },
+};
+const OPP = { N: "S", S: "N", E: "W", W: "E" };
+function sideBetween(aNode, bNode) { // which side of A faces B (by grid position), or null if not orthogonally aligned
+  const dc = bNode.col - aNode.col, dr = bNode.row - aNode.row;
+  if (dc === 0 && dr < 0) return "N"; if (dc === 0 && dr > 0) return "S";
+  if (dr === 0 && dc > 0) return "E"; if (dr === 0 && dc < 0) return "W";
+  return dr < 0 ? (dc > 0 ? "N" : "N") : dr > 0 ? "S" : dc > 0 ? "E" : "W"; // diagonal fallback: pick vertical then horizontal
+}
+let mapLinksEl = null, mapLinkSel = null, mapLinkSnapshot = null;
+function openMapLinks() {
+  if (!mapLinksEl) {
+    mapLinksEl = document.createElement("div"); mapLinksEl.id = "maplinks";
+    mapLinksEl.style.cssText = "position:fixed;inset:0;z-index:82;display:flex;align-items:center;justify-content:center;background:rgba(6,8,6,.72)";
+    document.body.appendChild(mapLinksEl);
+    mapLinksEl.addEventListener("click", (e) => { if (e.target === mapLinksEl) mapLinksEl.style.display = "none"; });
+  }
+  mapLinkSnapshot = JSON.parse(JSON.stringify(mapConnections)); // for Revert
+  mapLinksEl.style.display = "flex";
+  renderMapLinks();
+}
+function connExists(a, b) { return mapConnections.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a)); }
+function addConn(a, b) {
+  if (a === b || connExists(a, b)) return;
+  const an = MAP_NODES[a], bn = MAP_NODES[b]; if (!an || !bn) return;
+  const aSide = sideBetween(an, bn);
+  mapConnections.push({ a, aSide, b, bSide: OPP[aSide], start: 0, length: 36 });
+  renderMapLinks();
+}
+function removeConn(a, b) { mapConnections = mapConnections.filter((c) => !((c.a === a && c.b === b) || (c.a === b && c.b === a))); renderMapLinks(); }
+function renderMapLinks() {
+  if (!mapLinksEl) return;
+  const CELL = 92, GAP = 26, PAD = 20, COLS = 4, ROWS = 3;
+  const W = PAD * 2 + COLS * CELL + (COLS - 1) * GAP, H = PAD * 2 + ROWS * CELL + (ROWS - 1) * GAP + 92;
+  const px = (col) => PAD + col * (CELL + GAP), py = (row) => PAD + 54 + row * (CELL + GAP);
+  const centre = (id) => { const n = MAP_NODES[id]; return { x: px(n.col) + CELL / 2, y: py(n.row) + CELL / 2 }; };
+  let lines = "";
+  for (const c of mapConnections) { const A = MAP_NODES[c.a], B = MAP_NODES[c.b]; if (!A || !B) continue; const a = centre(c.a), b = centre(c.b); lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7fd06a" stroke-width="3" stroke-linecap="round"/>`; }
+  let nodes = "";
+  for (const id in MAP_NODES) {
+    const n = MAP_NODES[id], x = px(n.col), y = py(n.row), sel = mapLinkSel === id;
+    nodes += `<div class="ml-node${sel ? " sel" : ""}" data-map="${id}" draggable="true" style="left:${x}px;top:${y}px;width:${CELL}px;height:${CELL}px"><div class="ml-name">${n.label}</div><div class="ml-id">${id}</div>`;
+    if (sel) for (const [sd, dx, dy] of [["N", 0, -1], ["S", 0, 1], ["E", 1, 0], ["W", -1, 0]]) {
+      const ax = CELL / 2 + dx * (CELL / 2 - 8) - 9, ay = CELL / 2 + dy * (CELL / 2 - 8) - 9;
+      nodes += `<button class="ml-arrow" data-arrow="${sd}" style="left:${ax}px;top:${ay}px">${{ N: "▲", S: "▼", E: "▶", W: "◀" }[sd]}</button>`;
+    }
+    nodes += `</div>`;
+  }
+  mapLinksEl.innerHTML = `<div id="ml-panel" style="position:relative;width:${W}px;max-width:96vw;background:linear-gradient(#26211a,#181510);border:2px solid #6b5836;border-radius:12px;padding:0;box-shadow:0 14px 50px #000c">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #3a3228"><b style="color:#e8c860;letter-spacing:2px">🗺 MAP LINKS</b><button id="ml-close" style="background:none;border:none;color:#b8c0a8;font-size:20px;cursor:pointer">✕</button></div>
+    <div style="position:relative;width:${W}px;height:${H}px;margin:0 auto">
+      <svg width="${W}" height="${H}" style="position:absolute;inset:0;pointer-events:none">${lines}</svg>
+      ${nodes}
+    </div>
+    <div style="padding:6px 16px 4px;color:#9a8f76;font-size:12px;line-height:1.5">Select a map, then click an arrow to link its neighbour — or drag one map onto another. Click a green line's map pair to unlink.</div>
+    <div style="display:flex;gap:8px;padding:10px 16px 14px"><button id="ml-save" style="flex:1;padding:10px;font-family:inherit;font-weight:700;background:linear-gradient(#3fd07a,#2fae63);color:#06351c;border:none;border-radius:8px;cursor:pointer">Save connections</button><button id="ml-reset" style="padding:10px 14px;font-family:inherit;background:#2a251c;color:#cbbf9c;border:1px solid #5a4a2c;border-radius:8px;cursor:pointer">Revert</button></div>
+  </div>`;
+  mapLinksEl.querySelector("#ml-close").onclick = () => { mapLinksEl.style.display = "none"; };
+  mapLinksEl.querySelector("#ml-save").onclick = () => { net.sendSetMapConn(mapConnections); flash("🗺 Map connections saved"); mapLinksEl.style.display = "none"; };
+  mapLinksEl.querySelector("#ml-reset").onclick = () => { if (mapLinkSnapshot) mapConnections = JSON.parse(JSON.stringify(mapLinkSnapshot)); renderMapLinks(); flash("Reverted unsaved changes"); };
+  mapLinksEl.querySelectorAll(".ml-node").forEach((el) => {
+    const id = el.dataset.map;
+    el.addEventListener("click", (e) => { if (e.target.closest(".ml-arrow")) return; mapLinkSel = (mapLinkSel === id ? null : id); renderMapLinks(); });
+    el.addEventListener("dragstart", (e) => { try { e.dataTransfer.setData("text/plain", id); } catch {} });
+    el.addEventListener("dragover", (e) => e.preventDefault());
+    el.addEventListener("drop", (e) => { e.preventDefault(); const from = (e.dataTransfer && e.dataTransfer.getData("text/plain")) || ""; if (from && from !== id) addConn(from, id); });
+  });
+  mapLinksEl.querySelectorAll(".ml-arrow").forEach((b) => { b.onclick = (e) => {
+    e.stopPropagation();
+    if (!mapLinkSel) return;
+    const n = MAP_NODES[mapLinkSel], sd = b.dataset.arrow;
+    const d = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[sd];
+    const tgt = Object.keys(MAP_NODES).find((k) => MAP_NODES[k].col === n.col + d[0] && MAP_NODES[k].row === n.row + d[1]);
+    if (!tgt) { flash("No map in that direction"); return; }
+    if (connExists(mapLinkSel, tgt)) removeConn(mapLinkSel, tgt); else addConn(mapLinkSel, tgt);
+  }; });
+}
+
 function buildEditorUI() {
   if (editorBuilt) return; editorBuilt = true;
   const bar = document.createElement("div"); bar.id = "map-editor"; bar.className = "hidden";
@@ -3353,6 +3447,7 @@ function buildEditorUI() {
   mintBtn.onclick = () => { const acct = prompt("Mint Bonds to which account? (username)", myKey()); if (!acct) return; const qty = Math.floor(Number(prompt("How many Bonds to mint?", "100")) || 0); if (qty < 1) return; net.sendMintBond(acct.trim().toLowerCase(), qty); flash(`Minting ${qty}× Bond → ${acct}…`); };
   bar.appendChild(mintBtn);
   bar.firstChild.classList.add("on"); document.body.appendChild(bar);
+  bar.appendChild(mk("🗺 Map Links", () => { editBrush = { kind: "ground", g: T.GRASS }; openMapLinks(); }));
   const btn = document.createElement("button"); btn.id = "editor-btn"; btn.title = "Map Editor (admin)"; btn.textContent = "🛠️";
   btn.onclick = () => { editMode = !editMode; bar.classList.toggle("hidden", !editMode); btn.classList.toggle("on", editMode); flash(editMode ? "🛠️ Edit mode ON — tap a tile to paint" : "Edit mode off"); };
   const hud = document.getElementById("hud-right"); if (hud) hud.appendChild(btn);

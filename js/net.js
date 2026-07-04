@@ -85,6 +85,7 @@ export class Net {
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }
   sendSetTile(o) { if (this.connected && this.room) this.room.send("admin_settile", o); } // admin map edit (server-gated)
   sendSetBuilding(o) { if (this.connected && this.room) this.room.send("admin_setbuilding", o); } // admin building place/remove (server-gated)
+  sendSetMapConn(connections) { if (this.connected && this.room) this.room.send("admin_setmapconn", { connections }); } // admin: save the map-connection graph
   sendSetNpc(o) { if (this.connected && this.room) this.room.send("admin_setnpc", o); } // admin NPC delete (server-gated)
   // ---- Prayer (client sends toggle/altar intents; the SERVER owns points + drain) ----
   sendPrayToggle(id) { if (this.connected && this.room) this.room.send("pray_toggle", { id }); }

@@ -71,6 +71,21 @@ const BOND_MINT_WINDOW_MS = 24 * 3600_000; // per-day cap window
 const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump", "fence", "mushroom", "deadtree", "deadbush", "plant"]); // props an admin may place
 let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} (or null to clear the prop)
 let BUILD_OVERRIDES = []; // [{x,y,foot,model,face}] admin-placed buildings (Stage 2)
+// Admin-editable map-connection graph. Each entry: { a, aSide, b, bSide, start, length } where
+// side is N|S|E|W. Seeded from the current plus-shaped cross-cell adjacency (full shared edge).
+// AUTHORING ONLY for now (the panel visualises + persists these); live movement still uses the
+// built-in edge crossing until stage 2 wires this graph in. Persisted in the world mutations blob.
+const SURFACE_MAPS = ["1_0", "0_1", "1_1", "2_1", "1_2"]; // the plus of cross cells
+function seedConnections() {
+  const c = [];
+  const link = (a, aSide, b, bSide) => c.push({ a, aSide, b, bSide, start: 0, length: 36 });
+  link("1_1", "N", "1_0", "S"); // town <-> Wilderness (north)
+  link("1_1", "S", "1_2", "N"); // town <-> Dunes (south)
+  link("1_1", "W", "0_1", "E"); // town <-> Snow (west)
+  link("1_1", "E", "2_1", "W"); // town <-> Grass (east)
+  return c;
+}
+let MAP_CONN = seedConnections();
 let REMOVED = []; // [{t:"bld"|"npc", x, y}] admin-deleted CORE buildings / NPCs (re-applied at boot)
 let NPC_ADDED = []; // [{x,y,key}] admin-placed NPCs from NPC_ROSTER
 const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 5, apothecary: 3, lodge: 3 }; // valid models -> footprint
@@ -90,7 +105,7 @@ function persistOverrides() {
   lastLocalEditAt = Date.now();
   persistChain = persistChain.then(async () => {
     try { const w = await store.loadWorld(WORLD_SEED); mergeMutations(w && w.mutations, { live: true }); } catch {}
-    await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }, 1);
+    await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN }, 1);
   }).catch(() => {});
 }
 // Fold a DB mutations blob into the override arrays. live=true also mutates WORLD and returns
@@ -115,6 +130,7 @@ function mergeMutations(mut, { live = false, shrink = false } = {}) {
     }
   }
   if (mut && !Array.isArray(mut)) {
+    if (Array.isArray(mut.connections)) MAP_CONN = mut.connections; // restore the admin-defined map graph
     for (const b of (mut.buildings || [])) if (!BUILD_OVERRIDES.some((x) => x.x === b.x && x.y === b.y)) {
       BUILD_OVERRIDES.push({ ...b });
       if (live) { WORLD.addBuilding(b); ev.push(["buildingedit", b]); }
@@ -1030,6 +1046,17 @@ class MytharusRoom extends Room {
     // The suite uses it to level an account authoritatively for the deep-Wilderness gate tests.
     if (process.env.MYTHARUS_TEST_HOOKS) this.onMessage("econ_testxp", this.onEcon((p, a, m) => !!econ.grantXp(a, String(m && m.id), Math.floor(Number(m && m.xp) || 0))));
     // admin map editor: paint a surface tile (ground and/or prop). SERVER-AUTHORITATIVE admin gate.
+    this.onMessage("admin_setmapconn", (client, m) => { // admin: overwrite the map-connection graph (authoring; live movement unaffected for now)
+      const key = this.acctKeys.get(client.sessionId);
+      if (!key || !ADMINS.has(key) || this.world !== WORLD) return;
+      if (!m || !Array.isArray(m.connections)) return;
+      const SIDES = new Set(["N", "S", "E", "W"]);
+      const clean = m.connections.slice(0, 200).filter((c) => c && typeof c.a === "string" && typeof c.b === "string" && SIDES.has(c.aSide) && SIDES.has(c.bSide))
+        .map((c) => ({ a: String(c.a).slice(0, 16), aSide: c.aSide, b: String(c.b).slice(0, 16), bSide: c.bSide, start: Math.max(0, Math.min(108, c.start | 0)), length: Math.max(1, Math.min(108, (c.length | 0) || 36)) }));
+      MAP_CONN = clean;
+      persistOverrides();
+      this.broadcast("worldedit", { isAdmin: false, connections: MAP_CONN }); // everyone refreshes the graph (admin flag re-sent per-client on join)
+    });
     this.onMessage("admin_settile", (client, m) => {
       const key = this.acctKeys.get(client.sessionId);
       if (!key || !ADMINS.has(key) || this.world !== WORLD) return; // only allowlisted admins, only the surface world
@@ -1633,7 +1660,7 @@ class MytharusRoom extends Room {
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
       client.send("youare", { addr: authed, username: acct.inv.username || null, token: sign(authed) }); // wallet identity + a FRESH token (sliding session: every authed join/map-switch renews the 12h TTL, so an active player never expires mid-session); client prompts for a username on first join (username null)
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // admin flag + tile/building edits + already-depleted resource nodes (so a joiner sees stumps)
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // admin flag + tile/building edits + already-depleted resource nodes (so a joiner sees stumps)
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
       } finally { JOINING.delete(authed); }
     } else {
@@ -1645,7 +1672,7 @@ class MytharusRoom extends Room {
       // account-gated action fails ("Log in to trade"). Tell them the session is dead instead.
       if (options.token) client.send("authfail", {});
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // guests see edits + depleted nodes, can't make them
+      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // guests see edits + depleted nodes, can't make them
     }
     this.state.players.set(client.sessionId, p);
     p._mobGraceUntil = Date.now() + MOB_ENTRY_GRACE; // mobs ignore you for a moment so they don't pounce the instant you arrive on a map
