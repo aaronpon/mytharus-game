@@ -2200,7 +2200,7 @@ async function connectAndPlay(detail) {
     showDashboard(vr.address, vr.token); // lobby; Play Now enters the game
   } catch (e) {
     loginErr.textContent = (e && e.message) ? String(e.message).slice(0, 140) : "Connection failed";
-  } finally { startBtn.disabled = false; startBtn.textContent = "Connect Wallet"; }
+  } finally { startBtn.disabled = false; startBtn.textContent = "Connect a Wallet to Play"; }
 }
 function renderWalletPicker() {
   if (!walletListEl) return;
@@ -2276,8 +2276,8 @@ function openWalletModal() {
 function hideWalletModal() { const m = document.getElementById("wallet-modal"); if (m) m.style.display = "none"; }
 document.getElementById("wallet-modal-close")?.addEventListener("click", hideWalletModal);
 document.getElementById("wallet-modal")?.addEventListener("click", (e) => { if (e.target && e.target.id === "wallet-modal") hideWalletModal(); });
-startBtn.textContent = "Connect Wallet"; startBtn.disabled = false;
-loginNote.textContent = "Connect an EVM wallet to play — on Base";
+startBtn.textContent = "Connect a Wallet to Play"; startBtn.disabled = false;
+loginNote.textContent = ""; // the CTA button carries the prompt now (this line is reused for session/error notices)
 startBtn.addEventListener("click", openWalletModal);
 setTimeout(renderMobileWalletHelp, 700); // let EIP-6963 announcements land before concluding "no wallet on this phone"
 
