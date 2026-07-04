@@ -3226,12 +3226,12 @@ function buildEditorUI() {
   if (editorBuilt) return; editorBuilt = true;
   const bar = document.createElement("div"); bar.id = "map-editor"; bar.className = "hidden";
   const GROUNDS = [["Grass", T.GRASS, "#5a9a4a"], ["Sand", T.SAND, "#d8c98a"], ["Water", T.WATER, "#2b7fc0"], ["Dirt", T.DIRT, "#8a6a44"], ["Stone", T.STONE, "#9aa0a2"], ["Dark grass", T.DGRASS, "#3a5a36"], ["Snow", T.SNOW, "#e8eef2"]];
-  const PROPS = [["🌳 Tree", "tree"], ["🪨 Rock", "rock"], ["🌿 Bush", "bush"], ["🌵 Cactus", "cactus"], ["🚧 Fence", "fence"]];
+  const PROPS = [["🌳 Tree", "tree"], ["🪨 Rock", "rock"], ["🌿 Bush", "bush"], ["🌵 Cactus", "cactus"], ["🚧 Fence", "fence"], ["🍄 Mushroom", "mushroom"], ["🪵 Stump", "stump"], ["🥀 Dead tree", "deadtree"], ["🌾 Fern", "plant"], ["🌰 Dead bush", "deadbush"]];
   const mk = (label, on, bg) => { const el = document.createElement("button"); el.textContent = label; el.className = "me-swatch"; if (bg) { el.style.borderLeft = `10px solid ${bg}`; } el.onclick = () => { on(); [...bar.querySelectorAll(".me-swatch")].forEach((x) => x.classList.remove("on")); el.classList.add("on"); }; return el; };
   for (const [lbl, g, bg] of GROUNDS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "ground", g }), bg));
   for (const [lbl, type] of PROPS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "prop", type })));
   bar.appendChild(mk("✕ Erase prop", () => (editBrush = { kind: "erase" })));
-  const BUILDINGS = [["🏦 Bank", "bank"], ["🏪 Store", "store"], ["⚔️ Armoury", "armory"], ["🏠 Cottage", "cottage"], ["🛖 Cabin", "cabin"], ["🏘️ Townhouse", "townhouse"]];
+  const BUILDINGS = [["🏦 Bank", "bank"], ["🏪 Store", "store"], ["⚔️ Armoury", "armory"], ["⛪ Temple", "church"], ["⚗️ Apothecary", "apothecary"], ["🏠 Cottage", "cottage"], ["🛖 Cabin", "cabin"], ["🏕️ Lodge", "lodge"], ["🏚️ Hut", "hut"], ["🏘️ Townhouse", "townhouse"]];
   for (const [lbl, model] of BUILDINGS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "building", model })));
   bar.appendChild(mk("✕ Remove building", () => (editBrush = { kind: "rmbuilding" })));
   bar.appendChild(mk("⇄ Move building", () => { editBrush = { kind: "movebuilding" }; moveCarry = null; }));

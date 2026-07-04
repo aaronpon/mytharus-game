@@ -66,12 +66,12 @@ const ADMINS = new Set((process.env.MYTHARUS_ADMINS || "").toLowerCase().split("
 const BOND_MINT_MAX_PER_CALL = Math.max(1, Math.floor(Number(process.env.MYTHARUS_BOND_MINT_MAX) || 100000));
 const BOND_MINT_CAP = Math.max(1, Math.floor(Number(process.env.MYTHARUS_BOND_MINT_CAP) || 1000000));
 const BOND_MINT_WINDOW_MS = 24 * 3600_000; // per-day cap window
-const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump", "fence"]); // props an admin may place
+const PAINT_PROPS = new Set(["tree", "rock", "bush", "cactus", "stump", "fence", "mushroom", "deadtree", "deadbush", "plant"]); // props an admin may place
 let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} (or null to clear the prop)
 let BUILD_OVERRIDES = []; // [{x,y,foot,model,face}] admin-placed buildings (Stage 2)
 let REMOVED = []; // [{t:"bld"|"npc", x, y}] admin-deleted CORE buildings / NPCs (re-applied at boot)
 let NPC_ADDED = []; // [{x,y,key}] admin-placed NPCs from NPC_ROSTER
-const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 4 }; // valid models -> footprint
+const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 4, apothecary: 3, lodge: 3 }; // valid models -> footprint
 function applyOverride(o) {
   if (!WORLD.inBounds(o.x, o.y)) return false;
   const i = WORLD.idx(o.x, o.y);
