@@ -295,8 +295,8 @@ function updateFishing(dt) { // count down the cast, then land exactly one fish
 // Base seconds to harvest each resource; ores scale up by type. Clicking faster can't speed it
 // (it's purely timer-driven) — that's the auto-clicker cap. Skill level (and, later, pickaxe tier)
 // shortens it.
-const GATHER_BASE = { wood: 6.0, stone: 6.0, coal: 9.0, iron: 8.0, gold: 12.0, berry: 2.6 }; // RS-pace level-1 swing times; shrink with skill level down to GATHER_FLOOR
-const GATHER_FLOOR = { wood: 3.0, stone: 3.0, coal: 6.0, iron: 5.0, gold: 8.0, berry: 2.0 }; // = the server's per-resource cooldownMs (server/balance.js) — the level-99 speed; keep in sync or chops land but yield nothing
+const GATHER_BASE = { wood: 10.0, stone: 8.0, coal: 9.0, iron: 8.0, gold: 12.0, berry: 2.6 }; // RS-pace level-1 swing times; shrink with skill level down to GATHER_FLOOR
+const GATHER_FLOOR = { wood: 5.0, stone: 4.0, coal: 6.0, iron: 5.0, gold: 8.0, berry: 2.0 }; // = the server's per-resource cooldownMs (server/balance.js) — the level-99 speed; keep in sync or chops land but yield nothing
 function gatherKindAt(t) {
   if (!activeWorld.inBounds(t.x, t.y)) return null;
   const p = activeWorld.props[activeWorld.idx(t.x, t.y)];

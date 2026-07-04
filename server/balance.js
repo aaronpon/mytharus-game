@@ -45,7 +45,7 @@ export const BALANCE = {
   // coal 50xp/6s = 30k/hr…); low levels are slower still via the client's skill-scaled swing time
   // (js/main.js GATHER_BASE — keep the two in sync or chops visually land but yield nothing).
   gather: {
-    cooldownMs: { wood: 3000, stone: 3000, berry: 2000, iron: 5000, coal: 6000, gold: 8000, fish: 2500 },
+    cooldownMs: { wood: 5000, stone: 4000, berry: 2000, iron: 5000, coal: 6000, gold: 8000, fish: 2500 }, // wood 25xp/5s = 18k/hr ceiling (~OSRS regular trees)
   },
   // ---- Cooking throughput: a per-cook action time. Cooking had NO cooldown at all (a free XP
   // faucet — you could cook a full inventory instantly). 1.5s/cook caps it to ~30k XP/hr. -------
