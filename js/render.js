@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=80";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=81";
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1140,18 +1140,15 @@ export class Renderer {
     if (p.type === "armchair") { // upholstered wingback: plush seat cushion, padded arms + high rolled back over wooden feet
       const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
       const fab = p.color || "#7a3b4a", fabHi = hexShade(fab, 1.25), wood = "#4e3018";
-      // proportions matter more than parts here: LOW seat, arms a step higher, and a TALL, THIN
-      // back — a thick low back presents a wide top face that reads as a second seat platform
-      this._shadow(cx, cy, z, 7);
-      this.boxR(cx, cy, z, 0.78, 0.78, 1.2, wood, true);                                      // slim wooden plinth
-      this.boxR(cx, cy - 1.2 * z, z, 0.74, 0.74, 2.4, fab, true);                             // low seat base
-      this.boxR(cx - 0.04 * hw, cy + 0.04 * hh - 3.6 * z, z, 0.42, 0.42, 1.6, fabHi, true);   // seat cushion
-      for (const s of [-0.28, 0.28]) {                                                         // arms: one step above the seat
-        this.boxR(cx + s * hw, cy + s * hh - 1.2 * z, z, 0.18, 0.58, 6.3, fab, true);
-        this.boxR(cx + s * hw, cy + s * hh - 7.5 * z, z, 0.18, 0.58, 1.2, fabHi, true);       // arm roll
-      }
-      this.boxR(cx + 0.3 * hw, cy - 0.3 * hh - 1.2 * z, z, 0.74, 0.13, 11.2, fab, true);      // tall THIN wingback, flush with the rear edge
-      this.boxR(cx + 0.3 * hw, cy - 0.3 * hh - 12.4 * z, z, 0.74, 0.15, 1.2, fabHi, true);    // slim rolled top
+      // armless single settee matching the sofa: slim plinth, low seat, full-width cushion,
+      // TALL THIN back — drawn half a tile toward its rear so it hugs the wall behind it
+      const ax = cx + 0.5 * hw, ay = cy - 0.5 * hh;
+      this._shadow(ax, ay, z, 7);
+      this.boxR(ax, ay, z, 0.78, 0.78, 1.2, wood, true);                                      // slim wooden plinth
+      this.boxR(ax, ay - 1.2 * z, z, 0.74, 0.74, 2.4, fab, true);                             // low seat base
+      this.boxR(ax - 0.02 * hw, ay + 0.04 * hh - 3.6 * z, z, 0.62, 0.42, 1.6, fabHi, true);   // full-width seat cushion
+      this.boxR(ax + 0.3 * hw, ay - 0.3 * hh - 1.2 * z, z, 0.74, 0.13, 11.2, fab, true);      // tall THIN back, flush with the rear edge
+      this.boxR(ax + 0.3 * hw, ay - 0.3 * hh - 12.4 * z, z, 0.74, 0.15, 1.2, fabHi, true);    // slim rolled top
       return;
     }
     if (p.type === "sofaext") return; // collision filler for the wide sofa's second tile — drawn by the anchor

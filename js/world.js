@@ -634,7 +634,7 @@ const INTERIOR_FURNISH = {
   house: [ // cosy home: lounge (couch + wingback around a hearth rug), dining nook, bookshelf, pantry corner (bed added separately at 2,1)
     ["window", 2, 0], ["painting", 4, 0], ["lamp", 6, 0],
     ["sofaext", 4, 1], ["sofa", 5, 1, { wide: true }], // plush couch along the back wall, spanning (4,1)-(5,1)
-    ["armchair", 6, 2, { color: "#4e6b3a" }],          // moss-green wingback angled off the couch
+    ["armchair", 6, 1, { color: "#4e6b3a" }],          // moss-green seat against the wall, beside the couch under the lamp
     ["rug", 4, 2, { big: true }],                      // hearth rug spanning (4,2)-(5,2), right in front of the couch (flat, walkable)
     ["shelf", 7, 1],
     ["table", 2, 4], ["chair", 3, 4], ["chair", 2, 5], // dining nook by the pantry
