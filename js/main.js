@@ -1491,6 +1491,14 @@ function graphCross(mapId, side, along) {
   }
   return null; // graph loaded but this side has no connection -> wall
 }
+function edgeSegment(mapId, side) { // {start,length} of the opening on this side; undefined = graph absent, null = no connection
+  if (!Array.isArray(mapConnections) || !mapConnections.length) return undefined;
+  for (const cn of mapConnections) {
+    if (cn.a === mapId && cn.aSide === side) return { start: cn.start | 0, length: (cn.length | 0) || 36 };
+    if (cn.b === mapId && cn.bSide === side) return { start: cn.start | 0, length: (cn.length | 0) || 36 };
+  }
+  return null;
+}
 function edgeAllowed(side, along, c, r, dc, dr) { // graph decides; falls back to isCrossCell when the graph is absent
   const g = graphCross(clientMap, side, along);
   return g === undefined ? isCrossCell(c + dc, r + dr) : (g !== null);
@@ -1697,10 +1705,18 @@ function update(dt) {
     const along = (axis, fixed, dir, lo, hi) => { // an arrow on EVERY transition tile of the edge (aligned to exactly where you cross)
       for (let v = lo; v < hi; v++) env.mapExits.push(axis === "x" ? { gx: fixed, gy: v, dir } : { gx: v, gy: fixed, dir });
     };
-    if (isCrossCell(cc + 1, cr)) along("x", b.x1 - 1, "e", b.y0, b.y1);
-    if (isCrossCell(cc - 1, cr)) along("x", b.x0, "w", b.y0, b.y1);
-    if (isCrossCell(cc, cr + 1)) along("y", b.y1 - 1, "s", b.x0, b.x1);
-    if (isCrossCell(cc, cr - 1)) along("y", b.y0, "n", b.x0, b.x1);
+    const edgeArrows = (side, axis, fixed, dir, base, fLo, fHi, dc, dr) => { // arrows only over the connection's OPENING (width-aware)
+      const seg = edgeSegment(clientMap, side);
+      let lo, hi;
+      if (seg === undefined) { if (!isCrossCell(cc + dc, cr + dr)) return; lo = fLo; hi = fHi; } // graph not loaded -> built-in full edge
+      else if (seg === null) return;                                                             // no connection this side
+      else { lo = base + seg.start; hi = base + seg.start + seg.length; }                        // the opening
+      along(axis, fixed, dir, Math.max(fLo, lo), Math.min(fHi, hi));
+    };
+    edgeArrows("E", "x", b.x1 - 1, "e", b.y0, b.y0, b.y1, 1, 0);
+    edgeArrows("W", "x", b.x0, "w", b.y0, b.y0, b.y1, -1, 0);
+    edgeArrows("S", "y", b.y1 - 1, "s", b.x0, b.x0, b.x1, 0, 1);
+    edgeArrows("N", "y", b.y0, "n", b.x0, b.x0, b.x1, 0, -1);
     // the deep-Wilderness / deep-Dunes crossing is a 4-tile GATE in the centre of the edge (walk onto it -> cross; see checkDoor + inDeepGate)
     if (clientMap === "1_0") { const r = deepGateRange(b); along("y", b.y0, "n", r.lo, r.hi); along("y", b.y0 + 1, "n", r.lo, r.hi); }
     if (clientMap === "1_2") { const r = deepGateRange(b); along("y", b.y1 - 1, "s", r.lo, r.hi); along("y", b.y1 - 2, "s", r.lo, r.hi); }
