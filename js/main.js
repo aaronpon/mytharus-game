@@ -3356,13 +3356,6 @@ const bestiaryEl = document.getElementById("bestiary");
 const bestiaryBody = document.getElementById("bestiary-body");
 const bestiaryTotalEl = document.getElementById("bestiary-total");
 const bestiaryTiers = (def) => (def && def.boss) ? [3, 10, 25] : [10, 50, 250];
-function mobDropHint(def) { // what this mob can drop (meat/bones + its loot table)
-  const parts = [];
-  if (def && def.meat) parts.push("meat");
-  parts.push("bones");
-  for (const d of ((def && def.drops) || [])) parts.push(itemMeta(d.id).name);
-  return parts.join(" · ");
-}
 function renderBestiary() {
   const kills = (inv && inv.kills) || {}, claims = (inv && inv.bestiaryClaims) || {}; // defensive: fields may be absent until the server ships them
   let total = 0;
@@ -3380,7 +3373,6 @@ function renderBestiary() {
       ${swatch}
       <span style="display:flex;flex-direction:column;line-height:1.2;flex:1;min-width:0">
         <span style="color:#e8dcc0;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 0 #000">${def.boss ? "👑 " : ""}${def.label || t}</span>
-        <span style="color:#9a8048;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Drops: ${mobDropHint(def)}</span>
       </span>
       <span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:0 0 auto">
         <span style="color:#ffd24a;font-weight:800;font-size:14px;text-shadow:0 1px 0 #000">${n}<span style="color:#9a8048;font-size:10px;font-weight:600"> kill${n === 1 ? "" : "s"}</span></span>
