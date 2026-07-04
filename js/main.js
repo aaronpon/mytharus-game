@@ -1,6 +1,6 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=127";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=128";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=124";
+import { Renderer } from "./render.js?v=126";
 import { Net } from "./net.js?v=119";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1335,16 +1335,23 @@ function buildMmCache() { // the terrain is static per map -> render it once to 
   }
   mmCache = off;
 }
+const MM_TILES = 44; // how many world tiles span the minimap — a LOCAL view of the player's surroundings, not the whole map
 function drawMinimap() {
   if (!mmx || !started || mmCanvas.classList.contains("hidden")) return;
   const key = clientMap + "|" + (inside ? "in" + (activeInterior && activeInterior.isDeep ? ":" + activeInterior.deepKind + activeInterior.deepLevel : "") : "out") + "|" + activeWorld.w + "x" + activeWorld.h; // deep levels share clientMap + size, so the cache keys on kind+level too
   if (key !== mmCacheKey || !mmCache) { buildMmCache(); mmCacheKey = key; }
-  const W = mmCanvas.width, H = mmCanvas.height, sx = W / activeWorld.w, sy = H / activeWorld.h;
-  mmx.clearRect(0, 0, W, H); mmx.imageSmoothingEnabled = false; mmx.drawImage(mmCache, 0, 0, W, H);
-  try { if (net && net.others) for (const o of net.others()) { mmx.fillStyle = "#fff"; mmx.fillRect(o.x * sx - 1, o.y * sy - 1, 3, 3); } } catch (e) { /* state not synced yet */ }
-  for (const n of (activeWorld.npcs || [])) { mmx.fillStyle = "#ffd24a"; mmx.fillRect(n.x * sx - 1.5, n.y * sy - 1.5, 3, 3); }
+  const W = mmCanvas.width, H = mmCanvas.height, scale = W / MM_TILES;
+  // window of MM_TILES tiles centred on the player; scrolls with them (RuneScape-style local minimap)
+  const viewX0 = player.gx - MM_TILES / 2, viewY0 = player.gy - MM_TILES / 2;
+  const toMx = (wx) => (wx - viewX0) * scale, toMy = (wy) => (wy - viewY0) * scale;
+  mmx.clearRect(0, 0, W, H); mmx.imageSmoothingEnabled = false;
+  mmx.fillStyle = "#0d0f0a"; mmx.fillRect(0, 0, W, H); // out-of-map area behind the terrain window
+  mmx.drawImage(mmCache, viewX0, viewY0, MM_TILES, MM_TILES, 0, 0, W, H); // crop the cached terrain to the local window (off-map source stays the dark backing)
+  const inView = (x, y) => x >= viewX0 - 1 && x <= viewX0 + MM_TILES + 1 && y >= viewY0 - 1 && y <= viewY0 + MM_TILES + 1;
+  try { if (net && net.others) for (const o of net.others()) if (inView(o.x, o.y)) { mmx.fillStyle = "#fff"; mmx.fillRect(toMx(o.x) - 1.5, toMy(o.y) - 1.5, 3, 3); } } catch (e) { /* state not synced yet */ }
+  for (const n of (activeWorld.npcs || [])) if (inView(n.x, n.y)) { mmx.fillStyle = "#ffd24a"; mmx.fillRect(toMx(n.x) - 1.5, toMy(n.y) - 1.5, 3, 3); }
   mmx.fillStyle = "#3ad0ff"; mmx.strokeStyle = "#06121a"; mmx.lineWidth = 1.5;
-  mmx.beginPath(); mmx.arc(player.gx * sx, player.gy * sy, 3.2, 0, 7); mmx.fill(); mmx.stroke();
+  mmx.beginPath(); mmx.arc(W / 2, H / 2, 3.2, 0, 7); mmx.fill(); mmx.stroke(); // player is always centred
 }
 
 // onboarding: resolve the current tutorial step's target cell (teacher NPC, or nearest resource) for the arrow

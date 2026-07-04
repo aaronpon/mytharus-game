@@ -175,12 +175,22 @@ canvas#game {
 #logout-btn:hover { border-color: #6a3f35; color: #e0a090; }
 
 /* ---------- Inventory / Shop / Trader / Skills / Quests panels ---------- */
-#inventory, #shop, #trader, #skills, #quests, #market, #bank, #friends, #prayers {
+#shop, #trader, #skills, #quests, #market, #bank, #friends, #prayers {
   position: absolute; inset: 0;
   background: rgba(6, 8, 6, 0.55);
   display: flex; align-items: center; justify-content: center;
   z-index: 8;
 }
+/* Backpack DOCKED to the right edge (RuneScape-style): the world stays visible and playable
+   behind it — no dim backdrop. Sits below the minimap (top 54px + 144px) and above the hotbar. */
+#inventory {
+  position: absolute; top: 208px; right: 10px; bottom: 74px; left: auto;
+  display: flex; align-items: flex-start; justify-content: flex-end;
+  background: none; pointer-events: none;   /* clicks pass through to the game except on the panel itself */
+  z-index: 8;
+}
+#inventory .inv-box { width: min(340px, 86vw); max-height: 100%; pointer-events: auto; }
+@media (max-width: 640px) { #inventory { top: 162px; } } /* smaller minimap on phones (104px @ top 48) */
 #inventory.hidden, #shop.hidden, #trader.hidden, #skills.hidden, #quests.hidden, #market.hidden, #bank.hidden, #friends.hidden, #prayers.hidden, #map-editor.hidden { display: none; }
 /* store open: ONE unified panel — the Buy section (wares) sits above the Sell section
    (your sellable stacks) inside #shop; the whole body scrolls (mobile-friendly) */
@@ -193,6 +203,8 @@ canvas#game {
 #bank-body { display: flex; flex-direction: column; gap: 6px; max-height: 76vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; } /* the ONE scroller — the zones inside grow naturally (nested per-zone scrollbars read as a broken panel on short screens) */
 /* wide bank panel: vault and backpack side by side so the 64-slot grid uses screen WIDTH instead of scrolling */
 #bank .inv-box { width: min(940px, 96vw); }
+#trader .inv-box { width: min(720px, 96vw); } /* Armoury: 5 gear sections × 3 tiers — wider so the grids breathe */
+#trader .inv-grid { grid-template-columns: repeat(3, 1fr); } /* exactly 3 tiers per row, spanning the full panel (auto-fill would leave the cells clustered left) */
 .bank-cols { display: flex; gap: 14px; align-items: flex-start; }
 .bank-col { flex: 2; min-width: 0; }      /* vault gets ~2/3 of the width: 64 slots lay out ~10 wide × 7 tall */
 .bank-col-bag { flex: 1; }

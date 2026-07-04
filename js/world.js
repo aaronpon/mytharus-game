@@ -51,7 +51,10 @@ export function pieceBiome(mapId) {             // a piece's primary biome (for 
 // PvP zones — players can damage each other only inside these rectangles. The whole
 // North arm (the Wilderness + Lava Pit) is PvP.
 export const PVP_ZONES = [
-  { x: MAP_BANDS[1], y: 0, w: MAP_BANDS[2] - MAP_BANDS[1], h: MAP_BANDS[1], name: "Wilderness" },
+  // 2-row SAFE buffer on the town side (y 34-35): you step INTO the Wilderness arm before PvP starts,
+  // so a mis-click across the border can't get you ganked on the doorstep. The red boundary line is
+  // drawn client-side where a PvP tile borders a safe one (render.js); the server shares this rect.
+  { x: MAP_BANDS[1], y: 0, w: MAP_BANDS[2] - MAP_BANDS[1], h: MAP_BANDS[1] - 2, name: "Wilderness" },
 ];
 export function inPvpZone(x, y) {
   for (const z of PVP_ZONES) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return true;
@@ -906,7 +909,7 @@ export function makeDeepMap(kind, level) {
     const ringOf = (type, rad, extra) => { for (let a = 0; a < 6.28; a += Math.PI / 6) { const px = Math.round(lx + Math.cos(a) * rad), py = Math.round(ly + Math.sin(a) * rad * 0.62); if (inBounds(px, py)) props[idx(px, py)] = { type, ...(extra || {}) }; } };
     if (level === 1) { ringOf("mushroom", 3, { variant: 1 }); props[idx(lx, ly)] = { type: "mushroom", variant: 2 }; }          // I: a fairy ring of toadstools
     else if (level === 2) { props[idx(lx, ly)] = { type: "shack" }; for (let k = 0; k < 6; k++) { const px = lx - 3 + ((ch(k, ly, 2) * 7) | 0), py = ly - 2 + ((ch(px, k, 3) * 5) | 0); if (inBounds(px, py) && !(px === lx && py === ly)) props[idx(px, py)] = { type: "stump", variant: (ch(px, py, 4) * 2) | 0 }; } } // II: a woodcutter's camp — a shack ringed by cut stumps
-    else { ringOf("tree", 4, { variant: 2 }); props[idx(lx, ly)] = { type: "stump", variant: 1 }; }                            // III: the Heartwood — a ring of ancient trees around a central stump-shrine
+    else { ringOf("rock", 4, { variant: 2, hp: 8, ore: null }); props[idx(lx, ly)] = { type: "stump", variant: 1 }; }          // III: the Heartwood — a ring of ancient standing stones around a central stump-shrine (grey reads clearly against the green)
   }
   return {
     kind: "deep", isCave: true, isDeep: true, deepKind: kind, deepLevel: level, axis, w, h, ground, props, crops: new Map(),

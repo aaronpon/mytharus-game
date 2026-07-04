@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=83";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=128"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -489,6 +489,26 @@ export class Renderer {
           this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
         }
       }
+    }
+
+    // red boundary line where PvP begins: stroke every tile edge where a Wilderness-zone tile
+    // borders a safe tile (surface only — zone coords are global, interiors/deep maps are local)
+    if (!env.inside) {
+      const ctx = this.ctx;
+      ctx.save(); ctx.strokeStyle = "#e03434"; ctx.lineWidth = Math.max(2, 2.2 * z); ctx.globalAlpha = 0.8; ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
+        if (!inPvpZone(gx, gy)) continue;
+        const so = !inPvpZone(gx, gy + 1), no = !inPvpZone(gx, gy - 1), ea = !inPvpZone(gx + 1, gy), we = !inPvpZone(gx - 1, gy);
+        if (!(so || no || ea || we)) continue;
+        const wpt = gridToWorld(gx, gy), s = cam.worldToScreen(wpt.x, wpt.y);
+        const cx = Math.round(s.x), cy = Math.round(s.y), hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+        if (so) { ctx.moveTo(cx - hw, cy); ctx.lineTo(cx, cy + hh); } // SW edge (toward gy+1)
+        if (ea) { ctx.moveTo(cx + hw, cy); ctx.lineTo(cx, cy + hh); } // SE edge (toward gx+1)
+        if (no) { ctx.moveTo(cx, cy - hh); ctx.lineTo(cx + hw, cy); } // NE edge (toward gy-1)
+        if (we) { ctx.moveTo(cx - hw, cy); ctx.lineTo(cx, cy - hh); } // NW edge (toward gx-1)
+      }
+      ctx.stroke(); ctx.restore();
     }
 
     // floor arrows at edges that connect to another map piece
@@ -2181,7 +2201,7 @@ export class Renderer {
     const ty = cy - 30 * z;
     ctx.fillStyle = "rgba(18,20,16,0.62)";
     ctx.fillRect(cx - tw / 2 - 4, ty - 10 * z, tw + 8, 12 * z);
-    ctx.fillStyle = "#e3e7d6";
+    ctx.fillStyle = "#ffff00"; // classic RuneScape overhead-name yellow
     ctx.textBaseline = "middle";
     ctx.fillText(tag.label, cx, ty - 4 * z);
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
