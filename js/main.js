@@ -155,6 +155,7 @@ let gathering = null;   // active timed auto-mine: { x, y, kind, dur, t, swingAt
 let pendingGather = null; // a clicked resource to start mining once we walk up to it
 let pendingFish = null;   // a clicked water tile to cast at once we reach the shore
 let pendingCook = null;   // a clicked campfire to open the cook menu at once we walk up to it
+let pendingPray = null;   // a clicked altar to recharge prayer at once we walk up to it
 let pendingCross = null;  // [dx,dy] to step off the map edge once we walk onto the edge tile (tap-to-cross)
 let combatTarget = null;  // id of a mob we're chasing + auto-attacking
 let combatFoe = null;     // sessionId of a player we're chasing + auto-attacking (PvP lock-on)
@@ -839,7 +840,7 @@ function handleTap(sx, sy) {
   if (!activeWorld.inBounds(t.x, t.y)) return;
   if (editMode && mapAdmin && !inside) { paintTile(t.x, t.y); return; } // admin map editor: a tap paints the brush
   mouse.x = sx; mouse.y = sy;
-  combatTarget = null; combatFoe = null; pendingLoot = null; pendingCook = null; // any tap breaks the current auto-attack/auto-loot/cook-walk (re-set below only if you tapped a mob/foe/tomb/fire)
+  combatTarget = null; combatFoe = null; pendingLoot = null; pendingCook = null; pendingPray = null; // any tap breaks the current auto-attack/auto-loot/cook-walk (re-set below only if you tapped a mob/foe/tomb/fire)
   // clicking ON an NPC's sprite -> walk over and talk. Tight screen hit-test (the drawn body box)
   // so taps just *near* an NPC don't trigger it.
   const z = cam.zoom;
@@ -908,6 +909,21 @@ function handleTap(sx, sy) {
   if (!inside && !hasMob && !hasFoe && world.props[world.idx(t.x, t.y)]?.type === "campfire") {
     if (Math.hypot(t.x - player.gx, t.y - player.gy) <= 2.2) { player.nav = null; openFireCook(); }
     else { player.nav = { x: t.x, y: t.y }; pendingCook = { x: t.x, y: t.y }; pendingGather = null; pendingFish = null; }
+    return;
+  }
+  // tap the church altar (outdoor or in the nave) -> walk over and recharge prayer (server re-verifies proximity)
+  if (!hasMob && !hasFoe && activeWorld.props && activeWorld.props[activeWorld.idx(t.x, t.y)]?.type === "altar") {
+    if (Math.hypot(t.x - player.gx, t.y - player.gy) <= 1.8) { player.nav = null; prayAtAltar(); }
+    else { // the altar tile itself is solid — walk to the nearest free tile beside it, then pray on arrival
+      let dst = null, bd = Infinity;
+      for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+        const ax = t.x + dx, ay = t.y + dy;
+        if (!activeWorld.inBounds(ax, ay) || activeWorld.isSolid(ax, ay)) continue;
+        const d = Math.hypot(ax - player.gx, ay - player.gy);
+        if (d < bd) { bd = d; dst = { x: ax, y: ay }; }
+      }
+      player.nav = dst || { x: t.x, y: t.y + 1 }; pendingPray = true; pendingGather = null; pendingFish = null;
+    }
     return;
   }
   const toolLbl = (id) => (TOOLS.find((x) => x.id === id) || {}).lbl || id;
@@ -1144,7 +1160,7 @@ function placePlayer(x, y) {
   player.gx = player.tx = player.fromx = x;
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
-  gathering = null; pendingGather = null; pendingFish = null; pendingCook = null; pendingCross = null; fishing = null; combatTarget = null; combatFoe = null; pendingLoot = null; // a teleport cancels auto actions
+  gathering = null; pendingGather = null; pendingFish = null; pendingCook = null; pendingPray = null; pendingCross = null; fishing = null; combatTarget = null; combatFoe = null; pendingLoot = null; // a teleport cancels auto actions
   if (typeof camPanWorld !== "undefined" && camPanWorld) { camPanWorld.x = 0; camPanWorld.y = 0; } // recentre on teleport
   cam.follow(x, y);
 }
@@ -1532,7 +1548,7 @@ function update(dt) {
     if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
-      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; pendingCook = null; pendingCross = null; combatTarget = null; combatFoe = null; pendingLoot = null; // manual input cancels tap-nav/auto actions
+      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; pendingCook = null; pendingPray = null; pendingCross = null; combatTarget = null; combatFoe = null; pendingLoot = null; // manual input cancels tap-nav/auto actions
       // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
       if (!stepTile(dx, dy) && dx && dy) {
         if (!stepTile(dx, 0)) stepTile(0, dy);
@@ -1578,6 +1594,10 @@ function update(dt) {
     if (pendingCook && !player.nav) { // reached a clicked campfire -> open the cook menu
       if (nearFire()) openFireCook();
       pendingCook = null;
+    }
+    if (pendingPray && !player.nav) { // reached a clicked altar -> recharge prayer
+      if (nearAltar()) prayAtAltar();
+      pendingPray = null;
     }
     if (pendingLoot != null && !player.nav) { // reached a clicked tombstone -> loot it (tap-to-loot)
       const tb = (env.tombstones || []).find((x) => x.id === pendingLoot);
