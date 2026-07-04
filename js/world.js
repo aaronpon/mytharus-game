@@ -620,7 +620,7 @@ export class World {
 
 // A themed interior room you step into from a building door (bank/store/armory/house).
 // Implements just enough of the World surface for movement/render/tools.
-const INTERIOR_SOLID = { wall: 1, window: 1, painting: 1, lamp: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1, cauldron: 1, altar: 1 };
+const INTERIOR_SOLID = { wall: 1, window: 1, painting: 1, lamp: 1, counter: 1, vault: 1, shelf: 1, rack: 1, anvil: 1, forge: 1, crate: 1, table: 1, barrel: 1, cauldron: 1, altar: 1, sofa: 1, sofaext: 1, armchair: 1 }; // sofaext = the wide sofa's second tile (invisible; the anchor draws the whole couch)
 // the church interior's altar tile (back-centre of the 9x7 nave) — exported so the server's
 // pray_altar handler can proximity-check a player praying INSIDE the church (interiors report
 // interior-LOCAL coords to the server while `inside` is set).
@@ -631,10 +631,13 @@ export const CHURCH_ALTAR = { x: 4, y: 1 };
 // to an east (se) door — plus (4,1)/(4,3) beside the shopkeeper at (4,2), so either facing works.
 // y=0 entries REPLACE back-wall segments (window/painting/lamp render as décor on a low wall).
 const INTERIOR_FURNISH = {
-  house: [ // cosy home: dining nook + dresser, bookshelf, centre rug, pantry corner (bed added separately at 2,1)
+  house: [ // cosy home: lounge (couch + wingback around a hearth rug), dining nook, bookshelf, pantry corner (bed added separately at 2,1)
     ["window", 2, 0], ["painting", 4, 0], ["lamp", 6, 0],
-    ["table", 5, 1], ["chair", 6, 1], ["chair", 5, 2], ["shelf", 7, 1],
-    ["rug", 3, 3, { big: true }], // one large oval rug spanning (3,3)-(4,3); anchored up-left so depth-sort keeps players on top
+    ["sofaext", 4, 1], ["sofa", 5, 1, { wide: true }], // plush couch along the back wall, spanning (4,1)-(5,1)
+    ["armchair", 6, 2, { color: "#4e6b3a" }],          // moss-green wingback angled off the couch
+    ["rug", 4, 2, { big: true }],                      // hearth rug spanning (4,2)-(5,2), right in front of the couch (flat, walkable)
+    ["shelf", 7, 1],
+    ["table", 2, 4], ["chair", 3, 4], ["chair", 2, 5], // dining nook by the pantry
     ["plant", 1, 3], ["crate", 1, 4], ["barrel", 1, 5],
   ],
   store: [ // general store: stocked shelves behind a teller counter line, crates + barrels of goods

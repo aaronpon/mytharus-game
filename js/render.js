@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=79";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=80";
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1011,9 +1011,9 @@ export class Renderer {
       const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
       // four corner legs (back first — painter's order), then the overhanging top; visible legs
       // under the overhang are what make it read "table", not "floating slab"
-      for (const [dx, dy] of [[-0.26, -0.26], [0.26, -0.26], [-0.26, 0.26], [0.26, 0.26]])
+      for (const [dx, dy] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]])
         this.box(cx + (dx - dy) * hw, cy + (dx + dy) * hh, z, 6, "#6e4a26", 0.11, true);
-      this.boxR(cx, cy - 6 * z, z, 0.9, 0.9, 1.6, "#a8763f", true);
+      this.boxR(cx, cy - 6 * z, z, 0.78, 0.78, 1.6, "#a8763f", true);
       return;
     }
     if (p.type === "rug") {
@@ -1126,10 +1126,51 @@ export class Renderer {
       for (const yy of [-2.5, -8.5]) { ctx.beginPath(); ctx.ellipse(cx, cy + yy * z, brx, bry, 0, 0, 7); ctx.stroke(); } // iron hoops around the seams
       return;
     }
-    if (p.type === "chair") {
+    if (p.type === "chair") { // wooden side chair / pew: four turned legs, plank seat, slatted back with a top rail
+      const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
       this._shadow(cx, cy, z, 5);
-      this.box(cx, cy, z, 5, "#6e4626", 0.4, true);            // seat (darker than the floor)
-      this.box(cx - 4 * z, cy - 7 * z, z, 7, "#7d5730", 0.3, true); // backrest offset to the rear corner -> an L silhouette, not a stack of cubes
+      for (const [dx, dy] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) // legs, back pair first
+        this.box(cx + (dx - dy) * hw, cy + (dx + dy) * hh, z, 4, "#5a3a1e", 0.08, true);
+      this.boxR(cx, cy - 4 * z, z, 0.6, 0.6, 1.5, p.color || "#8a5e34", true);              // plank seat (slight overhang past the legs)
+      // slatted backrest along the rear (up-right) edge, with a thicker top rail
+      this.boxR(cx + 0.22 * hw, cy - 0.22 * hh - 5.5 * z, z, 0.56, 0.13, 5.5, "#6e4a26", true);
+      this.boxR(cx + 0.22 * hw, cy - 0.22 * hh - 11 * z, z, 0.62, 0.16, 1.6, "#8a5e34", true); // top rail
+      return;
+    }
+    if (p.type === "armchair") { // upholstered wingback: plush seat cushion, padded arms + high rolled back over wooden feet
+      const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+      const fab = p.color || "#7a3b4a", fabHi = hexShade(fab, 1.25), wood = "#4e3018";
+      this._shadow(cx, cy, z, 7);
+      this.boxR(cx, cy, z, 0.78, 0.78, 2.2, wood, true);                                     // wooden plinth feet
+      this.boxR(cx + 0.24 * hw, cy - 0.24 * hh - 2.2 * z, z, 0.74, 0.22, 11, fab, true);     // high padded back (rear edge)
+      this.boxR(cx + 0.24 * hw, cy - 0.24 * hh - 13.2 * z, z, 0.78, 0.26, 1.6, fabHi, true); // rolled back top
+      this.boxR(cx, cy - 2.2 * z, z, 0.74, 0.74, 3, fab, true);                              // seat base
+      this.boxR(cx - 0.02 * hw, cy + 0.02 * hh - 5.2 * z, z, 0.5, 0.44, 2, fabHi, true);     // plump seat cushion
+      for (const s of [-0.3, 0.3]) {                                                          // padded arms on both gx ends
+        this.boxR(cx + s * hw, cy + s * hh - 2.2 * z, z, 0.2, 0.62, 6, fab, true);
+        this.boxR(cx + s * hw, cy + s * hh - 8.2 * z, z, 0.24, 0.66, 1.4, fabHi, true);      // arm roll
+      }
+      return;
+    }
+    if (p.type === "sofaext") return; // collision filler for the wide sofa's second tile — drawn by the anchor
+    if (p.type === "sofa") { // plush couch: wooden feet, deep seat, rolled back + arms, two cushions; {wide:true} spans this tile and the one at -gx
+      const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+      const fab = p.color || "#8a3040", fabHi = hexShade(fab, 1.28), wood = "#4e3018";
+      const W = p.wide ? 1.86 : 0.86;                       // footprint length along gx (tile units)
+      const mx = cx - (p.wide ? 0.5 : 0) * hw, my = cy - (p.wide ? 0.5 : 0) * hh; // centre of the (possibly 2-tile) footprint
+      this._shadow(mx, my, z, p.wide ? 15 : 8);
+      this.boxR(mx, my, z, W, 0.8, 2.2, wood, true);                                          // plinth feet
+      this.boxR(mx + 0.26 * hw, my - 0.26 * hh - 2.2 * z, z, W, 0.24, 9.5, fab, true);        // full-length padded back (rear edge)
+      this.boxR(mx + 0.26 * hw, my - 0.26 * hh - 11.7 * z, z, W + 0.04, 0.28, 1.6, fabHi, true); // rolled back top
+      this.boxR(mx, my - 2.2 * z, z, W, 0.78, 3, fab, true);                                  // seat base
+      const seats = p.wide ? [-0.47, 0.47] : [0];                                             // one cushion per tile
+      for (const s of seats) this.boxR(mx + s * hw, my + s * hh - 5.2 * z, z, 0.62, 0.48, 2, fabHi, true);
+      for (const s of [-(W / 2 + 0.07), W / 2 + 0.07]) {                                      // rolled arms at both ends
+        this.boxR(mx + s * hw, my + s * hh - 2.2 * z, z, 0.2, 0.66, 5.5, fab, true);
+        this.boxR(mx + s * hw, my + s * hh - 7.7 * z, z, 0.24, 0.7, 1.4, fabHi, true);
+      }
+      if (p.wide) { const s = -(W / 2 - 0.22);                                                // a throw pillow on the seat, tucked against the left arm
+        this.boxR(mx + s * hw, my + s * hh - 4.8 * z, z, 0.3, 0.36, 2.6, p.pillow || "#c9a13a", true); }
       return;
     }
     if (p.type === "cauldron") { // the apothecary's bubbling brew — iron pot, green surface, rising bubbles
