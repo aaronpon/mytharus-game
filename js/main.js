@@ -3345,6 +3345,12 @@ const MAP_NODES = { // id -> { label, col, row } on the editor grid (cols/rows a
   "desert1": { label: "Deep Dunes", col: 0, row: 2 },
 };
 const OPP = { N: "S", S: "N", E: "W", W: "E" };
+const EDGE_W = 36; // surface cross-cell edge width (tiles); segments are centred within it
+function connWidthLabel(c) { return (c.length | 0) >= EDGE_W ? "Full edge" : `${c.length | 0} blocks (centre)`; }
+function setConnWidth(c, len) { // full edge (len>=EDGE_W) or a centred segment of `len` blocks
+  const L = Math.max(1, Math.min(EDGE_W, len | 0));
+  c.length = L; c.start = L >= EDGE_W ? 0 : Math.floor((EDGE_W - L) / 2);
+}
 function sideBetween(aNode, bNode) { // which side of A faces B (by grid position), or null if not orthogonally aligned
   const dc = bNode.col - aNode.col, dr = bNode.row - aNode.row;
   if (dc === 0 && dr < 0) return "N"; if (dc === 0 && dr > 0) return "S";
@@ -3396,7 +3402,8 @@ function renderMapLinks() {
       <svg width="${W}" height="${H}" style="position:absolute;inset:0;pointer-events:none">${lines}</svg>
       ${nodes}
     </div>
-    <div style="padding:6px 16px 4px;color:#9a8f76;font-size:12px;line-height:1.5">Select a map, then click an arrow to link its neighbour — or drag one map onto another. Click a green line's map pair to unlink.</div>
+    <div style="padding:6px 16px 4px;color:#9a8f76;font-size:12px;line-height:1.5">Select a map, then click an arrow to link its neighbour — or drag one map onto another. Set each link's width below.</div>
+    <div id="ml-list" style="max-height:150px;overflow-y:auto;padding:2px 12px 6px">${mapConnections.map((c, i) => `<div class="ml-row" style="display:flex;align-items:center;gap:8px;padding:5px 4px;border-bottom:1px solid #2a251c"><span style="flex:1;color:#e8efcf;font-size:12px">${(MAP_NODES[c.a] || {}).label || c.a} <span style="color:#7fd06a">↔</span> ${(MAP_NODES[c.b] || {}).label || c.b}</span><select data-ci="${i}" class="ml-width" style="background:#14160f;border:1px solid #5a4a2c;color:#e8dcc0;border-radius:5px;padding:3px 5px;font-family:inherit;font-size:11px">${[["Full edge", EDGE_W], ["8 blocks", 8], ["6 blocks", 6], ["4 blocks", 4], ["2 blocks", 2]].map(([lbl, v]) => `<option value="${v}"${(c.length | 0) === v || (v === EDGE_W && (c.length | 0) >= EDGE_W) ? " selected" : ""}>${lbl}</option>`).join("")}</select><button data-rm="${i}" style="background:#3a201c;border:1px solid #6a3a2c;color:#e08a6a;border-radius:5px;padding:2px 8px;cursor:pointer;font-family:inherit">✕</button></div>`).join("") || '<div style="color:#7e8570;font-size:12px;padding:6px 4px">No connections yet — link some maps above.</div>'}</div>
     <div style="display:flex;gap:8px;padding:10px 16px 14px"><button id="ml-save" style="flex:1;padding:10px;font-family:inherit;font-weight:700;background:linear-gradient(#3fd07a,#2fae63);color:#06351c;border:none;border-radius:8px;cursor:pointer">Save connections</button><button id="ml-reset" style="padding:10px 14px;font-family:inherit;background:#2a251c;color:#cbbf9c;border:1px solid #5a4a2c;border-radius:8px;cursor:pointer">Revert</button></div>
   </div>`;
   mapLinksEl.querySelector("#ml-close").onclick = () => { mapLinksEl.style.display = "none"; };
@@ -3409,6 +3416,8 @@ function renderMapLinks() {
     el.addEventListener("dragover", (e) => e.preventDefault());
     el.addEventListener("drop", (e) => { e.preventDefault(); const from = (e.dataTransfer && e.dataTransfer.getData("text/plain")) || ""; if (from && from !== id) addConn(from, id); });
   });
+  mapLinksEl.querySelectorAll(".ml-width").forEach((sel) => { sel.onchange = () => { const c = mapConnections[+sel.dataset.ci]; if (c) { setConnWidth(c, +sel.value); flash("Width: " + connWidthLabel(c)); } }; });
+  mapLinksEl.querySelectorAll("[data-rm]").forEach((b) => { b.onclick = () => { mapConnections.splice(+b.dataset.rm, 1); renderMapLinks(); }; });
   mapLinksEl.querySelectorAll(".ml-arrow").forEach((b) => { b.onclick = (e) => {
     e.stopPropagation();
     if (!mapLinkSel) return;
