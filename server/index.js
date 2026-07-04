@@ -154,6 +154,7 @@ function mergeMutations(mut, { live = false, shrink = false } = {}) {
       NPC_ADDED = NPC_ADDED.filter((x) => x !== n);
       WORLD.removeNpc(n.x, n.y); ev.push(["npcedit", { remove: true, x: n.x, y: n.y }]);
     }
+    reconcileNpcs(); // removals authoritative over stale same-tile additions
   }
   return ev;
 }
@@ -164,7 +165,11 @@ TILE_OVERRIDES = BAKED.tiles.map((o) => ({ ...o }));
 BUILD_OVERRIDES = BAKED.buildings.map((o) => ({ ...o }));
 REMOVED = BAKED.removed.map((o) => ({ ...o }));
 NPC_ADDED = BAKED.npcs.map((o) => ({ ...o }));
+function reconcileNpcs() { // removals win over same-tile additions (heals stale add+remove conflicts)
+  NPC_ADDED = NPC_ADDED.filter((n) => !REMOVED.some((r) => r.t === "npc" && r.x === n.x && r.y === n.y));
+}
 function applyWorldOverrides() {
+  reconcileNpcs(); // a baked add+remove at the same tile must resolve to REMOVED (was re-adding Doran in the Wilderness)
   for (const b of BUILD_OVERRIDES) WORLD.addBuilding(b);
   for (const r of REMOVED) { if (r.t === "npc") WORLD.removeNpc(r.x, r.y); else WORLD.removeBuilding(r.x, r.y); } // re-apply core deletions
   for (const n of NPC_ADDED) WORLD.addNpc(n.x, n.y, n.key); // re-place admin NPCs
@@ -1117,6 +1122,7 @@ class MytharusRoom extends Room {
       }
       const npcKey = String(m.npc || "");
       if (!WORLD.addNpc(x, y, npcKey)) return;                                   // unknown roster key -> reject
+      REMOVED = REMOVED.filter((r) => !(r.t === "npc" && r.x === x && r.y === y)); // clear a stale removal so this add sticks
       NPC_ADDED.push({ x, y, key: npcKey });
       persistOverrides();
       this.broadcast("npcedit", { add: true, x, y, key: npcKey });
