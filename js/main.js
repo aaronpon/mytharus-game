@@ -563,9 +563,7 @@ function potionDef(key) { // hotbar potion key ("potion:strength") -> { count, w
   const which = key.slice(7), item = POTION_ITEMS[which];
   if (!item) return null;
   const label = { strength: "Strength Potion", regen: "Regen Potion", health: "Health Potion", speed: "Speed Potion", antifire: "Antifire Potion" }[which];
-  const ico = item === "antifirePotion"
-    ? '<span style="display:inline-block;width:20px;height:20px;border-radius:50%;background:#e06a2a;box-shadow:inset -3px -4px 6px rgba(0,0,0,.4),inset 2px 3px 5px rgba(255,255,255,.28),0 0 0 1px rgba(0,0,0,.35);vertical-align:middle"></span>' // no PNG yet -> swatch (same as the backpack)
-    : `<img src="img/items/${item}.png?v=78" width="22" height="22" style="border-radius:4px" alt="${label}">`; // same PNG as inventory/GE, sized for the hotbar
+  const ico = `<img src="img/items/${item}.png?v=78" width="22" height="22" style="border-radius:4px" alt="${label}">`; // same PNG as inventory/GE, sized for the hotbar (antifire has a PNG now too)
   return { which, item, count: () => inv[item] || 0, label, ico };
 }
 // the usable (owned) tools currently in the bar — for number keys / scroll / first-owned selection
@@ -2898,11 +2896,11 @@ const MAT_META = {
   bones: { ico: MAT_IMG("bones", "Bones"), name: "Bones" }, bond: { ico: MAT_IMG("bond", "Bond"), name: "Bond" },
   strengthPotion: { ico: MAT_IMG("strengthPotion", "Strength Potion"), name: "Strength Potion" }, regenPotion: { ico: MAT_IMG("regenPotion", "Regen Potion"), name: "Regen Potion" },
   healthPotion: { ico: MAT_IMG("healthPotion", "Health Potion"), name: "Health Potion" }, speedPotion: { ico: MAT_IMG("speedPotion", "Speed Potion"), name: "Speed Potion" },
-  antifirePotion: { ico: MAT_DOT("#e06a2a"), name: "Antifire Potion" }, // crafted at the Potions Master (2 ember + 1 venom + 🪙80); no PNG yet -> swatch icon
-  // mob-drop items (no PNG yet): rounded color-swatch icons in the spec colors (MAT_COLOR)
-  silk: { ico: MAT_DOT("#e8e4d0"), name: "Silk" }, pelt: { ico: MAT_DOT("#cfd8de"), name: "Yeti Pelt" },
-  venom: { ico: MAT_DOT("#7aa83a"), name: "Venom Sac" }, ember: { ico: MAT_DOT("#f08030"), name: "Ember" },
-  ankh: { ico: MAT_DOT("#e8c33a"), name: "Golden Ankh" }, obsidian: { ico: MAT_DOT("#2a2630"), name: "Obsidian Shard" },
+  antifirePotion: { ico: MAT_IMG("antifirePotion", "Antifire Potion"), name: "Antifire Potion" }, // crafted at the Potions Master (2 ember + 1 venom + 🪙80)
+  // mob-drop items — low-poly PNGs (placeholders from scripts/gen-item-placeholders.py; rerun scripts/gen-item-icons.py with Vertex access for AI renders)
+  silk: { ico: MAT_IMG("silk", "Silk"), name: "Silk" }, pelt: { ico: MAT_IMG("pelt", "Yeti Pelt"), name: "Yeti Pelt" },
+  venom: { ico: MAT_IMG("venom", "Venom Sac"), name: "Venom Sac" }, ember: { ico: MAT_IMG("ember", "Ember"), name: "Ember" },
+  ankh: { ico: MAT_IMG("ankh", "Golden Ankh"), name: "Golden Ankh" }, obsidian: { ico: MAT_IMG("obsidian", "Obsidian Shard"), name: "Obsidian Shard" },
 };
 function itemMeta(id) {
   id = String(id);
