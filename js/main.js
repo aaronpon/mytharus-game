@@ -1163,8 +1163,10 @@ function checkDoor() {
     if (clientMap === "2_1" && px >= eb.x1 - 2 && inDeepGateY(eb, py)) { caveReturn = { map: "2_1", x: eb.x1 - 3, y: py }; enterDeep("grass", 1); return; }
   } else if (activeInterior) {
     if (activeInterior.isDeep) {
-      if (activeInterior.deeper && py === activeInterior.deeper.y) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // walk to the deep edge ROW (any x) -> descend
-      if (py === activeInterior.exit.y) { deepBack(); return; } // walk to the shallow edge ROW (any x) -> back up
+      const onDeep = activeInterior.deeper && (activeInterior.axis === "h" ? px === activeInterior.deeper.x : py === activeInterior.deeper.y);
+      const onBack = activeInterior.axis === "h" ? px === activeInterior.exit.x : py === activeInterior.exit.y;
+      if (onDeep) { enterDeep(activeInterior.deepKind, activeInterior.deepLevel + 1); return; } // walk to the deep edge (anywhere along it) -> descend
+      if (onBack) { deepBack(); return; } // walk to the shallow edge -> back up
       return;
     }
     if (px === activeInterior.exit.x && py === activeInterior.exit.y) { if (activeInterior.isCave) exitCave(); else exitHouse(); }
@@ -1203,7 +1205,7 @@ function deepReachable(ai) { // can the player walk from the spawn to the deeper
     const [x, y] = q.pop(), k = x + "," + y;
     if (seen.has(k) || x < 0 || y < 0 || x >= ai.w || y >= ai.h || ai.isSolid(x, y)) continue;
     seen.add(k);
-    if (y === ai.deeper.y) return true;
+    if (ai.axis === "h" ? x === ai.deeper.x : y === ai.deeper.y) return true;
     q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
   }
   return false;
@@ -1218,7 +1220,8 @@ function enterDeep(kind, level, arriveDeeper) {
   const dw = makeDeepMap(kind, level);
   activeInterior = dw; inside = true; activeWorld = dw;
   const s = (arriveDeeper && dw.arriveDeep) ? dw.arriveDeep : dw.spawnInside; // climbing back UP -> arrive 1 tile inside the deep edge (no instant re-descend)
-  placePlayer(s.x, s.y); player.facing = (dw.deeper ? dw.deeper.y > s.y : (dw.exit && dw.exit.y < s.y)) ? 0 : 3; // face the deeper edge (away from the back edge at the bottom level) — geometric, so it holds for every chain
+  placePlayer(s.x, s.y);
+  player.facing = dw.axis === "h" ? ((dw.deeper ? dw.deeper.x > s.x : (dw.exit && dw.exit.x < s.x)) ? 2 : 1) : ((dw.deeper ? dw.deeper.y > s.y : (dw.exit && dw.exit.y < s.y)) ? 0 : 3); // face toward the deeper edge (or away from the back edge at the bottom level) — geometric, holds for every chain + axis
   if (net.connected) net.switchMap(kind + level, s.x, s.y, { combat: combatLevel() }); // client pre-gate only; the server re-checks AUTHORITATIVELY from the account's own skills (this claim is ignored)
   playSfx("door"); env.secFlash = 0.6; flash((MAP_NAMES[kind + level] || "Deeper") + " — watch yourself");
 }
@@ -1590,13 +1593,22 @@ function update(dt) {
   env.exits = null;
   if (inside) {
     env.clip = null; env.mapExits = null; // interiors fill the screen
-    if (activeInterior && activeInterior.isDeep) { // deep Wilderness/Dunes: floor arrows along the deeper + back edge rows (edge-to-edge crossings)
-      // derive the arrow directions from the map GEOMETRY (deeper/back are y-rows for every chain): deeper edge in the lower half -> "s" (desert-style); at the bottom level (deeper null) infer from the back edge instead
-      const di = activeInterior, dSouth = di.deeper ? di.deeper.y > di.h / 2 : (di.exit && di.exit.y < di.h / 2);
-      const ddir = dSouth ? "s" : "n", bdir = dSouth ? "n" : "s";
+    if (activeInterior && activeInterior.isDeep) { // deep chains: floor arrows along the deeper + back crossing edges
+      // derive arrow directions from the map GEOMETRY + axis: vertical chains cross top<->bottom (n/s),
+      // horizontal chains (Greenwood E / Frost W) cross left<->right (e/w). At the bottom level (deeper null) infer from the back edge.
+      const di = activeInterior;
       env.mapExits = [];
-      if (di.deeper) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.deeper.y, dir: ddir });
-      if (di.exit) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.exit.y, dir: bdir });
+      if (di.axis === "h") {
+        const dEast = di.deeper ? di.deeper.x > di.w / 2 : (di.exit && di.exit.x < di.w / 2);
+        const ddir = dEast ? "e" : "w", bdir = dEast ? "w" : "e";
+        if (di.deeper) for (let y = 1; y < di.h - 1; y++) env.mapExits.push({ gx: di.deeper.x, gy: y, dir: ddir });
+        if (di.exit) for (let y = 1; y < di.h - 1; y++) env.mapExits.push({ gx: di.exit.x, gy: y, dir: bdir });
+      } else {
+        const dSouth = di.deeper ? di.deeper.y > di.h / 2 : (di.exit && di.exit.y < di.h / 2);
+        const ddir = dSouth ? "s" : "n", bdir = dSouth ? "n" : "s";
+        if (di.deeper) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.deeper.y, dir: ddir });
+        if (di.exit) for (let x = 1; x < di.w - 1; x++) env.mapExits.push({ gx: x, gy: di.exit.y, dir: bdir });
+      }
     }
   } else {
     const mid = mapIdAt(player.gx, player.gy); // the cell we're standing in (teleport keeps it in sync)
@@ -3715,10 +3727,12 @@ function renderShop() {
       `<div style="text-align:center;color:var(--ui-dim);font-size:11px;padding:7px 2px 2px">🔥 Antifire is crafted: 2× Ember + 1× Venom + $80 · halves demon &amp; dragonfire for 60s</div>`;
   } else {
     const fLvl = lvl("farming");
-    const buy = SEED_ORDER.map((c) => { // level chip on each seed; locked ones dim (you can still buy — planting is the gate, like RS)
+    // sorted by Farming level (ties by seed price) with a corner level badge — green when plantable,
+    // red when locked. Locked seeds dim but stay buyable (planting is the gate, like RS).
+    const seedOrder = [...SEED_ORDER].sort((a, b) => ((CROPS[a].lvl || 1) - (CROPS[b].lvl || 1)) || (CROPS[a].seed - CROPS[b].seed));
+    const buy = seedOrder.map((c) => {
       const need = CROPS[c].lvl || 1, locked = fLvl < need;
-      const nm = CROPS[c].name + ` seed <span style="color:${locked ? "#c96a4a" : "#8a9a6a"};font-size:9px;font-weight:700">Lv ${need}</span>`;
-      return shopCell(CROP_ICO[c], nm, "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"${locked ? ` style="opacity:.55" title="Needs Farming level ${need} to plant"` : ""}`);
+      return `<div class="inv-item clickable" data-act="buy" data-id="${c}"${locked ? ' style="opacity:.6"' : ""} title="${CROPS[c].name} seed — plant at Farming ${need}"><div class="lvl-badge${locked ? " lk" : ""}">Lv ${need}</div><div class="ii-ico">${CROP_ICO[c]}</div><div class="ii-qty">BUY</div><div class="ii-name">${CROPS[c].name} seed</div><div class="ii-price">$${CROPS[c].seed}</div></div>`;
     }).join("");
     buyHtml = `<div class="inv-section-title">Buy — Seeds${dim("tap to buy one")}</div><div class="inv-grid">${buy}</div>`;
   }
