@@ -1140,17 +1140,18 @@ export class Renderer {
     if (p.type === "armchair") { // upholstered wingback: plush seat cushion, padded arms + high rolled back over wooden feet
       const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
       const fab = p.color || "#7a3b4a", fabHi = hexShade(fab, 1.25), wood = "#4e3018";
-      // every part nests INSIDE the 0.78-tile plinth so nothing overhangs (alignment)
+      // proportions matter more than parts here: LOW seat, arms a step higher, and a TALL, THIN
+      // back — a thick low back presents a wide top face that reads as a second seat platform
       this._shadow(cx, cy, z, 7);
-      this.boxR(cx, cy, z, 0.78, 0.78, 2.2, wood, true);                                     // wooden plinth feet
-      this.boxR(cx, cy - 2.2 * z, z, 0.74, 0.74, 3, fab, true);                              // seat base
-      this.boxR(cx + 0.27 * hw, cy - 0.27 * hh - 2.2 * z, z, 0.74, 0.2, 11, fab, true);      // high padded back, flush with the rear edge
-      this.boxR(cx + 0.27 * hw, cy - 0.27 * hh - 13.2 * z, z, 0.74, 0.22, 1.5, fabHi, true); // rolled back top (same width — no lip)
-      for (const s of [-0.28, 0.28]) {                                                        // padded arms, flush with the plinth ends
-        this.boxR(cx + s * hw, cy + s * hh - 2.2 * z, z, 0.2, 0.6, 6, fab, true);
-        this.boxR(cx + s * hw, cy + s * hh - 8.2 * z, z, 0.2, 0.6, 1.4, fabHi, true);        // arm roll (same footprint as the arm)
+      this.boxR(cx, cy, z, 0.78, 0.78, 1.2, wood, true);                                      // slim wooden plinth
+      this.boxR(cx, cy - 1.2 * z, z, 0.74, 0.74, 2.4, fab, true);                             // low seat base
+      this.boxR(cx - 0.04 * hw, cy + 0.04 * hh - 3.6 * z, z, 0.42, 0.42, 1.6, fabHi, true);   // seat cushion
+      for (const s of [-0.28, 0.28]) {                                                         // arms: one step above the seat
+        this.boxR(cx + s * hw, cy + s * hh - 1.2 * z, z, 0.18, 0.58, 6.3, fab, true);
+        this.boxR(cx + s * hw, cy + s * hh - 7.5 * z, z, 0.18, 0.58, 1.2, fabHi, true);       // arm roll
       }
-      this.boxR(cx - 0.03 * hw, cy + 0.03 * hh - 5.2 * z, z, 0.34, 0.4, 2.2, fabHi, true);   // plump seat cushion between the arms
+      this.boxR(cx + 0.3 * hw, cy - 0.3 * hh - 1.2 * z, z, 0.74, 0.13, 11.2, fab, true);      // tall THIN wingback, flush with the rear edge
+      this.boxR(cx + 0.3 * hw, cy - 0.3 * hh - 12.4 * z, z, 0.74, 0.15, 1.2, fabHi, true);    // slim rolled top
       return;
     }
     if (p.type === "sofaext") return; // collision filler for the wide sofa's second tile — drawn by the anchor
@@ -1161,21 +1162,23 @@ export class Renderer {
       const mx = cx - (p.wide ? 0.5 : 0) * hw, my = cy - (p.wide ? 0.5 : 0) * hh; // centre of the (possibly 2-tile) footprint
       // geometry nests INSIDE the W×0.8 plinth: arms flush with the ends, back between the arms,
       // cushions between the arms — nothing overhangs the base (alignment)
-      const armW = 0.22, armC = W / 2 - armW / 2;           // arm centres, flush with the plinth ends
+      const armW = 0.2, armC = W / 2 - armW / 2;            // arm centres, flush with the plinth ends
+      // proportions: LOW seat, arms a step higher, TALL THIN back — a thick low back presents a
+      // wide top face that reads as a second row of seats
       this._shadow(mx, my, z, p.wide ? 15 : 8);
-      this.boxR(mx, my, z, W, 0.8, 2.2, wood, true);                                          // plinth feet
-      this.boxR(mx, my - 2.2 * z, z, W, 0.78, 3, fab, true);                                  // seat base
-      const backW = W - 2 * armW;                                                             // back spans between the arms
-      this.boxR(mx + 0.28 * hw, my - 0.28 * hh - 2.2 * z, z, backW, 0.2, 9.5, fab, true);     // padded back, flush with the rear edge
-      this.boxR(mx + 0.28 * hw, my - 0.28 * hh - 11.7 * z, z, backW, 0.22, 1.5, fabHi, true); // rolled back top (same width — no lip)
-      for (const s of [-armC, armC]) {                                                        // rolled arms, flush with the ends
-        this.boxR(mx + s * hw, my + s * hh - 2.2 * z, z, armW, 0.74, 5.5, fab, true);
-        this.boxR(mx + s * hw, my + s * hh - 7.7 * z, z, armW, 0.74, 1.4, fabHi, true);       // arm roll (same footprint as the arm)
-      }
+      this.boxR(mx, my, z, W, 0.8, 1.2, wood, true);                                          // slim wooden plinth
+      this.boxR(mx, my - 1.2 * z, z, W, 0.76, 2.4, fab, true);                                // low seat base
       const inner = W / 2 - armW, seats = p.wide ? [-inner / 2, inner / 2] : [0];             // cushions split the span between the arms
-      for (const s of seats) this.boxR(mx + s * hw, my + s * hh - 5.2 * z, z, inner - 0.06, 0.42, 2, fabHi, true);
-      if (p.wide) { const s = -(inner - 0.2);                                                 // a throw pillow on the seat, against the left arm
-        this.boxR(mx + s * hw, my + s * hh - 6 * z, z, 0.28, 0.34, 2.4, p.pillow || "#c9a13a", true); }
+      for (const s of seats) this.boxR(mx + s * hw, my + s * hh + 0.04 * hh - 3.6 * z, z, inner - 0.05, 0.4, 1.6, fabHi, true);
+      for (const s of [-armC, armC]) {                                                        // rolled arms, flush with the ends
+        this.boxR(mx + s * hw, my + s * hh - 1.2 * z, z, armW, 0.68, 5.8, fab, true);
+        this.boxR(mx + s * hw, my + s * hh - 7 * z, z, armW, 0.68, 1.2, fabHi, true);         // arm roll
+      }
+      const backW = W - 2 * armW;                                                             // back spans between the arms
+      this.boxR(mx + 0.31 * hw, my - 0.31 * hh - 1.2 * z, z, backW, 0.13, 10.6, fab, true);   // tall THIN padded back, flush with the rear edge
+      this.boxR(mx + 0.31 * hw, my - 0.31 * hh - 11.8 * z, z, backW, 0.15, 1.2, fabHi, true); // slim rolled top
+      if (p.wide) { const s = -(inner - 0.18);                                                // a throw pillow on the seat, against the left arm
+        this.boxR(mx + s * hw, my + s * hh - 5.2 * z, z, 0.26, 0.3, 2.2, p.pillow || "#c9a13a", true); }
       return;
     }
     if (p.type === "cauldron") { // the apothecary's bubbling brew — iron pot, green surface, rising bubbles
