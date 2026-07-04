@@ -496,7 +496,7 @@ canvas#game {
 
 /* ---------- Touch controls (mobile only) ---------- */
 #touch-zoom, #touch-actions { position: absolute; display: none; gap: 10px; z-index: 5; }
-body.touch #touch-zoom, body.touch #touch-actions { display: flex; }
+body.touch #touch-actions { display: flex; } /* zoom +/- buttons stay hidden — pinch-to-zoom covers it */
 #touch-zoom { top: 64px; right: 12px; flex-direction: column; }
 #touch-actions { bottom: 84px; right: 14px; align-items: center; }
 
