@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=125";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=121";
+import { Renderer } from "./render.js?v=122";
 import { Net } from "./net.js?v=119";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -27,6 +27,7 @@ let activeWorld = world;   // swaps to an interior while indoors
 let inside = false;
 let caveReturn = null;     // where to drop the player when they leave the mine
 let returnPos = null; // where to drop the player when they leave an interior
+const COIN = '<img class="coin-ico" src="img/ui/coin.svg?v=1" alt="coin">'; // low-poly gold coin for panel/DOM text (the 🪙 emoji renders as a flat silver coin on some platforms)
 const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", apothecary: "Apothecary", church: "Temple", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" }; // "church" stays the INTERNAL model key (placed buildings persist it in the DB) — only the display name is Temple
 // ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
@@ -2320,7 +2321,7 @@ function showDashboard(name, token) {
   let loginStr = "First visit — welcome!";
   try { if (prevLogin) loginStr = new Date(prevLogin).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); } catch { /* ignore */ }
   // inventory preview from the SAVE (the dashboard shows before the game/live inv loads)
-  const ITEMS = [["money", "🪙"], ...["gold", "wood", "stone", "coal", "iron", "berry", "meat", "flint", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"].map((k) => [k, itemMeta(k).ico])]; // money=coins; rest via the central itemMeta registry
+  const ITEMS = [["money", COIN], ...["gold", "wood", "stone", "coal", "iron", "berry", "meat", "flint", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"].map((k) => [k, itemMeta(k).ico])]; // money=coins; rest via the central itemMeta registry
   const sumv = (o) => o ? Object.values(o).reduce((a, b) => a + (b || 0), 0) : 0;
   let items = ITEMS.map(([k, ic]) => ({ ic, n: Math.floor(d[k] || 0) })).filter((x) => x.n > 0);
   if (sumv(d.fish)) items.push({ ic: "🐟", n: sumv(d.fish) });
@@ -2706,7 +2707,7 @@ function renderInventory() {
   for (const st of overflow) { let f = slots.indexOf(null); if (f < 0) { f = slots.length; slots.push(null); } slots[f] = st; }
   invSlots = slots.map((st) => st ? st.key : null);
   const grid = slots.map((st, i) => st ? st.html.replace('class="inv-item', `data-slot="${i}" class="inv-item`) : `<div class="inv-item bag empty-cell" data-slot="${i}"></div>`).join("");
-  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">🪙 ${(inv.money || 0).toLocaleString()}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${inv.bankCoins.toLocaleString()}</span>` : ""}</div>`;
+  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${COIN} ${(inv.money || 0).toLocaleString()}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${inv.bankCoins.toLocaleString()}</span>` : ""}</div>`;
   invBody.innerHTML = coinHdr + equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
@@ -2869,13 +2870,13 @@ const geCatOf = (it) => (GE_CATS.find((c) => c.match(it)) || GE_CATS[0]); // whi
 const geFmt = (n) => { n = Math.round(n || 0); if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M"; if (n >= 1e4) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K"; return n.toLocaleString(); };
 function refreshMarketCoins() {
   const c = net.selfCoins();
-  marketCoinsEl.textContent = "🪙 " + (typeof c === "number" ? c : 0);
+  marketCoinsEl.innerHTML = COIN + " " + (typeof c === "number" ? c : 0);
 }
 function geBoxHas() { const b = geMine.box || {}; return (b.coins | 0) > 0 || Object.keys(b.items || {}).some((k) => b.items[k] > 0); }
 function geSyncTotal() { // live total = qty × price, updated without a full re-render (keeps input focus)
   const q = Math.floor(Number((marketBody.querySelector("#ge-qty") || {}).value) || 0);
   const pr = Math.floor(Number((marketBody.querySelector("#ge-price") || {}).value) || 0);
-  const t = marketBody.querySelector("#ge-total"); if (t) t.textContent = "Total: 🪙" + (q * pr).toLocaleString();
+  const t = marketBody.querySelector("#ge-total"); if (t) t.innerHTML = "Total: " + COIN + (q * pr).toLocaleString();
 }
 function geSideBar() { // left rail: category browse + My Orders
   return `<div class="ge-side">
@@ -2890,11 +2891,10 @@ function geGridHtml(catId) { // a category's items as a card grid (icon, guide p
   const q = geSearch.trim().toLowerCase();
   const items = GE_ITEMS.filter(cat.match).filter((it) => !q || itemMeta(it).name.toLowerCase().includes(q));
   const cards = items.map((it) => {
-    const p = gePrices[it] || {}, guide = p.guide || 0;
+    const p = gePrices[it] || {};
     return `<div class="ge-card" data-item="${it}">
       <div class="ge-ico">${itemMeta(it).ico}</div>
       <div class="ge-nm">${itemMeta(it).name}</div><div class="ge-ty">${cat.type}</div>
-      <div class="ge-pr">🪙${guide ? geFmt(guide) : "—"}</div>
       <div class="ge-bs"><span>Buy <b>${p.buy ? geFmt(p.buy) : "—"}</b></span><span>Sell <b>${p.sell ? geFmt(p.sell) : "—"}</b></span></div>
       <div class="ge-acts"><button class="ge-cbuy" data-item="${it}" data-cside="buy">BUY</button><button class="ge-csell" data-item="${it}" data-cside="sell">SELL</button></div>
     </div>`;
@@ -2907,19 +2907,19 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
   const sideBtn = (s, lbl, bg) => `<button class="mk-act" data-side="${s}" style="flex:1;${geSide === s ? "background:" + bg : "opacity:.5"}">${lbl}</button>`;
   const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}" style="padding:5px 8px;font-size:12px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:4px;cursor:pointer">${lbl}</button>`;
   const obRow = (label, list, col) => (list && list.length)
-    ? `<div class="mk-sub" style="margin:1px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="use 🪙${o.price}" style="padding:3px 6px;font-size:11px;margin:1px 1px 0 0">🪙${geFmt(o.price)}<span style="opacity:.55"> ×${o.qty}</span></button>`).join("")}</div>`
+    ? `<div class="mk-sub" style="margin:1px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="use 🪙${o.price}" style="padding:3px 6px;font-size:11px;margin:1px 1px 0 0">${COIN}${geFmt(o.price)}<span style="opacity:.55"> ×${o.qty}</span></button>`).join("")}</div>`
     : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
-  const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => "🪙" + geFmt(t.price)).join(", ")}</div>` : "";
+  const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => COIN + geFmt(t.price)).join(", ")}</div>` : "";
   const bookHtml = `<div style="background:rgba(20,18,10,.5);border:1px solid #4a4026;border-radius:6px;padding:6px 7px;margin:8px 0"><div class="mk-sub" style="color:#f3c63a;margin-bottom:2px">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
   return `<div class="ge-detail">
-    <div class="ge-dhead"><button class="mk-act" data-act="back" style="padding:6px 10px">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide 🪙${geFmt(guide)}</span></div>
+    <div class="ge-dhead"><button class="mk-act" data-act="back" style="padding:6px 10px">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${COIN}${geFmt(guide)}</span></div>
     <div style="display:flex;gap:6px;margin-bottom:8px">${sideBtn("buy", "Buy", "#2c6c38")}${sideBtn("sell", "Sell", "#8a3a2a")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
     <div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><input id="ge-qty" type="number" min="1" value="1" style="width:74px;padding:6px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
-    <div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide 🪙${geFmt(guide)}</span></div>
+    <div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide ${COIN}${geFmt(guide)}</span></div>
     <div style="display:flex;gap:4px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px;padding:6px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
     ${bookHtml}
-    <div id="ge-total" style="text-align:center;font-weight:700;color:#f3c63a;margin:8px 0">Total: 🪙${(guide || 50).toLocaleString()}</div>
+    <div id="ge-total" style="text-align:center;font-weight:700;color:#f3c63a;margin:8px 0">Total: ${COIN}${(guide || 50).toLocaleString()}</div>
     <button class="mk-act" data-act="confirm" style="width:100%;padding:10px;background:${geSide === "buy" ? "#2c6c38" : "#8a3a2a"};font-weight:700">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>
   </div>`;
 }
@@ -2930,14 +2930,14 @@ function geMineHtml() { // My Offers — the 6 escrow slots + collection box
     const o = orders[i];
     if (o) {
       const pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
-      slots += `<div class="ge-slot" style="border:1px solid #5a4a2c;border-radius:7px;padding:7px;background:rgba(40,34,22,.5);position:relative"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ 🪙${o.price} · ${pct}%</span></div></div><button class="mk-act danger" data-act="cancel" data-id="${o.id}" style="position:absolute;top:5px;right:5px;padding:1px 7px">✕</button></div>`;
+      slots += `<div class="ge-slot" style="border:1px solid #5a4a2c;border-radius:7px;padding:7px;background:rgba(40,34,22,.5);position:relative"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price} · ${pct}%</span></div></div><button class="mk-act danger" data-act="cancel" data-id="${o.id}" style="position:absolute;top:5px;right:5px;padding:1px 7px">✕</button></div>`;
     } else {
       slots += `<div class="ge-slot empty" data-act="new" style="border:1px dashed #6a5a38;border-radius:7px;padding:7px;background:rgba(40,34,22,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;cursor:pointer;color:#8a7a4a"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
     }
   }
   const box = geMine.box || { coins: 0, items: {} };
   const its = Object.keys(box.items || {}).filter((k) => box.items[k] > 0).map((k) => `${box.items[k]}× ${itemMeta(k).name}`).join(", ");
-  const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? "🪙" + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
+  const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? COIN + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
   return `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${orders.length}/${GE_SLOTS} slots</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${slots}</div>
     <div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${boxStr}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect</button>` : ""}</div>`;
@@ -3876,7 +3876,7 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
   const cbtn = (op, a) => `<button data-cop="${op}" data-cn="${a}" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">${a === "All" ? "All" : a >= 1000 ? a / 1000 + "k" : a}</button>`;
   const coinRow =
     `<div style="background:rgba(40,34,22,.6);border:1px solid #5a4a2c;border-radius:8px;padding:8px 10px;margin-bottom:8px;text-align:center">` +
-    `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">🪙 Carried <b>${cc.toLocaleString()}</b> &nbsp;·&nbsp; 🏦 Banked <b>${bc.toLocaleString()}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
+    `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">${COIN} Carried <b>${cc.toLocaleString()}</b> &nbsp;·&nbsp; 🏦 Banked <b>${bc.toLocaleString()}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
     `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span></div></div>`;
   bankBody.innerHTML =
     `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it. Saved server-side.</div>` +

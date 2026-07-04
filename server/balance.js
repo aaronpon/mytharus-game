@@ -36,6 +36,22 @@ export const BALANCE = {
 
   // ---- HP restored by eating food (client mirrors these in js/main.js eat()) ----
   foodHeal: { cookedFish: 42, cookedMeat: 48, produce: 22, berry: 12 },
+
+  // ---- Gathering throughput (OSRS-style) — action time PER RESOURCE, in ms. -------------
+  // In RuneScape you fail most swings on high-value nodes at low level; the net effect is that
+  // a gold ore takes far longer per success than a log. We model that failure-rate directly as
+  // a per-resource action time, so effective XP/hr lands in RS territory (~40–60k/hr) and 99
+  // takes MONTHS — without random, test-flaky "misses". Common wood/stone stay at the 1s floor
+  // (their brakes are low XP + node depletion); ores + fishing take longer. Tune freely.
+  gather: {
+    cooldownMs: { wood: 1000, stone: 1000, berry: 1000, iron: 2500, coal: 3000, gold: 4000, fish: 2500 },
+  },
+  // ---- Cooking throughput: a per-cook action time. Cooking had NO cooldown at all (a free XP
+  // faucet — you could cook a full inventory instantly). 1.5s/cook caps it to ~30k XP/hr. -------
+  cook: { cooldownMs: 1500 },
+  // ---- Mob → player damage scalar. Mobs were hitting too hard relative to the 100 HP pool vs
+  // RuneScape; 0.5 halves incoming PvE damage. (Per-mob dmg still lives in js/mobtypes.js.) ------
+  combat: { mobDmgScale: 0.5 },
 };
 
 // Combat XP for a mob kill (a per-mob override in mobXp beats the xpPerHp rate).

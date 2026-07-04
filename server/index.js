@@ -657,6 +657,8 @@ class MytharusRoom extends Room {
     // world is server-owned (phase 3 can verify a real tree/crop/fish exists), these are
     // additionally cooldown-limited so they can't be spammed to mint items.
     this.srcAt = new Map();
+    this.srcCd = new Map();  // acct -> ms the LAST gather/fish action must "cost" before the next (per-resource: ore/fish take longer — OSRS-style throughput)
+    this.cookAt = new Map(); // acct -> last cook ts (cooking now has an action time; was an unlimited XP faucet)
     // gather/fish cooldown keyed by ACCOUNT (not sessionId) so a reconnect — which mints a fresh
     // sessionId — can't reset it and out-run GATHER_COOLDOWN_MS; guests fall back to their session.
     const srcKey = (client) => this.acctKeys.get(client.sessionId) || client.sessionId;
@@ -674,6 +676,7 @@ class MytharusRoom extends Room {
     // rock/bush) sits next to the player, grants a SERVER-decided yield, and depletes it
     // (regrows on a timer) — so gathering can't be spammed or conjured from thin air.
     const NODE_REGROW = { tree: 280000, rock: 240000, bush: 150000 };
+    const cdOf = (r) => (BALANCE.gather && BALANCE.gather.cooldownMs && BALANCE.gather.cooldownMs[r]) || GATHER_COOLDOWN_MS; // per-resource action time (ore/fish take longer)
     const gatherNode = (p, m, wantType) => {                          // returns the node prop, or null
       const x = Math.round(Number(m && m.x)), y = Math.round(Number(m && m.y));
       if (!Number.isFinite(x) || !Number.isFinite(y) || !this.world.inBounds(x, y)) return null;
@@ -688,7 +691,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_gather", (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now();
-      if (now - (this.srcAt.get(srcKey(client)) || 0) < GATHER_COOLDOWN_MS) return; // server-side 1/sec gather cap (anti-bot-farm)
+      if (now - (this.srcAt.get(srcKey(client)) || 0) < (this.srcCd.get(srcKey(client)) || GATHER_COOLDOWN_MS)) return; // per-resource action time (last resource sets how long until the next)
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       m = m || {};
@@ -704,7 +707,9 @@ class MytharusRoom extends Room {
         else { econ.give(acct, "stone", n); econ.grantXp(acct, "mining", 18); got = { stone: n }; if (Math.random() < 0.15) { econ.give(acct, "flint", 1); got.flint = 1; } } // rare flint so fires stay craftable
       } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); econ.grantXp(acct, "farming", 8); got = { berry: 1 }; }
       if (!got) return;                                              // no valid node -> mint nothing
+      const res = got.coal != null ? "coal" : got.iron != null ? "iron" : got.gold != null ? "gold" : got.wood != null ? "wood" : got.berry != null ? "berry" : "stone";
       this.srcAt.set(srcKey(client), now);
+      this.srcCd.set(srcKey(client), cdOf(res));                     // higher-tier ore -> longer until the next gather (OSRS-style)
       this.afterEcon(client, p, acct);
       client.send("gathered", { x: Math.round(Number(m.x)), y: Math.round(Number(m.y)), items: got });
       const _pt = kind === "wood" ? "tree" : kind === "stone" ? "rock" : "bush"; // tell everyone ELSE the node just got depleted (the chopper already shows it locally)
@@ -740,7 +745,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_fish", (client, m) => {
       if (this._flood(client)) return;
       const now = Date.now();
-      if (now - (this.srcAt.get(srcKey(client)) || 0) < GATHER_COOLDOWN_MS) return; // shared gather/fish cap
+      if (now - (this.srcAt.get(srcKey(client)) || 0) < (this.srcCd.get(srcKey(client)) || GATHER_COOLDOWN_MS)) return; // shared gather/fish action time
       const p = this.state.players.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !acct) return;
       if (!nearWater(this, Math.round(livePos(p).x), Math.round(livePos(p).y))) return; // must be at the water's edge
@@ -748,6 +753,7 @@ class MytharusRoom extends Room {
       if (!fish) return;
       econ.grantXp(acct, "fishing", 10 + ((FISH[fish] || {}).value || 0)); // fishing XP scales with the server-decided catch
       this.srcAt.set(srcKey(client), now);
+      this.srcCd.set(srcKey(client), cdOf("fish"));                  // fishing action time (throughput brake)
       this.afterEcon(client, p, acct);
     });
     // SINKS / transforms
@@ -781,7 +787,18 @@ class MytharusRoom extends Room {
       c.watered = 1;
       return true;
     }));
-    this.onMessage("econ_cook", this.onEcon((p, a, m) => { const id = String(m.id || ""); const ok = econ.cook(a, id); if (ok) econ.grantXp(a, "cooking", id === "meat" ? 14 : 12); return ok; }));
+    this.onMessage("econ_cook", (client, m) => { // cooking now has an action time (was unlimited — a free XP faucet)
+      if (this._flood(client)) return;
+      const now = Date.now(), ck = srcKey(client), cd = (BALANCE.cook && BALANCE.cook.cooldownMs) || 0;
+      if (now - (this.cookAt.get(ck) || 0) < cd) return;
+      const p = this.state.players.get(client.sessionId), a = this.accts.get(client.sessionId);
+      if (!p || !a) return;
+      const id = String((m && m.id) || "");
+      if (!econ.cook(a, id)) return;
+      econ.grantXp(a, "cooking", id === "meat" ? 14 : 12);
+      this.cookAt.set(ck, now);
+      this.afterEcon(client, p, a);
+    });
     this.onMessage("econ_fire", this.onEcon((p, a) => econ.makeFire(a, FIRE_FLINT, FIRE_WOOD)));
     this.onMessage("econ_build", this.onEcon((p, a, m) => { const c = BUILD_COST[String(m.type || "")]; return c ? econ.build(a, String(m.type), c) : false; }));
     this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
@@ -1361,6 +1378,7 @@ class MytharusRoom extends Room {
             const rr = near.ref, red = Math.min(0.6, (rr.helmetTier || 0) * 0.04 + (rr.bodyTier || 0) * 0.12 + (rr.legsTier || 0) * 0.04); // summed armor across helmet/body/legs
             let hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
             if (m.elite) hit = Math.round(hit * 1.5); // Elite variant (feature A): x1.5 damage
+            hit = Math.round(hit * ((BALANCE.combat && BALANCE.combat.mobDmgScale) ?? 1)); // scale mob damage toward RuneScape levels
             let dealt = Math.round(hit * (1 - red));
             if (rr.antifireUntil > now && FIRE_MOBS.has(m.type)) dealt = Math.round(dealt * 0.5); // Antifire potion (feature D): halves fire-mob damage while active
             const pray = prayerReduce(rr); if (pray > 0) dealt = Math.round(dealt * (1 - pray)); // defence/protect prayers — Protect from Melee is the big one (cap 60%)

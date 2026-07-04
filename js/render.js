@@ -941,24 +941,9 @@ export class Renderer {
         if (gx === 0 && gy === 0) this._tallWall(cx, cy, z, "right", true); // mitered corner joint
         return;
       }
-      // near walls: a low thin border slab hugging the OUTER tile edge, so the camera sees in and
-      // the top face doesn't read as a tile-wide ledge. Corner tiles get both slabs.
-      const H = 4, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z, o = (1 - INWALL_D) / 2;
-      const W = this.world || {};
-      const nearY = gy === W.h - 1, nearX = gx === W.w - 1;
-      if (nearY) {
-        this.boxR(cx - o * hw, cy + o * hh, z, 1, INWALL_D, H, "#b59873", true);
-        this.boxR(cx - o * hw, cy + o * hh - H * z, z, 1, INWALL_D, 0.5, "#7c5a38", true);
-      }
-      if (nearX) { // at the near corner tile the column slab is shortened to butt against the row slab (mitre, no overlap)
-        const lc = nearY ? INWALL_D / 2 : 0, dl = nearY ? 1 - INWALL_D : 1;
-        this.boxR(cx + (o + lc) * hw, cy + (o - lc) * hh, z, INWALL_D, dl, H, "#b59873", true);
-        this.boxR(cx + (o + lc) * hw, cy + (o - lc) * hh - H * z, z, INWALL_D, dl, 0.5, "#7c5a38", true);
-      }
-      if (!nearY && !nearX) { // fallback for any non-perimeter wall prop
-        this.box(cx, cy, z, H, "#b59873", 1, true);
-        this.box(cx, cy - H * z, z, 0.5, "#7c5a38", 1, true);
-      }
+      // near (front) walls: DRAWN AS NOTHING — a dollhouse cutaway. The prop stays for collision,
+      // but rendering the low border slabs occluded characters near the room's south/east edges
+      // and read as odd beige ledges. Only the two far walls carry visible geometry (and the art).
       return;
     }
     if (p.type === "window") {
@@ -1058,12 +1043,27 @@ export class Renderer {
       this.box(cx, cy - 9 * z, z, 2, "#a8763f", 0.9, true);     // polished top
       return;
     }
-    if (p.type === "vault") {
+    if (p.type === "vault") { // steel safe: plinth + body + cap, with the DOOR AND DIAL mounted on the
+      // front-left FACE (the old dial was screen-space flat and landed on the top face like a washing machine)
+      const ctx = this.ctx, S = 0.78, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
       this._shadow(cx, cy, z, 9);
-      this.box(cx, cy, z, 18, "#5a626c", 0.82, true);           // steel safe
-      this.box(cx, cy - 8 * z, z, 0.6, "#3f454d", 0.7, true);
-      const ctx = this.ctx; ctx.strokeStyle = "#cdd2d6"; ctx.lineWidth = Math.max(1, 1.5 * z); ctx.beginPath(); ctx.arc(cx, cy - 9 * z, 4 * z, 0, 7); ctx.stroke(); // dial
-      ctx.fillStyle = "#e8c33a"; ctx.fillRect(cx - z, cy - 10 * z, 2 * z, 2 * z);
+      this.boxR(cx, cy, z, 0.84, 0.84, 2, "#33383e", true);      // plinth
+      this.box(cx, cy - 2 * z, z, 13, "#5a626c", S, true);       // steel body
+      this.boxR(cx, cy - 15 * z, z, 0.82, 0.82, 1.6, "#464c55", true); // cap
+      const pt = (u, H) => [cx - S * hw + u * S * hw, cy + u * S * hh - (H + 2) * z]; // front-left face param (u 0..1 across, H up from the plinth)
+      this._faceQuad(pt, 0.08, 1.2, 0.92, 11.8, "#4a5058");      // recessed door panel
+      this._faceQuad(pt, 0.12, 1.6, 0.88, 11.4, "#565e68");      // door face
+      const oct = (u0, H0, ru, rH, fill) => {                    // low-poly octagon ON the face (the dial)
+        ctx.fillStyle = fill; ctx.beginPath();
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8, q = pt(u0 + ru * Math.cos(a), H0 + rH * Math.sin(a)); if (k) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+        ctx.closePath(); ctx.fill();
+      };
+      oct(0.42, 7.2, 0.2, 2.9, "#cfd4d8");                       // dial ring
+      oct(0.42, 7.2, 0.12, 1.75, "#2e3338");                     // dial centre
+      this._faceQuad(pt, 0.40, 8.5, 0.44, 9.9, "#e6c64e");       // gold dial notch
+      this._faceQuad(pt, 0.72, 5.4, 0.8, 9.2, "#c9a13a");        // gold handle bar
+      this._faceQuad(pt, 0.86, 2.6, 0.9, 4.2, "#31363c");        // hinges on the door edge
+      this._faceQuad(pt, 0.86, 9.4, 0.9, 11, "#31363c");
       return;
     }
     if (p.type === "shelf") {
