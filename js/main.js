@@ -154,6 +154,7 @@ let fishing = null; // { state:'wait'|'bite', tile:{x,y}, t, biteAt }
 let gathering = null;   // active timed auto-mine: { x, y, kind, dur, t, swingAt }
 let pendingGather = null; // a clicked resource to start mining once we walk up to it
 let pendingFish = null;   // a clicked water tile to cast at once we reach the shore
+let pendingCook = null;   // a clicked campfire to open the cook menu at once we walk up to it
 let pendingCross = null;  // [dx,dy] to step off the map edge once we walk onto the edge tile (tap-to-cross)
 let combatTarget = null;  // id of a mob we're chasing + auto-attacking
 let combatFoe = null;     // sessionId of a player we're chasing + auto-attacking (PvP lock-on)
@@ -838,7 +839,7 @@ function handleTap(sx, sy) {
   if (!activeWorld.inBounds(t.x, t.y)) return;
   if (editMode && mapAdmin && !inside) { paintTile(t.x, t.y); return; } // admin map editor: a tap paints the brush
   mouse.x = sx; mouse.y = sy;
-  combatTarget = null; combatFoe = null; pendingLoot = null; // any tap breaks the current auto-attack/auto-loot (re-set below only if you tapped a mob/foe/tomb)
+  combatTarget = null; combatFoe = null; pendingLoot = null; pendingCook = null; // any tap breaks the current auto-attack/auto-loot/cook-walk (re-set below only if you tapped a mob/foe/tomb/fire)
   // clicking ON an NPC's sprite -> walk over and talk. Tight screen hit-test (the drawn body box)
   // so taps just *near* an NPC don't trigger it.
   const z = cam.zoom;
@@ -902,6 +903,12 @@ function handleTap(sx, sy) {
       else { player.nav = { x: Math.round(tb.x), y: Math.round(tb.y) }; pendingLoot = tb.id; pendingGather = null; pendingFish = null; }
       return;
     }
+  }
+  // tap a campfire -> walk over and open the backpack in cook mode (raw fish/meat get a COOK badge)
+  if (!inside && !hasMob && !hasFoe && world.props[world.idx(t.x, t.y)]?.type === "campfire") {
+    if (Math.hypot(t.x - player.gx, t.y - player.gy) <= 2.2) { player.nav = null; openFireCook(); }
+    else { player.nav = { x: t.x, y: t.y }; pendingCook = { x: t.x, y: t.y }; pendingGather = null; pendingFish = null; }
+    return;
   }
   const toolLbl = (id) => (TOOLS.find((x) => x.id === id) || {}).lbl || id;
   // tap water -> cast, but ONLY with the fishing rod SELECTED in the hotbar
@@ -1122,13 +1129,22 @@ function nearFire() {
     }
   return false;
 }
+// tap-a-campfire cook menu: the backpack opens in cook mode — raw fish/meat get a COOK badge
+// and tapping them cooks (the normal equipInventory path, which already requires nearFire()).
+function openFireCook() {
+  const cookables = Object.keys(FISH).reduce((n, f) => n + (inv.fish[f] || 0), 0) + (inv.meat || 0);
+  if (!cookables) { flash("Nothing raw to cook — catch fish or hunt for meat"); return; }
+  invCookMode = true;
+  toggleInventory(true);
+  flash("Tap raw fish or meat to cook it 🍳");
+}
 
 // ---- house enter / exit ----
 function placePlayer(x, y) {
   player.gx = player.tx = player.fromx = x;
   player.gy = player.ty = player.fromy = y;
   player.moving = false; player.nav = null; player.moveT = 0;
-  gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; fishing = null; combatTarget = null; combatFoe = null; pendingLoot = null; // a teleport cancels auto actions
+  gathering = null; pendingGather = null; pendingFish = null; pendingCook = null; pendingCross = null; fishing = null; combatTarget = null; combatFoe = null; pendingLoot = null; // a teleport cancels auto actions
   if (typeof camPanWorld !== "undefined" && camPanWorld) { camPanWorld.x = 0; camPanWorld.y = 0; } // recentre on teleport
   cam.follow(x, y);
 }
@@ -1516,7 +1532,7 @@ function update(dt) {
     if (keys.has("a")) dy += 1; if (keys.has("d")) dy -= 1;
 
     if (dx !== 0 || dy !== 0) {
-      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; pendingCross = null; combatTarget = null; combatFoe = null; pendingLoot = null; // manual input cancels tap-nav/auto actions
+      player.nav = null; gathering = null; pendingGather = null; pendingFish = null; pendingCook = null; pendingCross = null; combatTarget = null; combatFoe = null; pendingLoot = null; // manual input cancels tap-nav/auto actions
       // try the (possibly diagonal) step; if a diagonal is blocked, slide along an axis
       if (!stepTile(dx, dy) && dx && dy) {
         if (!stepTile(dx, 0)) stepTile(0, dy);
@@ -1558,6 +1574,10 @@ function update(dt) {
     if (pendingFish && !player.nav) { // reached the shore -> cast
       if (inRange(pendingFish.x, pendingFish.y)) startFishing(pendingFish);
       pendingFish = null;
+    }
+    if (pendingCook && !player.nav) { // reached a clicked campfire -> open the cook menu
+      if (nearFire()) openFireCook();
+      pendingCook = null;
     }
     if (pendingLoot != null && !player.nav) { // reached a clicked tombstone -> loot it (tap-to-loot)
       const tb = (env.tombstones || []).find((x) => x.id === pendingLoot);
@@ -2661,6 +2681,7 @@ addEventListener("touchstart", () => document.body.classList.add("touch"), { onc
 const invEl = document.getElementById("inventory");
 const invBody = document.getElementById("inv-body");
 let invSlots = []; // current backpack layout: slot index -> stack key (for drag-reorder)
+let invCookMode = false; // backpack opened by tapping a campfire -> raw fish/meat get a COOK badge
 // AI-generated (Imagen) item icons rendered as <img> (consumers interpolate ico into HTML)
 const ITEM_IMG = (src, alt) => `<img src="${src}?v=78" alt="${String(alt || "").replace(/"/g, "")}" style="width:34px;height:34px;border-radius:5px;vertical-align:middle">`;
 const CROP_ICO = {};
@@ -2690,6 +2711,7 @@ function renderInventory() {
   const cell = (ico, name, qty, kind, id) => {
     let html = invItem(ico, name, qty, kind, id);
     if (invSellMode) { const sv = sellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', `data-sell="1" title="Sell ${name} for 🪙${sv}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">$${sv}</div></div>`; } } // store open: mark sellable items + show price (badge + hover tooltip)
+    if (invCookMode && (kind === "fish" || (kind === "material" && id === "meat"))) { html = html.replace('class="inv-item bag', `title="Cook ${name}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">COOK</div></div>`; } // fire tapped: mark the raw stacks (tap = cook one, the normal path)
     return { key: kind + ":" + id, html };
   };
   const stacks = []; // {key, html}
@@ -2833,7 +2855,7 @@ let invOpenedAt = 0;
 function toggleInventory(force) {
   const show = force !== undefined ? force : invEl.classList.contains("hidden");
   if (show) { renderInventory(); invEl.classList.remove("hidden"); invOpenedAt = performance.now(); }
-  else invEl.classList.add("hidden");
+  else { invEl.classList.add("hidden"); invCookMode = false; } // closing always leaves cook mode
 }
 document.getElementById("inv-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleInventory(); });
 document.getElementById("logout-btn").addEventListener("click", () => { net.leave(); saveGame(); clearAuth(); location.reload(); });
@@ -3666,13 +3688,17 @@ invBody.addEventListener("touchmove", (e) => {
   invTouch.moved = true; e.preventDefault(); invTouch.el.classList.add("dragging");
   const el = document.elementFromPoint(t.clientX, t.clientY), tgt = el && el.closest("[data-slot]");
   [...invBody.querySelectorAll(".inv-item")].forEach((c) => c.classList.toggle("dragover", c === tgt && c !== invTouch.el));
+  [...hotbarEl.children].forEach((c) => c.classList.toggle("dragover", c === tgt)); // hotbar slots share [data-slot] — highlight them as drop targets too
 }, { passive: false });
 invBody.addEventListener("touchend", (e) => {
   if (!invTouch) return; const it = invTouch; invTouch = null;
   it.el.classList.remove("dragging"); [...invBody.querySelectorAll(".inv-item")].forEach((c) => c.classList.remove("dragover"));
+  [...hotbarEl.children].forEach((c) => c.classList.remove("dragover"));
   if (!it.moved) return; e.preventDefault();
   const t = e.changedTouches[0], el = document.elementFromPoint(t.clientX, t.clientY), tgt = el && el.closest("[data-slot]");
-  if (tgt && tgt.dataset.slot != null) reorderSlot(it.key, +tgt.dataset.slot);
+  if (!tgt || tgt.dataset.slot == null) return;
+  if (tgt.classList.contains("slot")) hotbarDrop(it.key, +tgt.dataset.slot); // dropped on the HOTBAR: place the food/potion/tool there (touch parity with desktop drag)
+  else reorderSlot(it.key, +tgt.dataset.slot);
 }, { passive: false });
 
 // ---------------- shop / market ----------------
