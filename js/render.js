@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=128"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=129"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";

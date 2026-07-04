@@ -403,6 +403,7 @@ export class World {
     // stone paths linking the fountain to each shop door (the spawn plaza)
     const pave = (x0, y0, x1, y1) => { let x = x0, y = y0; for (let n = 0; n < 40; n++) { if (this.inBounds(x, y) && this.ground[this.idx(x, y)] !== T.WATER) { this.props[this.idx(x, y)] = null; this.ground[this.idx(x, y)] = T.STONE; } if (x === x1 && y === y1) break; if (x !== x1) x += Math.sign(x1 - x); else if (y !== y1) y += Math.sign(y1 - y); } };
     for (const o of [this.bank, this.trader, this.bin]) { pave(fx, fy, o.x, o.y); pave(fx - 1, fy, o.x, o.y); }
+    this.trader = null; this.bin = null; // remove the NPC-less outdoor Store/Armoury shop triggers — shops open via their building keepers now (paths above already drawn)
 
     // (casino spinner wheel removed — user request)
 

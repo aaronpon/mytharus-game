@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=129";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=130";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=126";
 import { Net } from "./net.js?v=123";
@@ -1071,10 +1071,10 @@ function useToolAt(t) {
 }
 
 function nearBin() {
-  return !inside && Math.hypot(world.bin.x - player.gx, world.bin.y - player.gy) <= 1.8;
+  return !inside && !!world.bin && Math.hypot(world.bin.x - player.gx, world.bin.y - player.gy) <= 1.8;
 }
 function nearTrader() {
-  return !inside && Math.hypot(world.trader.x - player.gx, world.trader.y - player.gy) <= 1.8;
+  return !inside && !!world.trader && Math.hypot(world.trader.x - player.gx, world.trader.y - player.gy) <= 1.8;
 }
 function nearBed() {
   const bed = activeWorld.bed;
