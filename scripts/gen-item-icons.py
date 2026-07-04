@@ -19,7 +19,7 @@ else:
            f"/locations/us-central1/publishers/google/models/{MODEL}:predict")
     AUTH_HDR = {"Authorization": f"Bearer {TOKEN}"}
 
-STYLE = ("Low-poly 3D model, blocky flat-shaded triangular facets, few polygons, crisp geometric low-poly "
+STYLE = ("EXTREMELY low-poly 3D model with visibly oversized flat triangular facets and sharp polygon edges, blocky flat-shaded triangular facets, few polygons, crisp geometric low-poly "
          "Blender style, matte untextured surfaces, clean hard facet edges, soft even studio lighting, "
          "single solid object centered and filling most of the frame, NO glow, NO halo, NO aura, NO particles, "
          "NO smoke, isolated on a plain solid pure white background (#ffffff), no ground shadow, no scenery, "
@@ -39,13 +39,13 @@ def cutout(im):  # white background -> transparent (flood-fill from corners; kee
     return out
 
 ITEMS = {  # id -> subject (drops from js/mobtypes.js + the Potions Master's antifire brew)
-    "silk":     "A neatly folded bundle of pale cream silk cloth with soft draped folds",
-    "pelt":     "A thick white-grey animal fur pelt hide spread flat, fluffy edges",
-    "venom":    "A bulbous translucent green venom sac pouch with a darker green tip",
-    "ember":    "A chunk of black coal with bright orange-red hot cracks, a burning ember",
-    "ankh":     "A golden egyptian ankh amulet, polished gold cross with a loop",
-    "obsidian": "A jagged black obsidian crystal shard with sharp glassy dark facets",
-    "antifirePotion": "A corked round glass potion flask filled with bright orange liquid",
+    "silk":     "A folded stack of pale cream cloth sculpted from large flat angular polygon facets, stylized geometric folds",
+    "pelt":     "A white-grey animal hide rug spread flat, built from chunky flat angular polygons, stylized jagged geometric edges, no realistic fur",
+    "venom":    "A bulbous green venom sac pouch sculpted from flat triangular facets, darker green pointed tip",
+    "ember":    "A chunk of black coal built from chunky triangular rock facets with bright orange-red cracks between facets",
+    "ankh":     "A golden egyptian ankh amulet constructed from flat angular gold facets, faceted geometric loop and cross",
+    "obsidian": "A jagged black obsidian crystal shard, sharp oversized triangular facets, angular geometric gem cut",
+    "antifirePotion": "A corked potion flask of bright orange liquid, bottle body sculpted from flat angular glass facets",
 }
 
 def gen(item):
