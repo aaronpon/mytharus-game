@@ -546,9 +546,9 @@ export class Renderer {
         ents.push({ d: (b.x + b.foot - 1) + (b.y + b.foot - 1) + 0.6, gx: b.x + c, gy: b.y + c, kind: "buildingawn", data: b }); // awning over-pass: occludes a player on the door-front, but not those a tile further out
       }
     }
-    ents.push({ d: player.gx + player.gy + 0.05, gx: player.gx, gy: player.gy, kind: "player" });
+    ents.push({ d: this._charDepth(world, player.gx, player.gy, 0.05), gx: player.gx, gy: player.gy, kind: "player" });
     if (env.remotePlayers) {
-      for (const o of env.remotePlayers) ents.push({ d: o.x + o.y + 0.04, gx: o.x, gy: o.y, kind: "remote", data: o });
+      for (const o of env.remotePlayers) ents.push({ d: this._charDepth(world, o.x, o.y, 0.04), gx: o.x, gy: o.y, kind: "remote", data: o });
     }
     if (env.mobs) {
       for (const m of env.mobs) ents.push({ d: m.x + m.y + 0.03, gx: m.x, gy: m.y, kind: "mob", data: m });
@@ -907,6 +907,16 @@ export class Renderer {
     g.addColorStop(0, "#e6d7b2"); g.addColorStop(1, "#b7a37c");
     this._faceQuad(pt, u0, 0, 1, INWALL_H, g);
     this._faceQuad(pt, u0, 0, 1, 2.2, "#7c5a38"); // baseboard
+  }
+
+  // Depth for a character at (gx,gy): normally gx+gy+tie, but INSIDE a building footprint (the
+  // door tile is the only walkable one) clamp below the building's anchor so the front wall hides
+  // them as they step in — otherwise the last half-step onto the door paints them over the roof.
+  _charDepth(world, gx, gy, tie) {
+    const within = (bx, by, w, h) => gx > bx - 0.5 && gx < bx + w - 0.5 && gy > by - 0.5 && gy < by + h - 0.5;
+    if (world.houses) for (const b of world.houses) if (within(b.x, b.y, b.foot, b.foot)) return b.x + b.y + b.foot - 1 - 0.1;
+    if (world.house) { const ho = world.house, w = ho.w || 3, h = ho.h || 3; if (within(ho.x, ho.y, w, h)) return ho.x + ho.y + h - 1 - 0.1; }
+    return gx + gy + tie;
   }
 
   _prop(cx, cy, z, p, gx, gy) {

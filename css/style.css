@@ -191,6 +191,12 @@ canvas#game {
 .inv-item.selling { position: relative; outline: 2px solid rgba(243,198,58,.55); cursor: pointer; }
 .ii-sell { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 10px; font-weight: 700; color: #f3c63a; background: rgba(0,0,0,.45); text-shadow: 0 1px 1px #000; pointer-events: none; border-radius: 0 0 5px 5px; }
 #bank-body { display: flex; flex-direction: column; gap: 6px; max-height: 76vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; } /* the ONE scroller — the zones inside grow naturally (nested per-zone scrollbars read as a broken panel on short screens) */
+/* wide bank panel: vault and backpack side by side so the 64-slot grid uses screen WIDTH instead of scrolling */
+#bank .inv-box { width: min(940px, 96vw); }
+.bank-cols { display: flex; gap: 14px; align-items: flex-start; }
+.bank-col { flex: 2; min-width: 0; }      /* vault gets ~2/3 of the width: 64 slots lay out ~10 wide × 7 tall */
+.bank-col-bag { flex: 1; }
+@media (max-width: 700px) { .bank-cols { flex-direction: column; } .bank-col, .bank-col-bag { width: 100%; } } /* phones: stack back to a column */
 
 /* player marketplace */
 #market-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }

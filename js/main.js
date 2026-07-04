@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=125";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=120";
+import { Renderer } from "./render.js?v=121";
 import { Net } from "./net.js?v=119";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -3881,8 +3881,10 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
   bankBody.innerHTML =
     `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it. Saved server-side.</div>` +
     coinRow +
-    `<div class="inv-section-title">Vault — <b>${used} / ${BANK_SLOTS}</b></div><div class="inv-grid bank-zone" data-zone="vault">${vault}</div>` +
-    `<div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div>`;
+    `<div class="bank-cols">` + // vault + backpack side by side (wide panel); stacks back to a column on phones
+    `<div class="bank-col"><div class="inv-section-title">Vault — <b>${used} / ${BANK_SLOTS}</b></div><div class="inv-grid bank-zone" data-zone="vault">${vault}</div></div>` +
+    `<div class="bank-col bank-col-bag"><div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div></div>` +
+    `</div>`;
 }
 function bankMove(src, id) { if (src === "bag") deposit(id, itemCount(id)); else if (src === "vault") withdraw(id, inv.bank[id] || 0); }
 function openBank() { proxAnchor = { x: player.gx, y: player.gy }; renderBank(); bankEl.classList.remove("hidden"); bankOpenedAt = performance.now(); }
