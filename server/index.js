@@ -61,7 +61,8 @@ const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of 
 
 // ---- admin map editing: sparse TILE OVERRIDES applied on top of the generated surface WORLD, persisted
 // in store's `world` table (mutations JSON). Inert unless MYTHARUS_ADMINS lists an account (server-side gate). ----
-const WORLD_ID = String(process.env.MYTHARUS_WORLD_ID || "1"); // RS-style worlds: same accounts everywhere, separate rooms/market/GE per world
+const WORLD_ID = String(process.env.MYTHARUS_WORLD_ID || "1");
+const JOINING = new Set(); // account keys with an authed join mid-flight (synchronous guard — closes the two-tabs-same-instant race across await points) // RS-style worlds: same accounts everywhere, separate rooms/market/GE per world
 const ADMINS = new Set((process.env.MYTHARUS_ADMINS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
 // admin Bond mint (the supply lever) — env-tunable caps; per-call + per-rolling-window
 const BOND_MINT_MAX_PER_CALL = Math.max(1, Math.floor(Number(process.env.MYTHARUS_BOND_MINT_MAX) || 100000));
@@ -196,7 +197,7 @@ function withAccountLock(key, fn) {
 }
 // persist an account's CURRENT state, serialised per key so writes can't reorder under async
 // (the online account is a shared in-memory object = the source of truth; the DB is write-behind)
-function persistAcct(key, acct) { return withAccountLock(key, () => store.saveAccount(key, acct.coins, acct.inv)); }
+function persistAcct(key, acct) { if (acct && acct._seized) return Promise.resolve(); return withAccountLock(key, () => store.saveAccount(key, acct.coins, acct.inv)); } // _seized: another world took this account's seat after we stalled — our copy is stale, never write it
 // DEBOUNCED account persistence: hot econ actions mark the account dirty; a timer flushes the
 // batch every ~1.5s instead of a full-inv DB write PER action. The in-memory account stays the
 // source of truth + the client snapshot is immediate, so only the DISK write is deferred (worst
@@ -211,9 +212,20 @@ const acctFlushTimer = setInterval(() => {
 }, 1500);
 if (acctFlushTimer.unref) acctFlushTimer.unref();
 // cross-world session heartbeat — online accounts stay fresh in world_sessions (45s TTL)
-const worldSessTimer = setInterval(() => {
+const worldSessTimer = setInterval(async () => {
   const keys = [...ONLINE.keys()];
-  if (keys.length) store.heartbeatWorldSessions(keys, WORLD_ID).catch(() => {});
+  if (!keys.length) return;
+  try {
+    const seized = await store.heartbeatWorldSessions(keys, WORLD_ID); // names another world took (only after we stalled past the TTL)
+    for (const k of seized || []) {
+      const e = ONLINE.get(k); if (!e) continue;
+      if (e.acct) e.acct._seized = true;   // poison: persistAcct becomes a no-op for this copy
+      dirtyAccts.delete(k);
+      ONLINE.delete(k);
+      try { e.client._evicted = true; e.client.leave(4001); } catch { /* already gone */ } // 4001 = evicted by a newer login (client stops cleanly)
+      console.warn(`! seat for ${k} seized by another world — local session evicted, stale copy poisoned`);
+    }
+  } catch { /* transient DB error — next tick retries */ }
 }, 15000);
 if (worldSessTimer.unref) worldSessTimer.unref();
 
@@ -221,10 +233,43 @@ if (worldSessTimer.unref) worldSessTimer.unref();
 async function creditSellerG(key, amount) {
   const e = ONLINE.get(key);
   if (e) { e.acct.coins += amount; e.p.coins = e.acct.coins; await persistAcct(key, e.acct); e.client.send("econ", econ.snapshot(e.acct)); return; }
+  // live on ANOTHER world? a direct DB write would be clobbered by that world's write-behind —
+  // queue it instead; the owning world drains the queue into the live account within ~5s
+  try {
+    const seat = await store.getWorldSession(key);
+    if (seat && seat.world !== WORLD_ID && Date.now() - seat.seen < 45000) { await store.queueCredit(key, amount); return; }
+  } catch { /* fall through to the direct write */ }
   await withAccountLock(key, async () => { // offline: locked read-modify-write so concurrent credits can't lose one
     const a = econ.ensureEcon(await store.getAccount(key));
     await store.saveAccount(key, Math.max(0, Math.floor(a.coins + amount)), a.inv); // full shape, no 32-bit |0 truncation
   });
+}
+// drain cross-world credit queues for OUR online players (sales made to them from other worlds)
+const creditDrainTimer = setInterval(async () => {
+  const keys = [...ONLINE.keys()];
+  if (!keys.length) return;
+  try {
+    const rows = await store.drainCredits(keys);
+    for (const r of rows) {
+      const e = ONLINE.get(r.name);
+      if (e && !e.acct._seized) { e.acct.coins += r.coins; e.p.coins = e.acct.coins; persistAcct(r.name, e.acct).catch(() => {}); try { e.client.send("econ", econ.snapshot(e.acct)); } catch {} }
+      else await store.queueCredit(r.name, r.coins); // left between drain and apply -> put it back
+    }
+  } catch { /* next tick */ }
+}, 5000);
+if (creditDrainTimer.unref) creditDrainTimer.unref();
+// world 1 also sweeps credits whose payee has NO live seat anywhere (queued, then they logged off)
+if (WORLD_ID === "1") {
+  const staleSweep = setInterval(async () => {
+    try {
+      const rows = await store.takeStaleCredits(10 * 60000, 45000);
+      for (const r of rows) await withAccountLock(r.name, async () => {
+        const a = econ.ensureEcon(await store.getAccount(r.name));
+        await store.saveAccount(r.name, Math.max(0, Math.floor(a.coins + r.coins)), a.inv);
+      });
+    } catch { /* next sweep */ }
+  }, 10 * 60000);
+  if (staleSweep.unref) staleSweep.unref();
 }
 
 // load (or first-time provision) an account, normalised to the full server-authoritative
@@ -1471,6 +1516,11 @@ class MytharusRoom extends Room {
     // name the client claims — so accounts/economy can't be impersonated.
     const authed = verify(options.token || ""); // lowercased account key, or null
     if (authed) {
+      // synchronous per-account join guard (no await before add): two joins racing through the
+      // async section below can otherwise BOTH pass the eviction check and coexist briefly
+      if (JOINING.has(authed)) throw new Error("WORLD_BUSY:" + WORLD_ID);
+      JOINING.add(authed);
+      try {
       // ONE live world per account (anti item-duplication): a fresh session on another world
       // rejects this join; the client shows "logged in on World N". Stale rows (crash) expire in 45s.
       const lock = await store.acquireWorldSession(authed, WORLD_ID, 45000);
@@ -1509,6 +1559,7 @@ class MytharusRoom extends Room {
       client.send("youare", { addr: authed, username: acct.inv.username || null, token: sign(authed) }); // wallet identity + a FRESH token (sliding session: every authed join/map-switch renews the 12h TTL, so an active player never expires mid-session); client prompts for a username on first join (username null)
       if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // admin flag + tile/building edits + already-depleted resource nodes (so a joiner sees stumps)
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
+      } finally { JOINING.delete(authed); }
     } else {
       p.name = ("~" + String(options.name || "guest")).replace(/[^a-zA-Z0-9_~]/g, "").slice(0, 16) || "~guest";
       p.coins = 0; // guests have no economy (can't buy/sell/persist)

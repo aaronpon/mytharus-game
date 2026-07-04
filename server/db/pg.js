@@ -78,6 +78,15 @@ async function init() {
       world TEXT   NOT NULL,
       seen  BIGINT NOT NULL
     );`);
+    // cross-world payments (e.g. a market sale credited to a seller who is online on ANOTHER world):
+    // queued here instead of written directly, so the owning world's write-behind can't clobber them
+    await p.query(`CREATE TABLE IF NOT EXISTS pending_credits (
+      id    BIGSERIAL PRIMARY KEY,
+      name  TEXT   NOT NULL,
+      coins BIGINT NOT NULL,
+      at    BIGINT NOT NULL
+    );`);
+    await p.query(`CREATE INDEX IF NOT EXISTS ix_pending_credits_name ON pending_credits (name);`);
     return p;
   })();
   return ready;
@@ -158,10 +167,54 @@ export async function acquireWorldSession(name, world, ttlMs) {
   const cur = await p.query("SELECT world FROM world_sessions WHERE name = $1", [key(name)]);
   return { ok: false, world: cur.rows[0] ? cur.rows[0].world : null };
 }
+// Re-asserts ownership of every name (missing rows are re-inserted — self-heal after an expiry that
+// nobody claimed) and returns the names it could NOT keep: those seats were seized by another world
+// (only possible after this process stalled past the TTL). The caller must evict those players and
+// never persist their stale account copies again.
 export async function heartbeatWorldSessions(names, world) {
-  if (!names || !names.length) return;
+  if (!names || !names.length) return [];
   const p = await init();
-  await p.query("UPDATE world_sessions SET seen = $1 WHERE world = $2 AND name = ANY($3)", [Date.now(), String(world), names.map(key)]);
+  const r = await p.query(
+    `INSERT INTO world_sessions(name, world, seen)
+     SELECT unnest($1::text[]), $2, $3
+     ON CONFLICT(name) DO UPDATE SET seen = EXCLUDED.seen
+     WHERE world_sessions.world = EXCLUDED.world
+     RETURNING name`,
+    [names.map(key), String(world), Date.now()]
+  );
+  const kept = new Set(r.rows.map((row) => row.name));
+  return names.map(key).filter((n) => !kept.has(n)); // seized by another world
+}
+export async function getWorldSession(name) {
+  const p = await init();
+  const r = await p.query("SELECT world, seen FROM world_sessions WHERE name = $1", [key(name)]);
+  return r.rows[0] ? { world: r.rows[0].world, seen: jnum(r.rows[0].seen) } : null;
+}
+
+// ---- cross-world pending credits ----
+export async function queueCredit(name, coins) {
+  const p = await init();
+  await p.query("INSERT INTO pending_credits(name, coins, at) VALUES($1,$2,$3)", [key(name), Math.max(0, Math.floor(coins || 0)), Date.now()]);
+}
+export async function drainCredits(names) { // atomically take all queued credits for these accounts
+  if (!names || !names.length) return [];
+  const p = await init();
+  const r = await p.query("DELETE FROM pending_credits WHERE name = ANY($1) RETURNING name, coins", [names.map(key)]);
+  const sums = new Map();
+  for (const row of r.rows) sums.set(row.name, (sums.get(row.name) || 0) + jnum(row.coins));
+  return [...sums].map(([name, coins]) => ({ name, coins }));
+}
+export async function takeStaleCredits(olderThanMs, seatTtlMs) { // sweeper: credits for accounts with NO live seat anywhere
+  const p = await init(), now = Date.now();
+  const r = await p.query(
+    `DELETE FROM pending_credits pc WHERE pc.at < $1 AND NOT EXISTS (
+       SELECT 1 FROM world_sessions ws WHERE ws.name = pc.name AND ws.seen >= $2
+     ) RETURNING name, coins`,
+    [now - Math.max(60000, olderThanMs | 0), now - Math.max(1000, seatTtlMs | 0)]
+  );
+  const sums = new Map();
+  for (const row of r.rows) sums.set(row.name, (sums.get(row.name) || 0) + jnum(row.coins));
+  return [...sums].map(([name, coins]) => ({ name, coins }));
 }
 export async function releaseWorldSession(name, world) {
   const p = await init();
@@ -252,14 +305,14 @@ export async function setUsername(addr, uname) {
 // LAUNCH reset: wipe accounts + economy but KEEP the world/map. Deliberate — BACK UP first.
 export async function resetForLaunch() {
   const p = await init();
-  await p.query("TRUNCATE accounts, exchange, market, bond_mints, usernames, blobs, world_sessions");
+  await p.query("TRUNCATE accounts, exchange, market, bond_mints, usernames, blobs, world_sessions, pending_credits");
 }
 
 // test/maintenance helper — refuses unless the DB name looks like a throwaway test DB.
 export async function _reset() {
   if (!/test|_tmp|scratch/i.test(CONN || "")) throw new Error("pg._reset() refused: DATABASE_URL is not a test DB (prod-wipe safety)");
   const p = await init();
-  await p.query("TRUNCATE accounts, world, market, exchange, bond_mints, blobs, world_sessions");
+  await p.query("TRUNCATE accounts, world, market, exchange, bond_mints, blobs, world_sessions, pending_credits");
 }
 
 // graceful shutdown (optional)

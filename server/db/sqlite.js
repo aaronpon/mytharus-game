@@ -53,6 +53,12 @@ function init() {
     world TEXT    NOT NULL,
     seen  INTEGER NOT NULL
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS pending_credits (
+    id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    name  TEXT    NOT NULL,
+    coins INTEGER NOT NULL,
+    at    INTEGER NOT NULL
+  );`);
   return db;
 }
 
@@ -150,10 +156,45 @@ export async function acquireWorldSession(name, world, ttlMs) {
     .run(key(name), String(world), now);
   return { ok: true };
 }
-export async function heartbeatWorldSessions(names, world) {
-  if (!names || !names.length) return;
-  const d = init(), now = Date.now(), st = d.prepare("UPDATE world_sessions SET seen = ? WHERE name = ? AND world = ?");
-  for (const n of names) st.run(now, key(n), String(world));
+export async function heartbeatWorldSessions(names, world) { // returns names seized by another world (API parity with pg.js)
+  if (!names || !names.length) return [];
+  const d = init(), now = Date.now(), seized = [];
+  const up = d.prepare("INSERT INTO world_sessions(name, world, seen) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET seen = excluded.seen WHERE world_sessions.world = excluded.world");
+  const who = d.prepare("SELECT world FROM world_sessions WHERE name = ?");
+  for (const n of names) {
+    up.run(key(n), String(world), now);
+    const row = who.get(key(n));
+    if (row && row.world !== String(world)) seized.push(key(n));
+  }
+  return seized;
+}
+export async function getWorldSession(name) {
+  const row = init().prepare("SELECT world, seen FROM world_sessions WHERE name = ?").get(key(name));
+  return row ? { world: row.world, seen: row.seen } : null;
+}
+export async function queueCredit(name, coins) {
+  init().prepare("INSERT INTO pending_credits(name, coins, at) VALUES(?,?,?)").run(key(name), Math.max(0, Math.floor(coins || 0)), Date.now());
+}
+export async function drainCredits(names) {
+  if (!names || !names.length) return [];
+  const d = init(), sums = new Map();
+  for (const n of names) {
+    const rows = d.prepare("SELECT id, coins FROM pending_credits WHERE name = ?").all(key(n));
+    if (!rows.length) continue;
+    d.prepare(`DELETE FROM pending_credits WHERE id IN (${rows.map(() => "?").join(",")})`).run(...rows.map((r) => r.id));
+    sums.set(key(n), rows.reduce((a, r) => a + r.coins, 0));
+  }
+  return [...sums].map(([name, coins]) => ({ name, coins }));
+}
+export async function takeStaleCredits(olderThanMs, seatTtlMs) {
+  const d = init(), now = Date.now();
+  const rows = d.prepare(`SELECT id, name, coins FROM pending_credits WHERE at < ? AND name NOT IN (SELECT name FROM world_sessions WHERE seen >= ?)`)
+    .all(now - Math.max(60000, olderThanMs | 0), now - Math.max(1000, seatTtlMs | 0));
+  if (!rows.length) return [];
+  d.prepare(`DELETE FROM pending_credits WHERE id IN (${rows.map(() => "?").join(",")})`).run(...rows.map((r) => r.id));
+  const sums = new Map();
+  for (const r of rows) sums.set(r.name, (sums.get(r.name) || 0) + r.coins);
+  return [...sums].map(([name, coins]) => ({ name, coins }));
 }
 export async function releaseWorldSession(name, world) {
   init().prepare("DELETE FROM world_sessions WHERE name = ? AND world = ?").run(key(name), String(world));
