@@ -1743,11 +1743,29 @@ export function createServer() {
 }
 
 // auto-start only when run directly (so tests can import without listening)
+// one-time admin coin grant, applied at boot BEFORE any client can join (so it can't race the
+// live account's write-behind). Set MYTHARUS_GRANT="0xaddr:amount", restart, then unset. Only the
+// auth-owning world (has the DB) should run it — guard on WORLD_ID === "1".
+async function runBootGrant() {
+  const spec = process.env.MYTHARUS_GRANT;
+  if (!spec || WORLD_ID !== "1") return;
+  const [addr, amtStr] = spec.split(":");
+  const amount = Math.floor(Number(amtStr) || 0);
+  if (!addr || !(amount > 0)) return;
+  await withAccountLock(addr.toLowerCase(), async () => {
+    const a = econ.ensureEcon(await store.getAccount(addr.toLowerCase()));
+    const next = Math.max(0, Math.floor(a.coins + amount));
+    await store.saveAccount(addr.toLowerCase(), next, a.inv);
+    console.log(`[grant] +${amount} coins to ${addr.toLowerCase()} -> ${next}`);
+  });
+}
+
 const runDirectly = process.argv[1] && process.argv[1].replace(/\\/g, "/").endsWith("/index.js");
 if (runDirectly) {
   // bind to localhost only — reachable solely via the Apache reverse proxy, never directly
   const HOST = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT) || 2567;
+  await runBootGrant(); // BEFORE listen: no client can be online to clobber it
   createServer().listen(port, HOST);
   console.log(`Mytharus multiplayer server (World ${WORLD_ID}) listening on ${HOST}:${port}`);
   const authPort = process.env.AUTH_PORT === "0" ? 0 : (Number(process.env.AUTH_PORT) || 2568); // 0 = no auth listener (worlds 2+ share world 1's)
