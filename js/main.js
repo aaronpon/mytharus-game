@@ -1337,7 +1337,7 @@ function buildMmCache() { // the terrain is static per map -> render it once to 
   }
   mmCache = off;
 }
-const MM_TILES = 44; // how many world tiles span the minimap — a LOCAL view of the player's surroundings, not the whole map
+const MM_TILES = 28; // how many world tiles span the minimap — a LOCAL view of the player's surroundings, not the whole map
 function drawMinimap() {
   if (!mmx || !started || mmCanvas.classList.contains("hidden")) return;
   const key = clientMap + "|" + (inside ? "in" + (activeInterior && activeInterior.isDeep ? ":" + activeInterior.deepKind + activeInterior.deepLevel : "") : "out") + "|" + activeWorld.w + "x" + activeWorld.h; // deep levels share clientMap + size, so the cache keys on kind+level too
