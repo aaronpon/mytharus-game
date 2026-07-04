@@ -11,15 +11,15 @@ import { DEFAULT_LOOK } from "./looks.js?v=78";
 // glass = warm lit-window glow; awning = [stripeA,stripeB] door canopy; finial = roof-corner cap;
 // flat = flat parapet roof (vs hip); winStyle = window proportions/panes (tall|square|wide)
 const HOUSE_THEME = {
-  cottage: { wall: "#ece0c6", wallR: "#d6c8a8", base: "#b6a884", roof: "#c2603c", roofR: "#a64a2c", roofE: "#883c22", door: "#7a4a28", trim: "#fff6e0", glass: "#ffd97a", post: "#cdbf9c", flowers: true, awning: ["#c2603c", "#fff0d8"], finial: "#e6c64e", winStyle: "square" },
-  cabin:   { wall: "#8a6038", wallR: "#6f4a2a", base: "#553620", roof: "#6c4c36", roofR: "#523828", roofE: "#3e2a1c", door: "#4a3018", trim: "#a07a48", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#6c4c36", "#caa45a"], winStyle: "wide" },
+  cottage: { wall: "#ece0c6", wallR: "#d6c8a8", base: "#b6a884", roof: "#c2603c", roofR: "#a64a2c", roofE: "#883c22", door: "#7a4a28", trim: "#fff6e0", glass: "#ffd97a", post: "#cdbf9c", flowers: true, awning: ["#c2603c", "#fff0d8"], finial: "#e6c64e", winStyle: "square", roofStyle: "gable", dormer: true },
+  cabin:   { wall: "#8a6038", wallR: "#6f4a2a", base: "#553620", roof: "#6c4c36", roofR: "#523828", roofE: "#3e2a1c", door: "#4a3018", trim: "#a07a48", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#6c4c36", "#caa45a"], winStyle: "wide", roofStyle: "gable" },
   bank:    { wall: "#cdd2d8", wallR: "#abb1b9", base: "#888e96", roof: "#2f3640", roofR: "#3a4350", roofE: "#262c34", door: "#39414f", trim: "#e6c64e", glass: "#ffe08a", post: "#eceef2", sign: "bank", awning: ["#33496e", "#e6e8ec"], finial: "#e6c64e", flat: true, winStyle: "tall" },
   store:   { wall: "#e4cc9c", wallR: "#c6aa74", base: "#a78a58", roof: "#2e3330", roofR: "#3a423c", roofE: "#232824", door: "#6a4a28", trim: "#fff0d0", glass: "#ffd97a", post: "#d8c089", sign: "store", awning: ["#2c6c38", "#fff0d0"], finial: "#e6c64e", flat: true, winStyle: "tall" },
   armory:  { wall: "#9aa0a6", wallR: "#7b8187", base: "#5d6368", roof: "#33363c", roofR: "#3e4248", roofE: "#26282c", door: "#3a3a40", trim: "#c4c8cc", glass: "#ffd27a", post: "#abb1b7", sign: "armory", awning: ["#36393e", "#c4c8cc"], finial: "#c4c8cc", flat: true, winStyle: "tall" },
   apothecary: { wall: "#b9c8a4", wallR: "#99a986", base: "#6d7c5e", roof: "#3a3046", roofR: "#463a54", roofE: "#2c2436", door: "#4a3a5c", trim: "#ece4cc", glass: "#c8f0a0", post: "#c4cfae", sign: "apothecary", awning: ["#5a3a7c", "#ece4cc"], finial: "#b88ae0", flat: true, winStyle: "square" }, // the Potions Master's herbalist shop — sage walls, plum roof, glowing green glass
   church:  { wall: "#c9cbd2", wallR: "#a7aab2", base: "#7c7f88", roof: "#3a4152", roofR: "#2f3543", roofE: "#242935", door: "#5a4326", trim: "#e8e2d0", glass: "#a8c8f0", post: "#d6d8dc", sign: "church", finial: "#e6c64e", spire: true, arch: true, winStyle: "tall" }, // grey stone temple — slate hip roof, belfry + tapering spire with a gilded orb (no cross), tall arched blue-glass windows, lunette over the door
-  lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#30522d", "#caa45a"], winStyle: "square" },
-  hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#ffcf6a", post: "#8a7e64", winStyle: "wide" },
+  lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#30522d", "#caa45a"], winStyle: "square", roofStyle: "gable", dormer: true },
+  hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#ffcf6a", post: "#8a7e64", winStyle: "wide", roofStyle: "hip" },
 };
 
 // per-crop visual FORM so each crop reads distinctly in-world (not just a recolor of its kind)
@@ -1715,6 +1715,45 @@ export class Renderer {
       ctx.fillStyle = "#52565d"; diamond(ctr.x + 13 * z, ctr.y - 3 * z, 3 * z, 1.8 * z); // a roof vent
       ctx.fillStyle = th.roofR; this._quad(rW, rS, up(rS, ph), up(rW, ph)); this._quad(rS, rE, up(rE, ph), up(rS, ph)); // parapet
       ctx.fillStyle = th.trim;  this._quad(up(rW, ph - 2), up(rS, ph - 2), up(rS, ph), up(rW, ph)); this._quad(up(rS, ph - 2), up(rE, ph - 2), up(rE, ph), up(rS, ph)); // parapet cap
+    } else if (th.roofStyle === "gable") {
+      // GABLE roof: two pitched slopes meeting at a ridge, triangular gable-end walls, ridge cap +
+      // optional dormer. Ridge runs along the x-axis at the house's y-centre.
+      const yc = (y0 + y1) / 2, ridgeH = wallH + 21;
+      const RL = up(sp(x0 - 0.5 - o, yc), ridgeH), RR = up(sp(x1 + 0.5 + o, yc), ridgeH);
+      // gable-end triangles first (wall material rising to the ridge) — left lit, right shaded
+      ctx.fillStyle = th.wall;  this._tri(rW, rN, RL);
+      ctx.fillStyle = th.wallR; this._tri(rS, rE, RR);
+      // back slope (darker, mostly hidden behind the ridge)
+      ctx.fillStyle = hexScale(th.roofE, 0.92); this._quad(rN, rE, RR, RL);
+      // front slope — shingled courses eave->ridge (darker at eave, alternating bands)
+      const NB = 7;
+      for (let k = 0; k < NB; k++) {
+        const t0 = k / NB, t1 = (k + 1) / NB;
+        const a0 = lerp(rW, RL, t0), b0 = lerp(rS, RR, t0), a1 = lerp(rW, RL, t1), b1 = lerp(rS, RR, t1);
+        ctx.fillStyle = hexScale(th.roof, 0.8 + 0.32 * t0 + (k % 2 ? 0.05 : 0));
+        this._quad(a0, b0, b1, a1);
+      }
+      ctx.strokeStyle = "rgba(0,0,0,0.16)"; ctx.lineWidth = Math.max(1, z * 0.7); // course lines
+      for (let k = 1; k < NB; k++) { const t = k / NB, p1 = lerp(rW, RL, t), q1 = lerp(rS, RR, t); ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(q1.x, q1.y); ctx.stroke(); }
+      // ridge cap (bright trim line) + fascia along the front eave
+      ctx.strokeStyle = rgbScale(face(th.roof, "top"), 1.25); ctx.lineWidth = Math.max(1.6, 2 * z); ctx.beginPath(); ctx.moveTo(RL.x, RL.y); ctx.lineTo(RR.x, RR.y); ctx.stroke();
+      ctx.strokeStyle = th.trim; ctx.lineWidth = Math.max(1.4, 1.5 * z); ctx.beginPath(); ctx.moveTo(rW.x, rW.y); ctx.lineTo(rS.x, rS.y); ctx.stroke();
+      if (th.dormer) { // a small gabled dormer window poking through the front slope
+        const dc = lerp(lerp(rW, rS, 0.5), lerp(RL, RR, 0.5), 0.42), dw = 5.5 * z, dh2 = 6 * z;
+        ctx.fillStyle = th.wall; this._quad({ x: dc.x - dw, y: dc.y }, { x: dc.x + dw, y: dc.y }, { x: dc.x + dw, y: dc.y - dh2 }, { x: dc.x - dw, y: dc.y - dh2 }); // dormer face
+        ctx.fillStyle = th.roofE; ctx.beginPath(); ctx.moveTo(dc.x - dw - 1 * z, dc.y - dh2), ctx.lineTo(dc.x, dc.y - dh2 - 5 * z); ctx.lineTo(dc.x + dw + 1 * z, dc.y - dh2); ctx.closePath(); ctx.fill(); // dormer roof
+        ctx.fillStyle = th.glass; this._quad({ x: dc.x - dw * 0.6, y: dc.y - 1 * z }, { x: dc.x + dw * 0.6, y: dc.y - 1 * z }, { x: dc.x + dw * 0.6, y: dc.y - dh2 + 1 * z }, { x: dc.x - dw * 0.6, y: dc.y - dh2 + 1 * z }); // glass
+      }
+      // round attic window centred in each gable-end triangle (adds window variety)
+      const gableWin = (a, b, c) => {
+        const cx2 = (a.x + b.x + c.x) / 3, cy2 = (a.y + b.y + c.y) / 3 - 2 * z, rr = 2.6 * z;
+        ctx.fillStyle = th.trim; ctx.beginPath(); ctx.arc(cx2, cy2, rr + 1.1 * z, 0, 7); ctx.fill();
+        ctx.fillStyle = th.glass; ctx.beginPath(); ctx.arc(cx2, cy2, rr, 0, 7); ctx.fill();
+        ctx.strokeStyle = th.door; ctx.lineWidth = Math.max(1, z * 0.7); ctx.beginPath(); ctx.moveTo(cx2 - rr, cy2); ctx.lineTo(cx2 + rr, cy2); ctx.moveTo(cx2, cy2 - rr); ctx.lineTo(cx2, cy2 + rr); ctx.stroke();
+      };
+      gableWin(rW, rN, RL); gableWin(rS, rE, RR);
+      // eave shadow band cast on the front wall
+      ctx.fillStyle = "rgba(0,0,0,0.14)"; this._quad(rW, rS, up(rS, -2), up(rW, -2));
     } else {
       // HIP roof: shingled courses per slope (AO eave->apex + per-course banding) + bright hip ridges + fascia
       const apex = up(sp((x0 + x1) / 2, (y0 + y1) / 2), wallH + 24);
