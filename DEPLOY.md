@@ -33,7 +33,10 @@ npm install                                 # only if root deps (scripts) change
 sudo systemctl restart mytharus-server       # picks up server/*.js + auth.js (runs from the repo dir)
 # client: copy the changed static files to the web docroot and BUMP the ?v= cache-busts (already
 # bumped in git) so returning players don't run stale code:
-cp index.html js/main.js js/net.js js/config.js .htaccess /var/www/html/mytharus/
+# docroot on this box is /home/james/mytharus-web (see nginx game.jailmine.conf). Don't forget css/style.css!
+cp index.html .htaccess /home/james/mytharus-web/
+cp js/main.js js/net.js js/config.js /home/james/mytharus-web/js/
+cp css/style.css /home/james/mytharus-web/css/
 ```
 Verify: `journalctl -u mytharus-server -n 20` (no boot error), then load the site and hard-refresh.
 
