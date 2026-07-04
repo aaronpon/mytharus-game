@@ -1313,7 +1313,7 @@ function trySleep() {
   player.health = player.maxHealth; // a good night's rest
   player.energy = player.maxEnergy;
   fishing = null;
-  flash(`You slept. Day ${env.day}.`);
+  flash("You slept — a new morning.");
   updateHud(); updateHealth(); updateEnergy();
   saveGame();
 }
@@ -1849,7 +1849,7 @@ function updateEnergy() {}
 function spendEnergy() {}
 
 function updateHud() {
-  elDay.textContent = `Day ${env.day}`;
+  elDay.textContent = ""; // day NUMBER hidden (it was client-local flavour; crops grow on the server's real-time clock and dailies roll silently off env.day)
   const hh = Math.floor(env.timeMin / 60), mm = Math.floor(env.timeMin % 60);
   elTime.textContent = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
   elSeason.textContent = env.season;
