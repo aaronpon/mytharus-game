@@ -2188,7 +2188,7 @@ function renderMobileWalletHelp() {
   }
   walletListEl.dataset.mw = "1";
   walletListEl.innerHTML = `<div class="mw-note">On mobile? Open this page in your wallet app:</div>${deepLinkHtml()}` +
-    `<div class="mw-sub">The wallet app's built-in browser reopens Jailmine with its wallet connected.</div>`;
+    `<div class="mw-sub">The wallet app's built-in browser reopens Mytharus with its wallet connected.</div>`;
 }
 // Wallet picker MODAL — the primary connect UX: lists every detected EIP-6963 wallet.
 function renderWalletModal() {
@@ -2390,7 +2390,7 @@ function showDashboard(name, token) {
   </style>
   <div class="dwrap">
     <div class="dnav">
-      <span class="logo">JAILMINE<span class="beta">BETA</span></span>
+      <span class="logo">MYTHARUS<span class="beta">BETA</span></span>
       <span class="links">
         <a class="active">Dashboard</a><a data-go="news">Updates</a>
       </span>
@@ -2579,7 +2579,7 @@ function talkToNpc() {
   }
   if (npc.role === "tutor") {
     const step = TUTORIAL[quests.tutorialStep];
-    const intro = ["Well met, traveller. I am Elder Rowan, keeper of Jailmine."];
+    const intro = ["Well met, traveller. I am Elder Rowan, keeper of Mytharus."];
     intro.push("Each trade has a teacher: seek Maren for farming, Bjorn for the axe, Doran for the pickaxe, Wren for the rod. They'll set you up.");
     if (step) intro.push(`Your next task: ${step.desc.split(" (")[0]}. See it done for ${step.gold} coins.`);
     openDialog(npc.name, intro, [
