@@ -740,7 +740,7 @@ class MytharusRoom extends Room {
       if (!c || c.crop !== crop || Date.now() < c.ripeAt) return false; // must be a real, ripe crop you planted
       delete a.inv.crops[key];
       if (a.inv.tilled) delete a.inv.tilled[key]; // soil reverts to dirt after harvest
-      const ok = econ.harvest(a, crop); if (ok) econ.grantXp(a, "farming", 8); return ok; // farming XP on a real harvest
+      const ok = econ.harvest(a, crop); if (ok) econ.grantXp(a, "farming", 8 + Math.floor((CROPS[crop].lvl || 1) / 2)); return ok; // harvest XP scales with the crop tier (RS-style)
     }));
     this.onMessage("econ_fish", (client, m) => {
       if (this._flood(client)) return;
@@ -760,12 +760,14 @@ class MytharusRoom extends Room {
     this.onMessage("econ_plant", this.onEcon((p, a, m) => {
       const crop = String((m && m.crop) || ""); const key = cropKey(p, m);
       if (!CROPS[crop] || !key) return false;
+      if (econ.skillLvl(a, "farming") < (CROPS[crop].lvl || 1)) return false; // RS-style: each seed needs a Farming level (client pre-checks for the friendly message; this is the authority)
       a.inv.crops = a.inv.crops || {};
       if (a.inv.crops[key]) return false;               // a crop already grows here
       if (!econ.plantSeed(a, crop)) return false;       // consumes a seed you actually own
       const nowP = Date.now();
       a.inv.crops[key] = { crop, plantAt: nowP, ripeAt: nowP + (CROPS[crop].stages - 1) * CROPS[crop].daysPerStage * GROW_UNIT };
       (a.inv.tilled = a.inv.tilled || {})[key] = 1;     // a planted tile IS tilled — persist it too
+      econ.grantXp(a, "farming", 4 + Math.floor((CROPS[crop].lvl || 1) / 3)); // planting XP scales with the seed tier (RS-style)
       return true;
     }));
     // till soil -> persisted tilled tile (survives reloads + map switches). Only grass/dirt is tillable.

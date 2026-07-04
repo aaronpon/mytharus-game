@@ -76,25 +76,27 @@ export const FISH = {
 
 // Crop definitions: stages of growth, days per stage, sell value, seed cost
 // kind = visual archetype (root/leafy/stalk/bush/gourd) so each crop reads distinctly; see render.js _crop
+// Farming level requirements are RS-style: staples plant at level 1-2 and the ladder climbs with
+// crop value (pumpkin 45 is the capstone). The server gates econ_plant on this; XP scales with lvl.
 export const CROPS = {
-  turnip:     { name: "Turnip",     kind: "root",  stages: 4, daysPerStage: 1, sell: 6,  seed: 4,  color: "#c9b6e4" },
-  potato:     { name: "Potato",     kind: "root",  stages: 5, daysPerStage: 1, sell: 9,  seed: 6,  color: "#d8c98a" },
-  carrot:     { name: "Carrot",     kind: "root",  stages: 4, daysPerStage: 1, sell: 8,  seed: 5,  color: "#d68a4c" },
-  tomato:     { name: "Tomato",     kind: "bush",  stages: 5, daysPerStage: 1, sell: 11, seed: 7,  color: "#d23b32" },
-  strawberry: { name: "Strawberry", kind: "bush",  stages: 4, daysPerStage: 1, sell: 10, seed: 6,  color: "#e0506a" },
-  corn:       { name: "Corn",       kind: "stalk", stages: 6, daysPerStage: 1, sell: 14, seed: 9,  color: "#e8c33a" },
-  wheat:      { name: "Wheat",      kind: "stalk", stages: 4, daysPerStage: 1, sell: 6,  seed: 4,  color: "#d8c46a" },
-  pumpkin:    { name: "Pumpkin",    kind: "gourd", stages: 6, daysPerStage: 2, sell: 32, seed: 12, color: "#cf7b34" },
-  parsnip:    { name: "Parsnip",    kind: "root",  stages: 4, daysPerStage: 1, sell: 5,  seed: 3,  color: "#e6ddb8" },
-  cauliflower:{ name: "Cauliflower",kind: "leafy", stages: 5, daysPerStage: 1, sell: 13, seed: 8,  color: "#eef0e4" },
-  kale:       { name: "Kale",       kind: "leafy", stages: 4, daysPerStage: 1, sell: 9,  seed: 6,  color: "#4f8a45" },
-  beet:       { name: "Beet",       kind: "root",  stages: 4, daysPerStage: 1, sell: 8,  seed: 5,  color: "#a23b66" },
-  melon:      { name: "Melon",      kind: "gourd", stages: 6, daysPerStage: 2, sell: 26, seed: 10, color: "#5fae54" },
-  blueberry:  { name: "Blueberry",  kind: "bush",  stages: 5, daysPerStage: 1, sell: 15, seed: 9,  color: "#4a6bd0" },
-  eggplant:   { name: "Eggplant",   kind: "bush",  stages: 5, daysPerStage: 1, sell: 12, seed: 8,  color: "#7a3f9e" },
-  grape:      { name: "Grape",      kind: "bush",  stages: 5, daysPerStage: 1, sell: 18, seed: 10, color: "#8e5fc4" },
-  sunflower:  { name: "Sunflower",  kind: "stalk", stages: 5, daysPerStage: 1, sell: 10, seed: 6,  color: "#f0c233" },
-  hotpepper:  { name: "Hot Pepper", kind: "bush",  stages: 5, daysPerStage: 1, sell: 15, seed: 8,  color: "#d63a2a" },
+  turnip:     { name: "Turnip",     kind: "root",  stages: 4, daysPerStage: 1, sell: 6,  seed: 4,  color: "#c9b6e4", lvl: 1 },
+  potato:     { name: "Potato",     kind: "root",  stages: 5, daysPerStage: 1, sell: 9,  seed: 6,  color: "#d8c98a", lvl: 8 },
+  carrot:     { name: "Carrot",     kind: "root",  stages: 4, daysPerStage: 1, sell: 8,  seed: 5,  color: "#d68a4c", lvl: 4 },
+  tomato:     { name: "Tomato",     kind: "bush",  stages: 5, daysPerStage: 1, sell: 11, seed: 7,  color: "#d23b32", lvl: 12 },
+  strawberry: { name: "Strawberry", kind: "bush",  stages: 4, daysPerStage: 1, sell: 10, seed: 6,  color: "#e0506a", lvl: 15 },
+  corn:       { name: "Corn",       kind: "stalk", stages: 6, daysPerStage: 1, sell: 14, seed: 9,  color: "#e8c33a", lvl: 27 },
+  wheat:      { name: "Wheat",      kind: "stalk", stages: 4, daysPerStage: 1, sell: 6,  seed: 4,  color: "#d8c46a", lvl: 1 },
+  pumpkin:    { name: "Pumpkin",    kind: "gourd", stages: 6, daysPerStage: 2, sell: 32, seed: 12, color: "#cf7b34", lvl: 45 },
+  parsnip:    { name: "Parsnip",    kind: "root",  stages: 4, daysPerStage: 1, sell: 5,  seed: 3,  color: "#e6ddb8", lvl: 1 },
+  cauliflower:{ name: "Cauliflower",kind: "leafy", stages: 5, daysPerStage: 1, sell: 13, seed: 8,  color: "#eef0e4", lvl: 18 },
+  kale:       { name: "Kale",       kind: "leafy", stages: 4, daysPerStage: 1, sell: 9,  seed: 6,  color: "#4f8a45", lvl: 10 },
+  beet:       { name: "Beet",       kind: "root",  stages: 4, daysPerStage: 1, sell: 8,  seed: 5,  color: "#a23b66", lvl: 6 },
+  melon:      { name: "Melon",      kind: "gourd", stages: 6, daysPerStage: 2, sell: 26, seed: 10, color: "#5fae54", lvl: 40 },
+  blueberry:  { name: "Blueberry",  kind: "bush",  stages: 5, daysPerStage: 1, sell: 15, seed: 9,  color: "#4a6bd0", lvl: 30 },
+  eggplant:   { name: "Eggplant",   kind: "bush",  stages: 5, daysPerStage: 1, sell: 12, seed: 8,  color: "#7a3f9e", lvl: 24 },
+  grape:      { name: "Grape",      kind: "bush",  stages: 5, daysPerStage: 1, sell: 18, seed: 10, color: "#8e5fc4", lvl: 36 },
+  sunflower:  { name: "Sunflower",  kind: "stalk", stages: 5, daysPerStage: 1, sell: 10, seed: 6,  color: "#f0c233", lvl: 21 },
+  hotpepper:  { name: "Hot Pepper", kind: "bush",  stages: 5, daysPerStage: 1, sell: 15, seed: 8,  color: "#d63a2a", lvl: 33 },
 };
 
 // roster the admin editor can re-place (teachers keep their role + tool-gift so onboarding still works) + a plain villager

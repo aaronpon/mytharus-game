@@ -1,6 +1,6 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=125";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=126";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=122";
+import { Renderer } from "./render.js?v=123";
 import { Net } from "./net.js?v=119";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -999,6 +999,8 @@ function useToolAt(t) {
   } else if (tool === "seed") {
     const s = inv.selectedSeed;
     if (inv.seeds[s] <= 0) { flash(`No ${CROPS[s].name} seeds`); return; }
+    const needLvl = CROPS[s].lvl || 1;
+    if (lvl("farming") < needLvl) { flash(`${CROPS[s].name} needs Farming level ${needLvl} 🌱`); return; } // RS-style seed gate (server re-checks)
     if (activeWorld.plant(t.x, t.y, s)) { econAct("econ_plant", { crop: s, x: t.x, y: t.y }); flash(`Planted ${CROPS[s].name}`); playSfx("plant"); pruneSeedSlots(); updateHotbar(); acted = true; if (questHook) questHook("plant"); } // prune the slot instantly if that was the last seed (the econ snapshot confirms)
   } else if (tool === "axe") {
     if (prop && prop.type === "tree") {
@@ -3712,7 +3714,12 @@ function renderShop() {
       `<div class="inv-grid">${shopCell("💗", "Health Potion", "buy", 90, ' data-act="buypotion" data-id="health"')}${shopCell("💨", "Speed Potion", "buy", 120, ' data-act="buypotion" data-id="speed"')}${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}${shopCell("🔥", "Antifire Potion", "craft", 80, ` data-act="buypotion" data-id="antifire" title="Craft: 2× Ember + 1× Venom + $80 — halves fire damage for 60s (you have ${inv.ember | 0} ember, ${inv.venom | 0} venom)"`)}</div>` +
       `<div style="text-align:center;color:var(--ui-dim);font-size:11px;padding:7px 2px 2px">🔥 Antifire is crafted: 2× Ember + 1× Venom + $80 · halves demon &amp; dragonfire for 60s</div>`;
   } else {
-    const buy = SEED_ORDER.map((c) => shopCell(CROP_ICO[c], CROPS[c].name + " seed", "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"`)).join(""); // show the crop each seed grows (RS low-poly icon)
+    const fLvl = lvl("farming");
+    const buy = SEED_ORDER.map((c) => { // level chip on each seed; locked ones dim (you can still buy — planting is the gate, like RS)
+      const need = CROPS[c].lvl || 1, locked = fLvl < need;
+      const nm = CROPS[c].name + ` seed <span style="color:${locked ? "#c96a4a" : "#8a9a6a"};font-size:9px;font-weight:700">Lv ${need}</span>`;
+      return shopCell(CROP_ICO[c], nm, "buy", CROPS[c].seed, ` data-act="buy" data-id="${c}"${locked ? ` style="opacity:.55" title="Needs Farming level ${need} to plant"` : ""}`);
+    }).join("");
     buyHtml = `<div class="inv-section-title">Buy — Seeds${dim("tap to buy one")}</div><div class="inv-grid">${buy}</div>`;
   }
   // ---- Sell section (your sellable stacks, right in the shop panel — no separate backpack) ----

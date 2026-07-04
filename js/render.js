@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=81";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=82";
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1798,7 +1798,7 @@ export class Renderer {
     // facing side so they sit on the body when turned left/right.
     const walkSw = pl.moving ? Math.sin(pl.animT * 9) * 4 * z : 0;
     const fx = pl.facing === 2 ? 2 * z : pl.facing === 1 ? -2 * z : 0;
-    const side = (pl.facing === 1 || pl.facing === 3) ? -1 : 1; // facing left/up -> the active (item-holding) arm is on screen-left
+    const side = (pl.facing === 1 || pl.facing === 0) ? -1 : 1; // hold the tool on the arm pointing the way you walk (iso screen-x: W & S go screen-left, E & N go screen-right)
     const ax = 8.5 * z;
     let rLift = -walkSw, swinging = false;
     if (pl.swingT > 0 && pl.swingMax) { // mid-swing: the active arm rises with the strike
