@@ -434,7 +434,7 @@ const inv = {
   bank: {}, // banked item stacks (id -> qty), separate from the backpack
   selectedSeed: "turnip",
 };
-const SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 55, cookedMeat: 60, silk: 18, venom: 45, pelt: 120, ember: 25, ankh: 500, obsidian: 220 }; // mob-drop prices mirror server FLAT_SELL
+const SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, berry: 15, meat: 20, flint: 6, cookedFish: 6, cookedMeat: 60, silk: 18, venom: 45, pelt: 120, ember: 25, ankh: 500, obsidian: 220 }; // mob-drop prices mirror server FLAT_SELL
 
 // ---- quests (B): a tutorial chain + daily quests, driven by questHook() events ----
 // Onboarding chain: each skill is gated behind MEETING its teacher (who hands you the tool), so a new
@@ -3732,7 +3732,7 @@ function renderShop() {
     const seedOrder = [...SEED_ORDER].sort((a, b) => ((CROPS[a].lvl || 1) - (CROPS[b].lvl || 1)) || (CROPS[a].seed - CROPS[b].seed));
     const buy = seedOrder.map((c) => {
       const need = CROPS[c].lvl || 1, locked = fLvl < need;
-      return `<div class="inv-item clickable" data-act="buy" data-id="${c}"${locked ? ' style="opacity:.6"' : ""} title="${CROPS[c].name} seed — plant at Farming ${need}"><div class="lvl-badge${locked ? " lk" : ""}">Lv ${need}</div><div class="ii-ico">${CROP_ICO[c]}</div><div class="ii-qty">BUY</div><div class="ii-name">${CROPS[c].name} seed</div><div class="ii-price">$${CROPS[c].seed}</div></div>`;
+      return `<div class="inv-item clickable seed-cell" data-act="buy" data-id="${c}"${locked ? ' style="opacity:.6"' : ""} title="${CROPS[c].name} seed — plant at Farming ${need}"><div class="lvl-badge${locked ? " lk" : ""}">Lv ${need}</div><div class="ii-ico">${CROP_ICO[c]}</div><div class="ii-qty">BUY</div><div class="ii-name">${CROPS[c].name} seed</div><div class="ii-price">$${CROPS[c].seed}</div></div>`;
     }).join("");
     buyHtml = `<div class="inv-section-title">Buy — Seeds${dim("tap to buy one")}</div><div class="inv-grid">${buy}</div>`;
   }

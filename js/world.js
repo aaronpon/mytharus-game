@@ -64,14 +64,14 @@ export function pvpZoneAt(x, y) {
 }
 
 // Fish you can catch, by rarity/value
-export const FISH = {
-  sardine: { name: "Sardine",  value: 10,  color: "#b8c4cc", rarity: 1.0 }, // the only catch early on
-  minnow:  { name: "Minnow",   value: 15,  color: "#9fb6c2", rarity: 1.0 },
-  carp:    { name: "Carp",     value: 35,  color: "#a7895a", rarity: 0.8 },
-  bass:    { name: "Bass",     value: 70,  color: "#6f8f6a", rarity: 0.6 },
-  salmon:  { name: "Salmon",   value: 120, color: "#d98a6a", rarity: 0.35 },
-  pufferfish: { name: "Pufferfish", value: 180, color: "#d8c24a", rarity: 0.18 },
-  goldfish: { name: "Golden Fish", value: 450, color: "#f0c33a", rarity: 0.05 },
+export const FISH = { // values cut 10x (2026-07-04): fishing out-earned farming by an order of magnitude
+  sardine: { name: "Sardine",  value: 1,  color: "#b8c4cc", rarity: 1.0 }, // the only catch early on
+  minnow:  { name: "Minnow",   value: 2,  color: "#9fb6c2", rarity: 1.0 },
+  carp:    { name: "Carp",     value: 4,  color: "#a7895a", rarity: 0.8 },
+  bass:    { name: "Bass",     value: 7,  color: "#6f8f6a", rarity: 0.6 },
+  salmon:  { name: "Salmon",   value: 12, color: "#d98a6a", rarity: 0.35 },
+  pufferfish: { name: "Pufferfish", value: 18, color: "#d8c24a", rarity: 0.18 },
+  goldfish: { name: "Golden Fish", value: 45, color: "#f0c33a", rarity: 0.05 },
 };
 
 // Crop definitions: stages of growth, days per stage, sell value, seed cost
@@ -845,10 +845,14 @@ export function makeDeepMap(kind, level) {
       else if (ch(x, y, 11) < iceChance) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
       else if (ch(x, y, 13) < bareChance) props[i] = { type: "deadtree" };
     } else if (grass) {
-      // deep forest: trees + bushes thicken with depth (the cleared bands/lane below keep it traversable)
+      // deep forest: trees + bushes thicken with depth, carpeted with toadstools, ferns + old stumps
+      // (the cleared bands/lane below keep it traversable). Undergrowth thickens the deeper you go.
       if (r < groveChance) props[i] = { type: "tree", variant: (ch(x, y, 3) * 3) | 0 };
       else if (ch(x, y, 9) < brushChance) props[i] = { type: "bush", variant: (ch(x, y, 15) * 3) | 0 };
-      else if (r > 0.975) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
+      else if (ch(x, y, 17) < 0.03 + level * 0.012) props[i] = { type: "mushroom", variant: (ch(x, y, 4) * 3) | 0 }; // toadstools carpet the woods, thicker deeper
+      else if (ch(x, y, 19) < 0.045) props[i] = { type: "plant", variant: (ch(x, y, 6) * 3) | 0 };                   // ferns / leafy undergrowth
+      else if (ch(x, y, 21) < 0.012) props[i] = { type: "stump", variant: (ch(x, y, 8) * 2) | 0 };                   // old cut stumps
+      else if (r > 0.985) props[i] = { type: "rock", variant: (ch(x, y, 5) * 4) | 0, hp: 2, ore: null };
     } else {
       // Deep Wild: dark dead forest at L1, charred + lava-flooded the deeper you go (level 1 -> 3)
       if (ch(x, y, 11) < lavaChance) { ground[i] = T.LAVA; }                                 // molten lava POOLS — a hint at II, lots at III, a firey hell at IV
@@ -860,26 +864,52 @@ export function makeDeepMap(kind, level) {
       }
     }
   }
-  const cx = w >> 1, base = baseTile;
-  const back = { x: cx, y: desert ? 1 : h - 2 };          // step to this edge row -> previous (shallower) map
-  const spawnInside = { x: cx, y: desert ? 3 : h - 3 };   // you arrive just inside the shallow edge
-  const safe = desert ? { x0: cx - 2, y0: 1, x1: cx + 2, y1: 3 } : { x0: cx - 2, y0: h - 4, x1: cx + 2, y1: h - 2 }; // no-aggro pocket at the shallow/back edge (mobs won't target you here)
-  const deeper = level < 3 ? { x: cx, y: desert ? h - 2 : 1 } : null; // deep edge row -> next level (none at L3)
-  const arriveDeep = deeper ? { x: cx, y: desert ? deeper.y - 1 : deeper.y + 1 } : null; // arrive 1 tile INSIDE the deep edge (no instant re-descend when climbing back up)
+  const cx = w >> 1, cy = h >> 1, base = baseTile;
+  // ORIENTATION per chain: the vertical arms (Wilderness = N, Dunes = S) cross top<->bottom; the
+  // HORIZONTAL arms (Frost = W, Greenwood = E) cross left<->right — so the entrance sits on the SAME
+  // side the surface arm connects from, and each deeper level extends the arm's real direction.
+  const H = grass || snow;                 // horizontal chain (Greenwood east / Frost west)?
+  const axis = H ? "h" : "v";
+  let back, spawnInside, deeper, safe;
+  if (desert) {                            // Dunes = S arm: enter from the N edge, descend S
+    back = { x: cx, y: 1 }; spawnInside = { x: cx, y: 3 }; deeper = level < 3 ? { x: cx, y: h - 2 } : null; safe = { x0: cx - 2, y0: 1, x1: cx + 2, y1: 3 };
+  } else if (grass) {                       // Greenwood = E arm: enter from the W edge, descend E
+    back = { x: 1, y: cy }; spawnInside = { x: 3, y: cy }; deeper = level < 3 ? { x: w - 2, y: cy } : null; safe = { x0: 1, y0: cy - 2, x1: 3, y1: cy + 2 };
+  } else if (snow) {                        // Frost = W arm: enter from the E edge, descend W
+    back = { x: w - 2, y: cy }; spawnInside = { x: w - 4, y: cy }; deeper = level < 3 ? { x: 1, y: cy } : null; safe = { x0: w - 4, y0: cy - 2, x1: w - 2, y1: cy + 2 };
+  } else {                                  // Wilderness = N arm: enter from the S edge, descend N
+    back = { x: cx, y: h - 2 }; spawnInside = { x: cx, y: h - 3 }; deeper = level < 3 ? { x: cx, y: 1 } : null; safe = { x0: cx - 2, y0: h - 4, x1: cx + 2, y1: h - 2 };
+  }
+  // arrive 1 tile INSIDE the deep edge when climbing back UP (no instant re-descend)
+  const arriveDeep = !deeper ? null : (H ? { x: deeper.x === 1 ? deeper.x + 1 : deeper.x - 1, y: cy } : { x: cx, y: deeper.y === 1 ? deeper.y + 1 : deeper.y - 1 });
   const declear = (i) => { props[i] = null; if (ground[i] === T.LAVA) ground[i] = base; }; // clear a prop + any lava
   const clear = (px, py) => { for (let yy = py - 1; yy <= py + 1; yy++) for (let xx = px - 2; xx <= px + 2; xx++) if (inBounds(xx, yy)) declear(idx(xx, yy)); };
   clear(back.x, back.y); clear(spawnInside.x, spawnInside.y); if (deeper) clear(deeper.x, deeper.y);
-  // open a walkable BAND (3 rows deep) along BOTH the top + bottom edges so the deeper/back edge is approachable
-  // from ANY x (not just a central corridor) + a central lane linking them — guarantees an edge-to-edge path.
-  for (let yy = 1; yy <= 3; yy++) for (let xx = 1; xx < w - 1; xx++) declear(idx(xx, yy));
-  for (let yy = h - 4; yy <= h - 2; yy++) for (let xx = 1; xx < w - 1; xx++) declear(idx(xx, yy));
-  for (let yy = 1; yy < h - 1; yy++) declear(idx(cx, yy));
+  // open walkable BANDS along BOTH crossing edges + a central lane linking them, so the deeper/back
+  // edge is approachable from ANY position (not just a central corridor) — guarantees an edge-to-edge path.
+  if (axis === "v") {
+    for (let yy = 1; yy <= 3; yy++) for (let xx = 1; xx < w - 1; xx++) declear(idx(xx, yy));
+    for (let yy = h - 4; yy <= h - 2; yy++) for (let xx = 1; xx < w - 1; xx++) declear(idx(xx, yy));
+    for (let yy = 1; yy < h - 1; yy++) declear(idx(cx, yy));
+  } else {
+    for (let xx = 1; xx <= 3; xx++) for (let yy = 1; yy < h - 1; yy++) declear(idx(xx, yy));
+    for (let xx = w - 4; xx < w - 1; xx++) for (let yy = 1; yy < h - 1; yy++) declear(idx(xx, yy));
+    for (let xx = 1; xx < w - 1; xx++) declear(idx(xx, cy));
+  }
   if (desert) { // a pyramid landmark off to one side, on a cleared sandy plaza
     const px = (w * 0.3) | 0, py = (h * 0.5) | 0;
     clear(px, py); props[idx(px, py)] = { type: "pyramid" };
   }
+  if (grass) { // a distinct landmark per Deep Woods level, in a cleared glade OFF the central (y=cy) lane so it never blocks the crossing
+    const lx = (w * 0.5) | 0, ly = (cy - 6) | 0;                                   // upper-middle glade
+    for (let yy = ly - 3; yy <= ly + 3; yy++) for (let xx = lx - 4; xx <= lx + 4; xx++) if (inBounds(xx, yy)) declear(idx(xx, yy)); // clear the glade
+    const ringOf = (type, rad, extra) => { for (let a = 0; a < 6.28; a += Math.PI / 6) { const px = Math.round(lx + Math.cos(a) * rad), py = Math.round(ly + Math.sin(a) * rad * 0.62); if (inBounds(px, py)) props[idx(px, py)] = { type, ...(extra || {}) }; } };
+    if (level === 1) { ringOf("mushroom", 3, { variant: 1 }); props[idx(lx, ly)] = { type: "mushroom", variant: 2 }; }          // I: a fairy ring of toadstools
+    else if (level === 2) { props[idx(lx, ly)] = { type: "shack" }; for (let k = 0; k < 6; k++) { const px = lx - 3 + ((ch(k, ly, 2) * 7) | 0), py = ly - 2 + ((ch(px, k, 3) * 5) | 0); if (inBounds(px, py) && !(px === lx && py === ly)) props[idx(px, py)] = { type: "stump", variant: (ch(px, py, 4) * 2) | 0 }; } } // II: a woodcutter's camp — a shack ringed by cut stumps
+    else { ringOf("tree", 4, { variant: 2 }); props[idx(lx, ly)] = { type: "stump", variant: 1 }; }                            // III: the Heartwood — a ring of ancient trees around a central stump-shrine
+  }
   return {
-    kind: "deep", isCave: true, isDeep: true, deepKind: kind, deepLevel: level, w, h, ground, props, crops: new Map(),
+    kind: "deep", isCave: true, isDeep: true, deepKind: kind, deepLevel: level, axis, w, h, ground, props, crops: new Map(),
     exit: back, back, spawnInside, deeper, arriveDeep, caveExit: back, safe,
     inSafe(x, y) { return x >= safe.x0 && x <= safe.x1 && y >= safe.y0 && y <= safe.y1; }, // arena safe pocket — the server skips mob aggro here
     idx, inBounds,

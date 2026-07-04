@@ -354,6 +354,7 @@ canvas#game {
   padding: 8px 6px; text-align: center;
   box-shadow: inset 0 2px 4px #0007, inset 0 1px 0 #ffffff0a;   /* recessed RS slot */
 }
+.seed-cell { padding-top: 22px; } /* clear headroom so the level badge never sits on the crop icon */
 .lvl-badge { position: absolute; top: 4px; left: 4px; font-size: 9px; font-weight: 800; letter-spacing: .5px; padding: 1px 5px; border-radius: 4px; background: #24301e; border: 1px solid #4a5a3a; color: #9fd06a; }
 .lvl-badge.lk { background: #32201c; border-color: #6a3a2c; color: #e08a6a; }
 .inv-item .ii-ico { font-size: 22px; filter: saturate(.7); }

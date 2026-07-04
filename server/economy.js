@@ -6,7 +6,7 @@ import { CROPS, FISH } from "../js/world.js";
 export const STARTING_COINS = 500;
 export const STARTER_SEEDS = {}; // new accounts start with NO seeds — Maren gifts the first turnip on her visit, the shop sells the rest
 const MATERIALS = ["wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "bones", "silk", "pelt", "venom", "ember"];
-const FLAT_SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 55, cookedMeat: 60, bones: 4, silk: 18, venom: 45, pelt: 120, ember: 25, ankh: 500, obsidian: 220 };
+const FLAT_SELL = { wood: 2, stone: 5, coal: 12, iron: 28, gold: 90, flint: 6, berry: 15, meat: 20, cookedFish: 6, cookedMeat: 60, bones: 4, silk: 18, venom: 45, pelt: 120, ember: 25, ankh: 500, obsidian: 220 };
 // fixed yields per gather action — the client can ask, but the server decides the amount
 const GATHER = {
   wood: { item: "wood", amt: 2 }, stone: { item: "stone", amt: 2 }, coal: { item: "coal", amt: 1 }, flint: { item: "flint", amt: 1 },

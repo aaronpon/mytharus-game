@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=82";
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=83";
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -643,7 +643,8 @@ export class Renderer {
       const bob = Math.sin((env.now || 0) * 6) * 2 * z;
       const by = s.y - 2 * z + bob;
       const pp = cam.worldToScreen(gridToWorld(player.gx, player.gy).x, gridToWorld(player.gx, player.gy).y);
-      const tip = { x: pp.x + (player.facing === 2 ? 11 : player.facing === 1 ? -11 : 0) * z, y: pp.y - 22 * z }; // rod tip above the angler
+      // use the EXACT rod-tip recorded while drawing the local player this frame (falls back to the old guess if the sprite didn't draw, e.g. off-screen)
+      const tip = (this._rodTipFor === player && this._rodTip) ? this._rodTip : { x: pp.x + (player.facing === 2 ? 11 : player.facing === 1 ? -11 : 0) * z, y: pp.y - 22 * z };
       ctx.strokeStyle = "rgba(245,250,255,0.75)"; ctx.lineWidth = Math.max(1, 1.1 * z);
       ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.quadraticCurveTo((tip.x + s.x) / 2, Math.min(tip.y, by) - 7 * z, s.x, by); ctx.stroke();
       ctx.fillStyle = "#eee"; ctx.beginPath(); ctx.arc(s.x, by, 3 * z, 0, Math.PI); ctx.fill();
@@ -1840,6 +1841,10 @@ export class Renderer {
     };
     if (side === -1) { const c2 = this.ctx; c2.save(); c2.translate(hx, hy); c2.scale(-1, 1); c2.translate(-hx, -hy); drawHeld(); c2.restore(); } // held in the LEFT hand (facing west/up) -> mirror so the tool faces the right way
     else drawHeld();
+    if (heldTool === "rod") { // record the rod TIP (same transform _heldTool applies: rotate(ang), shaft to (1.5z,-19z), side mirror) so the fishing line starts exactly there
+      const tx = 1.5 * z * Math.cos(ang) + 19 * z * Math.sin(ang), ty = 1.5 * z * Math.sin(ang) - 19 * z * Math.cos(ang);
+      this._rodTip = { x: hx + side * tx, y: hy + ty }; this._rodTipFor = pl;
+    }
   }
 
   // hairstyle on top of the head (head sits at by-16z, ~7 tall, crown near by-23z)
