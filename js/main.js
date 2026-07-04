@@ -3927,6 +3927,13 @@ const bankEl = document.getElementById("bank");
 const bankBody = document.getElementById("bank-body");
 let bankOpenedAt = 0;
 const BANKABLE_MATS = ["wood", "stone", "flint", "berry", "meat", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"];
+function hotbarBankId(key) { // hotbar slot key -> depositable stack id (null = not bankable, e.g. tools)
+  if (typeof key !== "string") return null;
+  if (key.startsWith("seed:")) { const c = key.slice(5); return CROPS[c] ? "s_" + c : null; }
+  if (key.startsWith("food:p_")) { const c = key.slice(7); return CROPS[c] ? "p_" + c : null; }
+  if (key.startsWith("food:")) { const m = key.slice(5); return BANKABLE_MATS.includes(m) ? m : null; }
+  return null;
+}
 function bankBackpackIds() { // depositable items currently in the backpack
   const out = [];
   for (const c of SEED_ORDER) if (inv.seeds[c] > 0) out.push("s_" + c);
@@ -3998,6 +4005,11 @@ bankBody.addEventListener("drop", (e) => {
   const z = e.target.closest("[data-zone]"); if (!z) return; e.preventDefault(); z.classList.remove("dragover");
   const [src, id] = ((e.dataTransfer && e.dataTransfer.getData("text/plain")) || "").split(":"); if (!id) return;
   if (z.dataset.zone === "vault" && src === "bag") deposit(id, itemCount(id));
+  else if (z.dataset.zone === "vault" && src === "slot") { // a HOTBAR slot dragged into the vault -> deposit its whole stack
+    const bid = hotbarBankId(hotbarSlots[+id]);
+    if (bid) deposit(bid, itemCount(bid));
+    else toast("That can't be banked");
+  }
   else if (z.dataset.zone === "bag" && src === "vault") withdraw(id, inv.bank[id] || 0);
 });
 // touch drag (HTML5 DnD is desktop-only): press a stack, drag onto the other zone, release
