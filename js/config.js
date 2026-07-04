@@ -9,10 +9,16 @@
 // copies (each with its own value here). SECURITY: net.js takes the backend URL ONLY from here —
 // it ignores any ?ws= query / localStorage override, so a crafted link can't redirect the socket
 // (and the auth token) to a hostile server.
-window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://game.jailmine.co.uk/mytharus-ws";
-// RS-style worlds: every entry shares the same accounts (Postgres) but runs its own rooms, market
-// and Grand Exchange. net.js accepts ONLY endpoints from this list (anti token-exfil, same as above).
-window.MYTHARUS_WORLDS = window.MYTHARUS_WORLDS || [
-  { id: "1", name: "World 1", ws: "wss://game.jailmine.co.uk/mytharus-ws" },
-  { id: "2", name: "World 2", ws: "wss://game.jailmine.co.uk/mytharus-ws2" },
-];
+// Endpoints follow the SERVING origin (mytharus.com is canonical; the legacy domain still works) —
+// still not attacker-steerable: location.host is set by the page's own origin, never a query param.
+(function () {
+  var host = (typeof location !== "undefined" && /^(mytharus\.com|www\.mytharus\.com|game\.jailmine\.co\.uk|localhost(:\d+)?)$/.test(location.host)) ? location.host : "mytharus.com";
+  window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://" + host + "/mytharus-ws";
+  // Worlds: every entry shares the same accounts (Postgres) but runs its own rooms, market and
+  // Grand Exchange. net.js accepts ONLY endpoints from this list (anti token-exfil).
+  window.MYTHARUS_WORLDS = window.MYTHARUS_WORLDS || [
+    { id: "1", name: "World 1", ws: "wss://" + host + "/mytharus-ws" },
+    { id: "2", name: "World 2", ws: "wss://" + host + "/mytharus-ws2" },
+  ];
+  window.MYTHARUS_AUTH = window.MYTHARUS_AUTH || "https://" + host + "/mytharus-auth";
+})();

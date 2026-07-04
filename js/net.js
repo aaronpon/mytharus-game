@@ -3,7 +3,7 @@
 // if the server is unreachable, connect() reports failure and the caller keeps the
 // game paused behind the connection overlay (there is no offline mode).
 
-const PROD_ENDPOINT = "wss://game.jailmine.co.uk/mytharus-ws";
+const PROD_ENDPOINT = "wss://mytharus.com/mytharus-ws";
 const CDN = "https://esm.sh/colyseus.js@0.15.26";
 
 // Resolve the multiplayer backend URL (no build step — the frontend can be hosted anywhere, e.g.

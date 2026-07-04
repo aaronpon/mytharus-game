@@ -6,7 +6,7 @@
   <!-- defense-in-depth: block injected scripts/inline handlers (XSS), restrict where we can talk to.
        connect-src lists the allowed backends — add your Mytharus server's wss:// + https:// origin here
        if you host the frontend elsewhere (e.g. Vercel) and point js/config.js at a different server. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://game.jailmine.co.uk https://game.jailmine.co.uk; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://mytharus.com https://mytharus.com wss://game.jailmine.co.uk https://game.jailmine.co.uk; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" />
   <!-- anti-clickjacking: frame-ancestors in <meta> is ignored by browsers, so the real guard is an HTTP
        header — see .htaccess (Apache) / set X-Frame-Options: DENY at your CDN when hosting elsewhere. -->
   <title>Mytharus</title>
@@ -196,9 +196,9 @@
   </div>
 
   <!-- per-deploy runtime config: sets window.MYTHARUS_WS (the backend URL). Must load before the game module. -->
-  <script src="js/config.js?v=3"></script>
+  <script src="js/config.js?v=4"></script>
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=178"></script>
+  <script type="module" src="js/main.js?v=179"></script>
 </body>
 </html>
