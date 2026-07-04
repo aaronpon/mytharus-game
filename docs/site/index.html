@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jailmine — Player Guide</title>
+<meta name="description" content="How to play Jailmine — skills, economy, combat, world guide.">
+<style>
+  :root { --bg:#0c0d0b; --panel:#1d1a14; --edge:#6b5836; --gold:#e8c860; --dim:#9a8f76; --text:#d9d4c4; --accent:#b7c27a; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:radial-gradient(120% 100% at 50% -10%, #16170f, var(--bg) 60%); color:var(--text); font-family:Georgia,'Times New Roman',serif; line-height:1.65; }
+  header { text-align:center; padding:52px 16px 30px; }
+  header h1 { font-size:44px; letter-spacing:12px; margin-left:12px; background:linear-gradient(180deg,#f2e6b8,#d8c273 45%,#a9853f 78%,#d8c273); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  header .tag { color:var(--dim); letter-spacing:5px; font-variant:small-caps; margin-top:6px; }
+  header .rule { width:min(340px,70vw); height:1px; margin:20px auto 0; background:linear-gradient(90deg,transparent,#c9a13a99,transparent); position:relative; }
+  header .rule::after { content:"✦"; position:absolute; left:50%; top:-9px; transform:translateX(-50%); color:#c9a13a; font-size:12px; background:transparent; }
+  nav { position:sticky; top:0; z-index:5; background:rgba(14,13,10,.94); border-bottom:1px solid #3a3228; backdrop-filter:blur(4px); }
+  nav .wrap { max-width:980px; margin:0 auto; display:flex; flex-wrap:wrap; gap:2px; padding:8px 12px; justify-content:center; }
+  nav a { color:var(--dim); text-decoration:none; font-size:12.5px; letter-spacing:1.5px; text-transform:uppercase; padding:6px 11px; border-radius:6px; }
+  nav a:hover { color:var(--gold); background:#241f16; }
+  main { max-width:980px; margin:0 auto; padding:28px 18px 80px; }
+  section { margin-top:44px; scroll-margin-top:64px; }
+  h2 { color:var(--gold); letter-spacing:3px; font-size:22px; text-transform:uppercase; border-bottom:1px solid #3a3228; padding-bottom:8px; margin-bottom:16px; }
+  h3 { color:var(--accent); margin:20px 0 8px; font-size:16px; letter-spacing:1px; }
+  p, li { color:var(--text); font-size:15.5px; }
+  ul { padding-left:22px; margin:8px 0; }
+  .card { background:linear-gradient(#26211a,#1c1812); border:1px solid #3a3228; border-radius:10px; padding:16px 18px; margin:12px 0; box-shadow:0 6px 24px #0008; }
+  kbd { background:#2a251c; border:1px solid #4a4232; border-bottom-width:2px; border-radius:5px; padding:1px 7px; font-size:12.5px; font-family:inherit; color:#e8dcc0; }
+  table { border-collapse:collapse; width:100%; margin:10px 0; font-size:14px; }
+  th { color:var(--gold); text-transform:uppercase; font-size:11px; letter-spacing:1.5px; text-align:left; border-bottom:1px solid var(--edge); padding:6px 10px; }
+  td { padding:5px 10px; border-bottom:1px solid #2a251c; }
+  tr:hover td { background:#221d15; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; letter-spacing:1px; padding:2px 9px; border-radius:10px; border:1px solid var(--edge); color:var(--gold); margin-right:6px; }
+  .warn { border-left:3px solid #a23b34; padding-left:12px; color:#d8b0a8; }
+  .tip { border-left:3px solid var(--accent); padding-left:12px; color:#c9d0ac; }
+  footer { text-align:center; color:var(--dim); font-size:12px; padding:26px; border-top:1px solid #2a251c; }
+  a.play { display:inline-block; margin-top:18px; padding:12px 38px; border:1px solid #c9a13a; border-radius:8px; color:#ecd88f; text-decoration:none; letter-spacing:2px; background:linear-gradient(180deg,rgba(58,50,30,.9),rgba(38,32,20,.9)); }
+  a.play:hover { border-color:#ecd88f; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JAILMINE</h1>
+  <div class="tag">player guide — a quiet little valley</div>
+  <a class="play" href="https://game.jailmine.co.uk">▶ Play now</a>
+  <div class="rule"></div>
+</header>
+<nav><div class="wrap">
+  <a href="#start">Getting started</a><a href="#controls">Controls</a><a href="#world">The world</a>
+  <a href="#skills">Skills</a><a href="#farming">Farming</a><a href="#fishing">Fishing</a>
+  <a href="#combat">Combat</a><a href="#prayer">Prayer</a><a href="#economy">Economy</a>
+  <a href="#exchange">Grand Exchange</a><a href="#bank">Bank</a><a href="#bestiary">Bestiary</a><a href="#death">Death</a>
+</div></nav>
+<main>
+
+<section id="start">
+  <h2>Getting started</h2>
+  <div class="card">
+    <p>Jailmine is a browser MMO in a quiet valley — farm, fish, mine, fight and trade with other players in one persistent world. Everything you own lives on the server, tied to your wallet.</p>
+    <ul>
+      <li><b>Log in with any EVM wallet</b> (MetaMask, Coinbase Wallet, Rabby…) — you sign one message, no transaction, no gas. The game runs on the Base network for identity only.</li>
+      <li>On mobile, open the site inside your wallet app's browser.</li>
+      <li>First join asks you to pick a <b>display name</b> — that's what other players see.</li>
+      <li>Talk to the <b>teachers in town</b> — each gifts you their tool (hoe, axe, pickaxe, rod…) and shows you their skill.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="controls">
+  <h2>Controls</h2>
+  <div class="card">
+    <h3>Desktop</h3>
+    <ul>
+      <li><kbd>W A S D</kbd> move · <kbd>click</kbd> use tool / walk · <kbd>E</kbd> interact / talk / pray</li>
+      <li><kbd>1</kbd>–<kbd>6</kbd> hotbar slots (<kbd>shift+scroll</kbd> cycles) · <kbd>scroll</kbd> zoom</li>
+      <li><kbd>I</kbd> backpack · <kbd>K</kbd> skills · <kbd>P</kbd> prayers · <kbd>G</kbd> bestiary · <kbd>J</kbd> quests · <kbd>Enter</kbd> chat</li>
+    </ul>
+    <h3>Mobile</h3>
+    <ul><li>Tap to walk · tap a nearby tile to use the current tool · <b>Use</b> button to interact · pinch to zoom.</li></ul>
+  </div>
+</section>
+
+<section id="world">
+  <h2>The world</h2>
+  <div class="card">
+    <p>The valley is a cross of connected regions — walk to a map edge to cross into the next one.</p>
+    <ul>
+      <li><b>Town</b> — the safe centre: shops, bank, temple, teachers and the fountain square.</li>
+      <li><b>Farmlands &amp; forests</b> — till, plant, chop and gather.</li>
+      <li><b>The Mines</b> — enter the cave mouth for coal, iron and gold; watch for what lurks below.</li>
+      <li><b>The Wilderness</b> — the north. <span class="warn">PvP is enabled here: other players can attack you, and dying drops your carried loot.</span></li>
+      <li><b>The Volcano</b> — a combat arena through the rift: demons, giants and dragonfire (bring an Antifire potion).</li>
+      <li><b>The Deep Wild / Deep Dunes</b> — descend past the far edges for layered, harder maps with the best drops.</li>
+    </ul>
+    <p class="tip">Buildings with a door can be entered — homes, shops, the bank and the temple all have interiors.</p>
+  </div>
+</section>
+
+<section id="skills">
+  <h2>Skills</h2>
+  <div class="card">
+    <p>Every action trains a skill, RuneScape-style — levels unlock better crops, tools and prayers. Open the skills panel with <kbd>K</kbd>.</p>
+    <table>
+      <tr><th>Skill</th><th>Train by</th><th>Unlocks</th></tr>
+      <tr><td>Farming</td><td>Planting &amp; harvesting crops, gathering berries</td><td>Higher-tier seeds (see below)</td></tr>
+      <tr><td>Fishing</td><td>Casting at fishing spots</td><td>Rarer fish over time</td></tr>
+      <tr><td>Mining</td><td>Breaking rock and ore in the Mines</td><td>Coal → iron → gold veins</td></tr>
+      <tr><td>Woodcutting</td><td>Chopping trees</td><td>Faster yields</td></tr>
+      <tr><td>Cooking</td><td>Cooking fish &amp; meat at a campfire</td><td>Better heals per food</td></tr>
+      <tr><td>Combat</td><td>Killing mobs (and players in the Wilderness)</td><td>Combat level, gear effectiveness</td></tr>
+      <tr><td>Prayer</td><td>Burying bones, temple milestones</td><td>Prayers (see Prayer)</td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="farming">
+  <h2>Farming</h2>
+  <div class="card">
+    <p>Till grass with the <b>hoe</b>, plant a seed, water it with the <b>can</b>, and come back when it's grown. Each crop needs a <b>Farming level</b> to plant — buy any seed at the Market, but you can only put it in the ground once you're levelled. XP scales with the seed tier.</p>
+    <table>
+      <tr><th>Lv</th><th>Crop</th><th>Seed</th><th>Sells</th><th>Grows (days)</th></tr>
+      <tr><td>1</td><td>Parsnip</td><td>$3</td><td>$5</td><td>3</td></tr>
+      <tr><td>1</td><td>Turnip</td><td>$4</td><td>$6</td><td>3</td></tr>
+      <tr><td>1</td><td>Wheat</td><td>$4</td><td>$6</td><td>3</td></tr>
+      <tr><td>4</td><td>Carrot</td><td>$5</td><td>$8</td><td>3</td></tr>
+      <tr><td>6</td><td>Beet</td><td>$5</td><td>$8</td><td>3</td></tr>
+      <tr><td>8</td><td>Potato</td><td>$6</td><td>$9</td><td>4</td></tr>
+      <tr><td>10</td><td>Kale</td><td>$6</td><td>$9</td><td>3</td></tr>
+      <tr><td>12</td><td>Tomato</td><td>$7</td><td>$11</td><td>4</td></tr>
+      <tr><td>15</td><td>Strawberry</td><td>$6</td><td>$10</td><td>3</td></tr>
+      <tr><td>18</td><td>Cauliflower</td><td>$8</td><td>$13</td><td>4</td></tr>
+      <tr><td>21</td><td>Sunflower</td><td>$6</td><td>$10</td><td>4</td></tr>
+      <tr><td>24</td><td>Eggplant</td><td>$8</td><td>$12</td><td>4</td></tr>
+      <tr><td>27</td><td>Corn</td><td>$9</td><td>$14</td><td>5</td></tr>
+      <tr><td>30</td><td>Blueberry</td><td>$9</td><td>$15</td><td>4</td></tr>
+      <tr><td>33</td><td>Hot Pepper</td><td>$8</td><td>$15</td><td>4</td></tr>
+      <tr><td>36</td><td>Grape</td><td>$10</td><td>$18</td><td>4</td></tr>
+      <tr><td>40</td><td>Melon</td><td>$10</td><td>$26</td><td>10</td></tr>
+      <tr><td>45</td><td>Pumpkin</td><td>$12</td><td>$32</td><td>10</td></tr>
+    </table>
+    <p class="tip">Crops grow in real time on the server — they keep growing while you're offline.</p>
+  </div>
+</section>
+
+<section id="fishing">
+  <h2>Fishing</h2>
+  <div class="card">
+    <p>Equip the <b>rod</b> and cast at open water. Wait for the <b>!</b> and reel in. Cook your catch at a campfire (<b>flint + wood</b>) to make food that heals in combat.</p>
+    <table>
+      <tr><th>Fish</th><th>Sells</th><th>Commonness</th></tr>
+      <tr><td>Sardine</td><td>$1</td><td>100%</td></tr>
+      <tr><td>Minnow</td><td>$2</td><td>100%</td></tr>
+      <tr><td>Carp</td><td>$4</td><td>80%</td></tr>
+      <tr><td>Bass</td><td>$7</td><td>60%</td></tr>
+      <tr><td>Salmon</td><td>$12</td><td>35%</td></tr>
+      <tr><td>Pufferfish</td><td>$18</td><td>18%</td></tr>
+      <tr><td>Golden Fish</td><td>$45</td><td>5%</td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="combat">
+  <h2>Combat</h2>
+  <div class="card">
+    <ul>
+      <li>Tap or walk into a mob to fight. Your <b>Combat level</b> shows over your head, RS-style.</li>
+      <li><b>Weapons and armour</b> (bronze → iron → steel) come from the Armoury — helmet, body and legs each add protection.</li>
+      <li><b>Giants</b> — rare gold-rimmed variants of any mob: 2.5× health, harder hits, but 3× XP and double drop rolls.</li>
+      <li><b>Blood Moon</b> — a server-wide surge: the sky turns crimson, spawns get meaner, XP and drops spike, and Giants roll far more often.</li>
+      <li><b>Potions</b> from the Potions Master: Health, Speed, Strength, Regen, and craftable Antifire (for the Volcano).</li>
+      <li>Food heals — cook fish and meat; eat from the hotbar mid-fight.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="prayer">
+  <h2>Prayer</h2>
+  <div class="card">
+    <ul>
+      <li><b>Bury bones</b> from your backpack for Prayer XP (+15 each).</li>
+      <li>Open the prayer menu with <kbd>P</kbd> — toggle prayers that boost combat (accuracy, defence, restore rate…). Active prayers <b>drain prayer points</b>.</li>
+      <li>Recharge at the <b>Temple</b> — kneel at the altar (or talk to the Priest) to restore your points. There's an outdoor altar beside the temple too.</li>
+      <li>Your Prayer level = your maximum points.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="economy">
+  <h2>Economy &amp; trading</h2>
+  <div class="card">
+    <ul>
+      <li><b>Market (general store)</b> — buy seeds, sell produce, fish and gathered materials at fixed prices.</li>
+      <li><b>Armoury</b> — weapons, armour and pickaxes. <b>Potions Master</b> — potions.</li>
+      <li><b>Grand Exchange</b> — player-to-player order matching (see below).</li>
+      <li>Coins are one currency used everywhere; carried coins can be lost on death in the Wilderness — bank them.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="exchange">
+  <h2>Grand Exchange</h2>
+  <div class="card">
+    <p>The GE is a RuneScape-style order book: place <b>Buy</b> or <b>Sell</b> offers at your price and the server matches them with other players — even while they're offline.</p>
+    <ul>
+      <li>Browse by category, tap an item, pick Buy or Sell, set quantity and price (the guide price and live best offers help you price).</li>
+      <li>Matched trades land in your <b>collection box</b> — collect coins/items from the Orders tab.</li>
+      <li>Up to 20 open offers; cancel any time and escrow returns to you.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="bank">
+  <h2>Bank</h2>
+  <div class="card">
+    <ul>
+      <li>The <b>vault</b> holds 64 stacks — drag or tap items between backpack and vault. Saved server-side.</li>
+      <li><b>Banked coins are safe on death.</b> Deposit before you head north.</li>
+      <li>Talk to the Banker or stand at the counter to open it.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="bestiary">
+  <h2>Bestiary</h2>
+  <div class="card">
+    <p>Press <kbd>G</kbd> to open the bestiary — every creature you've slain, with kill counts and <b>milestones that pay coins and Combat XP automatically</b> (10 / 50 / 250 kills; bosses 3 / 10 / 25). Master them all.</p>
+  </div>
+</section>
+
+<section id="death">
+  <h2>Death &amp; risk</h2>
+  <div class="card">
+    <ul>
+      <li>Dying drops your gear and tools into a <b>tombstone</b> where you fell — get back and loot it to recover everything.</li>
+      <li><b>Banked items and banked coins are always safe.</b></li>
+      <li class="warn">Logging out within 10 seconds of taking damage counts as a death (anti combat-logging) — don't pull the plug mid-fight.</li>
+      <li>Dying underground returns you to the surface.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>Jailmine — a quiet little valley · <a href="https://game.jailmine.co.uk" style="color:var(--gold)">game.jailmine.co.uk</a></footer>
+</main>
+</body>
+</html>
