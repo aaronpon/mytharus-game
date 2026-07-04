@@ -724,6 +724,7 @@ export function makeInterior(kind = "house", face = "sw") {
   return {
     kind, w, h, ground, props, crops: new Map(),
     bed, npcs, exit, spawnInside,
+    altar: kind === "church" ? { x: CHURCH_ALTAR.x, y: CHURCH_ALTAR.y } : null, // the temple nave's altar (server pray_altar proximity-checks this; without it the interior kneel was dead code)
     idx, inBounds,
     isWater() { return false; },
     isSolid(x, y) {

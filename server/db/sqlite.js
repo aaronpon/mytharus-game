@@ -148,13 +148,13 @@ export function withExchange(mutator) {
 }
 
 // ---- cross-world session lock (API parity with pg.js; SQLite deployments are single-world dev/test) ----
-export async function acquireWorldSession(name, world, ttlMs) {
-  const d = init(), now = Date.now(), stale = now - Math.max(1000, ttlMs | 0);
+export async function acquireWorldSession(name, world, ttlMs) { // always steals the seat (kick old session)
+  const d = init(), now = Date.now();
   const row = d.prepare("SELECT world, seen FROM world_sessions WHERE name = ?").get(key(name));
-  if (row && row.world !== String(world) && row.seen >= stale) return { ok: false, world: row.world };
+  const stole = row && row.world !== String(world) && (now - row.seen) < Math.max(1000, ttlMs | 0) ? row.world : null;
   d.prepare("INSERT INTO world_sessions(name, world, seen) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET world = excluded.world, seen = excluded.seen")
     .run(key(name), String(world), now);
-  return { ok: true };
+  return { ok: true, stole };
 }
 export async function heartbeatWorldSessions(names, world) { // returns names seized by another world (API parity with pg.js)
   if (!names || !names.length) return [];

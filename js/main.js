@@ -1,7 +1,7 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=128";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=129";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=126";
-import { Net } from "./net.js?v=121";
+import { Net } from "./net.js?v=122";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -1446,7 +1446,7 @@ function loop(now) {
     env.mapLoading = _forceVeil || (curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline));
   } else env.mapLoading = _forceVeil;
   // admin editor: a target-tile indicator under the cursor/finger (footprint-sized for buildings), green=place/paint, red=remove
-  if (editMode && mapAdmin && !inside) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: editBrush.kind === "building" ? (editBrush.model === "bank" ? 4 : 3) : 1, mode: editBrush.kind }; } else env.editCursor = null;
+  if (editMode && mapAdmin && !inside) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: editBrush.kind === "building" ? (BLD_FOOT[editBrush.model] || 3) : 1, mode: editBrush.kind }; } else env.editCursor = null;
   updateBuffBadge();
   renderer.draw(activeWorld, cam, player, env);
   drawMinimap();
@@ -2298,7 +2298,14 @@ async function beginGame(name, token) {
     hideConnLost();
     if (!silent) flash("✓ Reconnected"); // only announce on an actual dropped-connection recovery
   };
-  net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
+  net.onKicked = () => { // this account logged in on another world/tab/device -> this session ended
+  connLost = true;
+  if (!connEl) { connEl = document.createElement("div"); connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.82);color:#e8ecdd;font:600 19px Cinzel, serif;text-align:center;backdrop-filter:blur(2px)"; document.body.appendChild(connEl); }
+  connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">👋</div>Logged in elsewhere<br><span style="font:400 14px Cinzel, serif;opacity:.82">This account just started a session on another world, tab or device — only one can be live at a time.</span><br><button id="conn-reload" style="margin-top:16px;padding:10px 26px;font:700 15px Cinzel, serif;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:8px;cursor:pointer">Play here instead</button></div>`;
+  const rb = connEl.querySelector("#conn-reload"); if (rb) rb.onclick = () => location.reload();
+  connEl.style.display = "flex";
+};
+net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until we're back
   net.onPvpHit = (by) => { env.hurt = 0.45; playSfx("hurt"); flash(`Hit by ${by}!`); };
   net.onPvpSplat = (m) => { // a PvP hit landed -> float the damage number over the target (attacker + bystanders all see it)
     if (!m) return;
@@ -2330,7 +2337,6 @@ async function beginGame(name, token) {
   for (let attempt = 0; !ok; attempt++) {
     showConnLost("connect");
     ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
-    if (!ok && String(net.lastJoinError || "").startsWith("WORLD_BUSY")) { hideConnLost(); return false; } // logged in on another world — the dashboard shows which
     if (!ok) {
       showConnLost("retry");
       const delay = Math.min(8000, 1000 * Math.pow(2, attempt));
@@ -2494,10 +2500,7 @@ function showDashboard(name, token) {
     else {
       play.disabled = false; play.textContent = "▶  Play Now";
       const c = el.querySelector("#dash-conn");
-      const busy = String(net.lastJoinError || "").match(/^WORLD_BUSY:(.*)$/);
-      if (c && busy) { c.textContent = `● Still logged in on World ${busy[1]} — try again in a moment`; c.style.background = "linear-gradient(#e0a95b,#c07a2c)"; c.style.color = "#fff"; }
-      else if (c) { c.textContent = "● Server unreachable"; c.style.background = "linear-gradient(#e06b5b,#c0432c)"; c.style.color = "#fff"; }
-      net.lastJoinError = "";
+      if (c) { c.textContent = "● Server unreachable"; c.style.background = "linear-gradient(#e06b5b,#c0432c)"; c.style.color = "#fff"; }
     }
   };
 }
@@ -3260,6 +3263,7 @@ net.onGeMine = (m) => { if (m) { geMine = { orders: m.orders || [], box: m.box |
 net.onGePrices = (m) => { if (m && m.prices) { gePrices = m.prices; if (!marketEl.classList.contains("hidden") && geNav !== "orders" && geNav !== "detail") renderMarket(); } }; // bulk grid prices arrived
 
 // ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
+const BLD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 5, apothecary: 3, lodge: 3 }; // mirrors server BUILD_FOOT (editor cursor sizing)
 let mapAdmin = false, editMode = false, editBrush = { kind: "ground", g: T.GRASS }, editFace = "sw", moveCarry = null, editorBuilt = false;
 function applyTileEdit(o) { // apply one override to the SURFACE world (the renderer reads world.ground/props each frame)
   if (!world.inBounds(o.x, o.y)) return;
@@ -3282,9 +3286,18 @@ function paintTile(x, y) {
   if (b.kind === "movebuilding") { // 2-tap move: pick up ANY building, then drop it elsewhere (preserves model + facing)
     if (!moveCarry) {
       const h = world.houses.find((hh) => x >= hh.x && x < hh.x + hh.foot && y >= hh.y && y < hh.y + hh.foot);
-      if (h) { moveCarry = { model: h.model, face: h.face }; net.sendSetBuilding({ remove: true, x, y }); flash("Picked up the " + h.model + " — tap a spot to drop it"); }
+      if (h) { moveCarry = { model: h.model, face: h.face, foot: h.foot }; net.sendSetBuilding({ remove: true, x, y }); flash("Picked up the " + (BLD_LABEL[h.model] || h.model) + " — tap a spot to drop it"); }
       else flash("Tap a building to move it");
-    } else { net.sendSetBuilding({ x, y, model: moveCarry.model, face: moveCarry.face }); flash("Moved the " + moveCarry.model); moveCarry = null; }
+    } else {
+      // validate the drop CLIENT-SIDE first — the server silently rejects out-of-bounds/overlap, and
+      // since we already removed the building on pick-up, a rejected drop would lose it entirely
+      const foot = moveCarry.foot || BLD_FOOT[moveCarry.model] || 3;
+      const oob = x < 1 || y < 1 || x + foot > world.w - 1 || y + foot > world.h - 1;
+      const overlap = world.houses.some((hh) => x < hh.x + hh.foot && x + foot > hh.x && y < hh.y + hh.foot && y + foot > hh.y);
+      if (oob || overlap) { flash(overlap ? "Doesn't fit — overlaps a building" : "Doesn't fit — too close to the edge"); return; } // keep carrying; tap a clear spot
+      net.sendSetBuilding({ x, y, model: moveCarry.model, face: moveCarry.face });
+      flash("Moved the " + (BLD_LABEL[moveCarry.model] || moveCarry.model)); moveCarry = null;
+    }
     return;
   }
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };

@@ -197,8 +197,8 @@ export class Net {
       this.connected = false;
       if (code === 4001) { // evicted by a NEWER login of this account -> stop; do NOT reconnect (that would ping-pong the two sessions)
         this._left = true;
-        if (this.onDisconnect) this.onDisconnect();
-        if (this.onSystem) this.onSystem("⚠ This account just logged in elsewhere (another tab or device). Refresh this page to play here.");
+        if (this.onKicked) this.onKicked();               // dedicated "logged in elsewhere" screen (not the reconnecting overlay)
+        else if (this.onDisconnect) this.onDisconnect();
         return;
       }
       if (this._left) return;                  // intentional logout / map switch -> don't reconnect

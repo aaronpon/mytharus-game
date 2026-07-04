@@ -155,17 +155,18 @@ export async function saveExchange(data) { return saveBlob(await init(), "exchan
 // A join acquires the row; a fresh row held by ANOTHER world rejects the join. Rows go stale after
 // ttlMs (crash safety) — the heartbeat keeps online accounts fresh.
 export async function acquireWorldSession(name, world, ttlMs) {
+  // Always TAKES the seat (RS-style: a new login kicks the old session). Returns the world that
+  // previously held it (if any and still fresh) so the caller can note "kicked from World N"; the
+  // old world's heartbeat then detects the loss and evicts its ghost.
   const p = await init(), now = Date.now();
-  const r = await p.query(
+  const prev = await p.query("SELECT world, seen FROM world_sessions WHERE name = $1", [key(name)]);
+  const stole = prev.rows[0] && prev.rows[0].world !== String(world) && (now - jnum(prev.rows[0].seen)) < Math.max(1000, ttlMs | 0) ? prev.rows[0].world : null;
+  await p.query(
     `INSERT INTO world_sessions(name, world, seen) VALUES($1,$2,$3)
-     ON CONFLICT(name) DO UPDATE SET world = EXCLUDED.world, seen = EXCLUDED.seen
-     WHERE world_sessions.world = EXCLUDED.world OR world_sessions.seen < $4
-     RETURNING world`,
-    [key(name), String(world), now, now - Math.max(1000, ttlMs | 0)]
+     ON CONFLICT(name) DO UPDATE SET world = EXCLUDED.world, seen = EXCLUDED.seen`,
+    [key(name), String(world), now]
   );
-  if (r.rows[0]) return { ok: true };
-  const cur = await p.query("SELECT world FROM world_sessions WHERE name = $1", [key(name)]);
-  return { ok: false, world: cur.rows[0] ? cur.rows[0].world : null };
+  return { ok: true, stole };
 }
 // Re-asserts ownership of every name (missing rows are re-inserted — self-heal after an expiry that
 // nobody claimed) and returns the names it could NOT keep: those seats were seized by another world

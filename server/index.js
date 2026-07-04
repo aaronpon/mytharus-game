@@ -290,7 +290,7 @@ const worldSessTimer = setInterval(async () => {
       console.warn(`! seat for ${k} seized by another world — local session evicted, stale copy poisoned`);
     }
   } catch { /* transient DB error — next tick retries */ }
-}, 15000);
+}, 5000);
 if (worldSessTimer.unref) worldSessTimer.unref();
 
 // credit a seller's coins wherever they are (online on any map, or offline in the DB)
@@ -1585,10 +1585,11 @@ class MytharusRoom extends Room {
       if (JOINING.has(authed)) throw new Error("WORLD_BUSY:" + WORLD_ID);
       JOINING.add(authed);
       try {
-      // ONE live world per account (anti item-duplication): a fresh session on another world
-      // rejects this join; the client shows "logged in on World N". Stale rows (crash) expire in 45s.
+      // ONE live session per account, RS-style: this join TAKES the seat (kicks any other session).
+      // The world that previously held it detects the loss on its next heartbeat and evicts its ghost,
+      // poisoning that stale copy so it can never overwrite this session's state. Stale rows expire in 45s.
       const lock = await store.acquireWorldSession(authed, WORLD_ID, 45000);
-      if (!lock.ok) throw new Error("WORLD_BUSY:" + (lock.world || "?"));
+      if (lock.stole && lock.stole !== WORLD_ID) console.log(`~ ${authed} seat taken from World ${lock.stole} (kick-on-login)`);
       // identity = the wallet ADDRESS (the signed token); display = the chosen username (set below)
       // or a short address until they pick one. Client-claimed names are ignored.
       p.name = authed.startsWith("0x") ? (authed.slice(0, 6) + "…" + authed.slice(-4)) : authed.slice(0, 16);
