@@ -81,7 +81,66 @@ function applyOverride(o) {
   if (o.p !== undefined) WORLD.props[i] = (o.p && o.p.type) ? { type: o.p.type, variant: (o.p.variant | 0), hp: 3 } : null;
   return true;
 }
-function persistOverrides() { store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }, 1).catch(() => {}); }
+// All worlds share ONE `world` row (same seed, same DB), so an edit made on any world must
+// (a) union with the DB copy before saving — never last-writer-wins — and (b) reach the other
+// worlds' memory. persistOverrides does (a); the sync poll below does (b).
+let persistChain = Promise.resolve(); // serialises read-merge-write so two quick edits can't interleave
+let lastLocalEditAt = 0;              // sync poll suppresses "vanished from DB" removals near a local edit (our save may not have landed yet)
+function persistOverrides() {
+  lastLocalEditAt = Date.now();
+  persistChain = persistChain.then(async () => {
+    try { const w = await store.loadWorld(WORLD_SEED); mergeMutations(w && w.mutations, { live: true }); } catch {}
+    await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED }, 1);
+  }).catch(() => {});
+}
+// Fold a DB mutations blob into the override arrays. live=true also mutates WORLD and returns
+// [msgType, payload] events to broadcast (same messages the clients already handle for admin
+// paints). shrink=true additionally drops admin-placed buildings/NPCs that another world
+// un-placed (they exist locally but are gone from the DB copy).
+function mergeMutations(mut, { live = false, shrink = false } = {}) {
+  const ev = [];
+  const dbTiles = Array.isArray(mut) ? mut : (mut && Array.isArray(mut.tiles) ? mut.tiles : []);
+  for (const o of dbTiles) {
+    const ex = TILE_OVERRIDES.find((t) => t.x === o.x && t.y === o.y);
+    if (ex) {
+      const gDiff = o.g !== undefined && ex.g !== o.g;
+      const pDiff = o.p !== undefined && JSON.stringify(ex.p ?? null) !== JSON.stringify(o.p ?? null);
+      if (!gDiff && !pDiff) continue;
+      Object.assign(ex, o);
+      if (live) { applyOverride(ex); ev.push(["tileedit", ex]); }
+    } else {
+      const t = { ...o };
+      TILE_OVERRIDES.push(t);
+      if (live) { applyOverride(t); ev.push(["tileedit", t]); }
+    }
+  }
+  if (mut && !Array.isArray(mut)) {
+    for (const b of (mut.buildings || [])) if (!BUILD_OVERRIDES.some((x) => x.x === b.x && x.y === b.y)) {
+      BUILD_OVERRIDES.push({ ...b });
+      if (live) { WORLD.addBuilding(b); ev.push(["buildingedit", b]); }
+    }
+    for (const r of (mut.removed || [])) if (!REMOVED.some((x) => x.t === r.t && x.x === r.x && x.y === r.y)) {
+      REMOVED.push({ ...r });
+      if (live) {
+        if (r.t === "npc") { WORLD.removeNpc(r.x, r.y); ev.push(["npcedit", { remove: true, x: r.x, y: r.y }]); }
+        else { WORLD.removeBuilding(r.x, r.y); ev.push(["buildingedit", { remove: true, x: r.x, y: r.y }]); }
+      }
+    }
+    for (const n of (mut.npcs || [])) if (!NPC_ADDED.some((x) => x.x === n.x && x.y === n.y)) {
+      NPC_ADDED.push({ ...n });
+      if (live) { WORLD.addNpc(n.x, n.y, n.key); ev.push(["npcedit", { add: true, x: n.x, y: n.y, key: n.key }]); }
+    }
+    if (shrink && Array.isArray(mut.buildings)) for (const b of [...BUILD_OVERRIDES]) if (!mut.buildings.some((x) => x.x === b.x && x.y === b.y)) {
+      BUILD_OVERRIDES = BUILD_OVERRIDES.filter((x) => x !== b);
+      WORLD.removeBuilding(b.x, b.y); ev.push(["buildingedit", { remove: true, x: b.x, y: b.y }]);
+    }
+    if (shrink && Array.isArray(mut.npcs)) for (const n of [...NPC_ADDED]) if (!mut.npcs.some((x) => x.x === n.x && x.y === n.y)) {
+      NPC_ADDED = NPC_ADDED.filter((x) => x !== n);
+      WORLD.removeNpc(n.x, n.y); ev.push(["npcedit", { remove: true, x: n.x, y: n.y }]);
+    }
+  }
+  return ev;
+}
 // the BAKED map (mapdata.js, committed) is the PERMANENT base — applied even if the DB is empty/wiped.
 // Live DB edits then merge ON TOP (winning per cell), so a DB reset can never lose the custom map.
 const BAKED = (process.env.MYTHARUS_DB || "").startsWith("/tmp/") ? { tiles: [], buildings: [], removed: [], npcs: [] } : MAP_BAKED; // tests (/tmp DB) skip the baked custom map so override-count assertions stay valid
@@ -97,16 +156,21 @@ function applyWorldOverrides() {
   console.log(`world: baked ${BAKED.tiles.length} tiles + DB-merged -> ${TILE_OVERRIDES.length}t/${BUILD_OVERRIDES.length}b/${REMOVED.length}r/${NPC_ADDED.length}n`);
 }
 store.loadWorld(WORLD_SEED).then((w) => { // merge live DB edits ON TOP of the baked base (DB wins per cell); dedup keeps it idempotent
-  const mut = w && w.mutations;
-  const dbTiles = Array.isArray(mut) ? mut : (mut && Array.isArray(mut.tiles) ? mut.tiles : []);
-  for (const o of dbTiles) { const ex = TILE_OVERRIDES.find((t) => t.x === o.x && t.y === o.y); if (ex) Object.assign(ex, o); else TILE_OVERRIDES.push(o); }
-  if (mut && !Array.isArray(mut)) {
-    for (const b of (mut.buildings || [])) if (!BUILD_OVERRIDES.some((x) => x.x === b.x && x.y === b.y)) BUILD_OVERRIDES.push(b);
-    for (const r of (mut.removed || [])) if (!REMOVED.some((x) => x.t === r.t && x.x === r.x && x.y === r.y)) REMOVED.push(r);
-    for (const n of (mut.npcs || [])) if (!NPC_ADDED.some((x) => x.x === n.x && x.y === n.y)) NPC_ADDED.push(n);
-  }
+  mergeMutations(w && w.mutations); // not live: applyWorldOverrides below applies everything in the right order
   applyWorldOverrides();
 }).catch(() => applyWorldOverrides()); // DB unavailable -> still apply the baked custom map
+// Cross-world map sync: poll the shared world row so an edit made on ANY world reaches this one
+// live (memory + WORLD + connected clients) — without it each world only reads edits at boot and
+// the maps drift apart. shrink is suppressed near a local edit: our own save may not have landed,
+// and a just-placed building missing from the DB copy must not be read as "removed elsewhere".
+const MAP_SYNC_MS = process.env.MYTHARUS_MAP_SYNC_MS !== undefined ? Number(process.env.MYTHARUS_MAP_SYNC_MS) : 15000;
+if (MAP_SYNC_MS > 0) setInterval(async () => {
+  try {
+    const w = await store.loadWorld(WORLD_SEED);
+    const ev = mergeMutations(w && w.mutations, { live: true, shrink: Date.now() - lastLocalEditAt > 3 * MAP_SYNC_MS });
+    if (ev.length) for (const r of ROOMS) if (r.world === WORLD) for (const [t, o] of ev) r.broadcast(t, o);
+  } catch {}
+}, MAP_SYNC_MS).unref();
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
 const PVP_DMG = 16;        // damage per landed PvP hit
 const PVP_COOLDOWN = 0.45; // seconds between hits
