@@ -61,6 +61,7 @@ const VOLCANO_WORLD = makeVolcanoWorld();    // the standalone volcano north of 
 
 // ---- admin map editing: sparse TILE OVERRIDES applied on top of the generated surface WORLD, persisted
 // in store's `world` table (mutations JSON). Inert unless MYTHARUS_ADMINS lists an account (server-side gate). ----
+const WORLD_ID = String(process.env.MYTHARUS_WORLD_ID || "1"); // RS-style worlds: same accounts everywhere, separate rooms/market/GE per world
 const ADMINS = new Set((process.env.MYTHARUS_ADMINS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
 // admin Bond mint (the supply lever) — env-tunable caps; per-call + per-rolling-window
 const BOND_MINT_MAX_PER_CALL = Math.max(1, Math.floor(Number(process.env.MYTHARUS_BOND_MINT_MAX) || 100000));
@@ -209,6 +210,12 @@ const acctFlushTimer = setInterval(() => {
   for (const [k, a] of batch) persistAcct(k, a).catch(() => {});
 }, 1500);
 if (acctFlushTimer.unref) acctFlushTimer.unref();
+// cross-world session heartbeat — online accounts stay fresh in world_sessions (45s TTL)
+const worldSessTimer = setInterval(() => {
+  const keys = [...ONLINE.keys()];
+  if (keys.length) store.heartbeatWorldSessions(keys, WORLD_ID).catch(() => {});
+}, 15000);
+if (worldSessTimer.unref) worldSessTimer.unref();
 
 // credit a seller's coins wherever they are (online on any map, or offline in the DB)
 async function creditSellerG(key, amount) {
@@ -1464,6 +1471,10 @@ class MytharusRoom extends Room {
     // name the client claims — so accounts/economy can't be impersonated.
     const authed = verify(options.token || ""); // lowercased account key, or null
     if (authed) {
+      // ONE live world per account (anti item-duplication): a fresh session on another world
+      // rejects this join; the client shows "logged in on World N". Stale rows (crash) expire in 45s.
+      const lock = await store.acquireWorldSession(authed, WORLD_ID, 45000);
+      if (!lock.ok) throw new Error("WORLD_BUSY:" + (lock.world || "?"));
       // identity = the wallet ADDRESS (the signed token); display = the chosen username (set below)
       // or a short address until they pick one. Client-claimed names are ignored.
       p.name = authed.startsWith("0x") ? (authed.slice(0, 6) + "…" + authed.slice(-4)) : authed.slice(0, 16);
@@ -1542,7 +1553,7 @@ class MytharusRoom extends Room {
     // INVARIANT (audited): keep these two synchronous — NO await between them. releaseAccount persists the
     // final state; an await inserted here would open a lost-credit race (e.g. an offline-sale payout landing
     // after ONLINE.delete but before the persist-on-release), letting a concurrent credit vanish.
-    if (key && ONLINE.get(key) && ONLINE.get(key).client === client) ONLINE.delete(key); // global registry
+    if (key && ONLINE.get(key) && ONLINE.get(key).client === client) { ONLINE.delete(key); store.releaseWorldSession(key, WORLD_ID).catch(() => {}); } // global registry + free the cross-world seat (a map switch skips this branch — the NEW room owns the registry entry)
     if (key) await releaseAccount(key); // refcounted shared account: persist + evict on last session
     this.accts.delete(client.sessionId);
     this.acctKeys.delete(client.sessionId);
@@ -1578,7 +1589,7 @@ if (runDirectly) {
   const HOST = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT) || 2567;
   createServer().listen(port, HOST);
-  console.log(`Mytharus multiplayer server listening on ${HOST}:${port}`);
-  const authPort = Number(process.env.AUTH_PORT) || 2568;
-  createAuthServer().listen(authPort, HOST, () => console.log(`Mytharus auth (AuthMe) listening on ${HOST}:${authPort}`));
+  console.log(`Mytharus multiplayer server (World ${WORLD_ID}) listening on ${HOST}:${port}`);
+  const authPort = process.env.AUTH_PORT === "0" ? 0 : (Number(process.env.AUTH_PORT) || 2568); // 0 = no auth listener (worlds 2+ share world 1's)
+  if (authPort) createAuthServer().listen(authPort, HOST, () => console.log(`Mytharus auth (AuthMe) listening on ${HOST}:${authPort}`));
 }

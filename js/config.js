@@ -10,3 +10,9 @@
 // it ignores any ?ws= query / localStorage override, so a crafted link can't redirect the socket
 // (and the auth token) to a hostile server.
 window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://game.jailmine.co.uk/mytharus-ws";
+// RS-style worlds: every entry shares the same accounts (Postgres) but runs its own rooms, market
+// and Grand Exchange. net.js accepts ONLY endpoints from this list (anti token-exfil, same as above).
+window.MYTHARUS_WORLDS = window.MYTHARUS_WORLDS || [
+  { id: "1", name: "World 1", ws: "wss://game.jailmine.co.uk/mytharus-ws" },
+  { id: "2", name: "World 2", ws: "wss://game.jailmine.co.uk/mytharus-ws2" },
+];

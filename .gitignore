@@ -5,3 +5,4 @@ server/data/
 *.db
 .env
 .env.local
+server/worlds/*.env

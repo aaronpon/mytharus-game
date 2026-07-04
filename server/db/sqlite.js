@@ -48,6 +48,11 @@ function init() {
     uname TEXT PRIMARY KEY COLLATE NOCASE,
     addr  TEXT NOT NULL
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS world_sessions (
+    name  TEXT PRIMARY KEY,
+    world TEXT    NOT NULL,
+    seen  INTEGER NOT NULL
+  );`);
   return db;
 }
 
@@ -134,6 +139,24 @@ export function withExchange(mutator) {
   });
   exchangeChain = run.then(() => {}, () => {}); // keep the chain alive past success OR failure
   return run;
+}
+
+// ---- cross-world session lock (API parity with pg.js; SQLite deployments are single-world dev/test) ----
+export async function acquireWorldSession(name, world, ttlMs) {
+  const d = init(), now = Date.now(), stale = now - Math.max(1000, ttlMs | 0);
+  const row = d.prepare("SELECT world, seen FROM world_sessions WHERE name = ?").get(key(name));
+  if (row && row.world !== String(world) && row.seen >= stale) return { ok: false, world: row.world };
+  d.prepare("INSERT INTO world_sessions(name, world, seen) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET world = excluded.world, seen = excluded.seen")
+    .run(key(name), String(world), now);
+  return { ok: true };
+}
+export async function heartbeatWorldSessions(names, world) {
+  if (!names || !names.length) return;
+  const d = init(), now = Date.now(), st = d.prepare("UPDATE world_sessions SET seen = ? WHERE name = ? AND world = ?");
+  for (const n of names) st.run(now, key(n), String(world));
+}
+export async function releaseWorldSession(name, world) {
+  init().prepare("DELETE FROM world_sessions WHERE name = ? AND world = ?").run(key(name), String(world));
 }
 
 // ---- admin Bond mints: append-only audit (the supply lever). ----

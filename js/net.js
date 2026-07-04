@@ -14,8 +14,15 @@ const CDN = "https://esm.sh/colyseus.js@0.15.26";
 // attacker-injectable (a crafted link) and the client sends the wallet auth token to this endpoint on
 // join — so an override could exfiltrate the token to a hostile server if the CSP connect-src were
 // ever relaxed. To point at a different backend, set it in js/config.js (see DEPLOY.md).
-function resolveEndpoint() {
-  try { if (typeof window !== "undefined" && window.MYTHARUS_WS) return String(window.MYTHARUS_WS); } catch { /* ignore */ }
+function resolveEndpoint(worldId) {
+  try {
+    if (typeof window !== "undefined") {
+      // a selected world resolves ONLY through the committed allowlist (never a caller-supplied URL)
+      const w = worldId && Array.isArray(window.MYTHARUS_WORLDS) ? window.MYTHARUS_WORLDS.find((x) => x && x.id === String(worldId)) : null;
+      if (w && w.ws) return String(w.ws);
+      if (window.MYTHARUS_WS) return String(window.MYTHARUS_WS);
+    }
+  } catch { /* ignore */ }
   return PROD_ENDPOINT;
 }
 
@@ -103,7 +110,7 @@ export class Net {
         if (globalThis.Colyseus && globalThis.Colyseus.Client) ClientCtor = globalThis.Colyseus.Client;
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
-      this.client = new ClientCtor(resolveEndpoint());
+      this.client = new ClientCtor(resolveEndpoint(this.worldId));
       this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "1_1" };
       this._left = false;
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
@@ -112,6 +119,7 @@ export class Net {
       return true;
     } catch (e) {
       this.connected = false;
+      this.lastJoinError = (e && e.message) || ""; // e.g. "WORLD_BUSY:1" — the caller can show a specific message instead of retrying
       console.warn("[net] connect failed:", e && e.message);
       return false; // caller must surface an error — the game is online-only, no offline fallback
     }

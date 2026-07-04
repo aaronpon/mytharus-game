@@ -12,6 +12,7 @@ const { Pool } = pglib;
 pglib.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
 
 const CONN = process.env.DATABASE_URL || process.env.MYTHARUS_PG;
+const WORLD = String(process.env.MYTHARUS_WORLD_ID || "1"); // worlds share accounts/usernames/map; market+GE are per-world blobs
 let pool = null;
 let ready = null;
 
@@ -63,6 +64,20 @@ async function init() {
     );`);
     // case-insensitive uniqueness for display names (SQLite used COLLATE NOCASE)
     await p.query(`CREATE UNIQUE INDEX IF NOT EXISTS ux_usernames_lower ON usernames (lower(uname));`);
+    // per-world blobs (market:<w> / exchange:<w>) — the legacy single-row market/exchange tables
+    // migrate into world 1's keys once, then the old tables are ignored
+    await p.query(`CREATE TABLE IF NOT EXISTS blobs (
+      k    TEXT PRIMARY KEY,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb
+    );`);
+    await p.query(`INSERT INTO blobs(k, data) SELECT 'market:1', data FROM market WHERE id = 1 ON CONFLICT(k) DO NOTHING`);
+    await p.query(`INSERT INTO blobs(k, data) SELECT 'exchange:1', data FROM exchange WHERE id = 1 ON CONFLICT(k) DO NOTHING`);
+    // cross-world session lock: one live world per account (anti item-duplication)
+    await p.query(`CREATE TABLE IF NOT EXISTS world_sessions (
+      name  TEXT PRIMARY KEY,
+      world TEXT   NOT NULL,
+      seen  BIGINT NOT NULL
+    );`);
     return p;
   })();
   return ready;
@@ -111,24 +126,47 @@ export async function saveWorld(seed, mutations, day) {
   );
 }
 
-const BLOB_TABLES = new Set(["market", "exchange"]); // whitelist: `table` is interpolated into SQL, so never let it be caller-derived
-async function loadBlob(p, table) {
-  if (!BLOB_TABLES.has(table)) throw new Error("bad blob table");
-  const r = await p.query(`SELECT data FROM ${table} WHERE id = 1`);
+async function loadBlob(p, k) {
+  const r = await p.query("SELECT data FROM blobs WHERE k = $1", [k]);
   return r.rows[0] && r.rows[0].data && typeof r.rows[0].data === "object" ? r.rows[0].data : {};
 }
-async function saveBlob(p, table, data) {
-  if (!BLOB_TABLES.has(table)) throw new Error("bad blob table");
+async function saveBlob(p, k, data) {
   await p.query(
-    `INSERT INTO ${table}(id, data) VALUES(1, $1::jsonb) ON CONFLICT(id) DO UPDATE SET data = EXCLUDED.data`,
-    [JSON.stringify(data || {})]
+    "INSERT INTO blobs(k, data) VALUES($1, $2::jsonb) ON CONFLICT(k) DO UPDATE SET data = EXCLUDED.data",
+    [k, JSON.stringify(data || {})]
   );
 }
 
-export async function loadMarket() { return loadBlob(await init(), "market"); }
-export async function saveMarket(data) { return saveBlob(await init(), "market", data); }
-export async function loadExchange() { return loadBlob(await init(), "exchange"); }
-export async function saveExchange(data) { return saveBlob(await init(), "exchange", data); }
+export async function loadMarket() { return loadBlob(await init(), "market:" + WORLD); }
+export async function saveMarket(data) { return saveBlob(await init(), "market:" + WORLD, data); }
+export async function loadExchange() { return loadBlob(await init(), "exchange:" + WORLD); }
+export async function saveExchange(data) { return saveBlob(await init(), "exchange:" + WORLD, data); }
+
+// ---- cross-world session lock (one live world per account; anti-dupe) ----
+// A join acquires the row; a fresh row held by ANOTHER world rejects the join. Rows go stale after
+// ttlMs (crash safety) — the heartbeat keeps online accounts fresh.
+export async function acquireWorldSession(name, world, ttlMs) {
+  const p = await init(), now = Date.now();
+  const r = await p.query(
+    `INSERT INTO world_sessions(name, world, seen) VALUES($1,$2,$3)
+     ON CONFLICT(name) DO UPDATE SET world = EXCLUDED.world, seen = EXCLUDED.seen
+     WHERE world_sessions.world = EXCLUDED.world OR world_sessions.seen < $4
+     RETURNING world`,
+    [key(name), String(world), now, now - Math.max(1000, ttlMs | 0)]
+  );
+  if (r.rows[0]) return { ok: true };
+  const cur = await p.query("SELECT world FROM world_sessions WHERE name = $1", [key(name)]);
+  return { ok: false, world: cur.rows[0] ? cur.rows[0].world : null };
+}
+export async function heartbeatWorldSessions(names, world) {
+  if (!names || !names.length) return;
+  const p = await init();
+  await p.query("UPDATE world_sessions SET seen = $1 WHERE world = $2 AND name = ANY($3)", [Date.now(), String(world), names.map(key)]);
+}
+export async function releaseWorldSession(name, world) {
+  const p = await init();
+  await p.query("DELETE FROM world_sessions WHERE name = $1 AND world = $2", [key(name), String(world)]);
+}
 
 // Transactional read-modify-write of the Grand Exchange row (multi-node-safe primitive).
 // Locks the single exchange row with SELECT ... FOR UPDATE so concurrent GE ops on ANY node serialise
@@ -136,13 +174,14 @@ export async function saveExchange(data) { return saveBlob(await init(), "exchan
 export async function withExchange(mutator) {
   const p = await init();
   const client = await p.connect();
+  const k = "exchange:" + WORLD;
   try {
     await client.query("BEGIN");
-    await client.query("INSERT INTO exchange(id, data) VALUES(1, '{}'::jsonb) ON CONFLICT(id) DO NOTHING");
-    const r = await client.query("SELECT data FROM exchange WHERE id = 1 FOR UPDATE");
+    await client.query("INSERT INTO blobs(k, data) VALUES($1, '{}'::jsonb) ON CONFLICT(k) DO NOTHING", [k]);
+    const r = await client.query("SELECT data FROM blobs WHERE k = $1 FOR UPDATE", [k]);
     const data = r.rows[0] && r.rows[0].data && typeof r.rows[0].data === "object" ? r.rows[0].data : {};
     const { data: next, result } = await mutator(data);
-    await client.query("UPDATE exchange SET data = $1::jsonb WHERE id = 1", [JSON.stringify(next || {})]);
+    await client.query("UPDATE blobs SET data = $1::jsonb WHERE k = $2", [JSON.stringify(next || {}), k]);
     await client.query("COMMIT");
     return result;
   } catch (e) {
@@ -213,14 +252,14 @@ export async function setUsername(addr, uname) {
 // LAUNCH reset: wipe accounts + economy but KEEP the world/map. Deliberate — BACK UP first.
 export async function resetForLaunch() {
   const p = await init();
-  await p.query("TRUNCATE accounts, exchange, market, bond_mints, usernames");
+  await p.query("TRUNCATE accounts, exchange, market, bond_mints, usernames, blobs, world_sessions");
 }
 
 // test/maintenance helper — refuses unless the DB name looks like a throwaway test DB.
 export async function _reset() {
   if (!/test|_tmp|scratch/i.test(CONN || "")) throw new Error("pg._reset() refused: DATABASE_URL is not a test DB (prod-wipe safety)");
   const p = await init();
-  await p.query("TRUNCATE accounts, world, market, exchange, bond_mints");
+  await p.query("TRUNCATE accounts, world, market, exchange, bond_mints, blobs, world_sessions");
 }
 
 // graceful shutdown (optional)

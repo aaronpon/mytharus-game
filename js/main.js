@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=128";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=126";
-import { Net } from "./net.js?v=119";
+import { Net } from "./net.js?v=120";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -599,6 +599,8 @@ const env = {
 
 // ---------------- multiplayer ----------------
 const net = new Net();
+net.worldId = (() => { try { return localStorage.getItem("mytharus_world") || "1"; } catch { return "1"; } })(); // RS-style world choice (endpoint resolves via the config.js allowlist)
+function setWorld(id) { net.worldId = String(id); try { localStorage.setItem("mytharus_world", net.worldId); } catch { /* private mode */ } }
 const remoteSmooth = new Map(); // id -> {x,y} eased render position for other players
 const mobSmooth = new Map();    // server-mob id -> {x,y,hurtT,animT} eased render state
 let username = "";
@@ -2283,6 +2285,7 @@ async function beginGame(name, token) {
   for (let attempt = 0; !ok; attempt++) {
     showConnLost("connect");
     ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
+    if (!ok && String(net.lastJoinError || "").startsWith("WORLD_BUSY")) { hideConnLost(); return false; } // logged in on another world — the dashboard shows which
     if (!ok) {
       showConnLost("retry");
       const delay = Math.min(8000, 1000 * Math.pow(2, attempt));
@@ -2407,7 +2410,8 @@ function showDashboard(name, token) {
             <div class="stat">🕐 Last Login: <b>${dEsc(loginStr)}</b></div>
           </div>
         </div>
-        <button class="playbtn" id="dash-play">▶  Play Now</button>
+        <div id="dash-worlds" style="display:flex;gap:8px;margin-top:16px">${(window.MYTHARUS_WORLDS || []).map((w) => `<button data-world="${dEsc(w.id)}" style="flex:1;padding:9px;font-family:inherit;font-weight:700;font-size:13px;letter-spacing:1px;border-radius:8px;cursor:pointer;background:${w.id === net.worldId ? "#2a3122" : "#14160f"};border:1px solid ${w.id === net.worldId ? "var(--accent)" : "var(--ui-edge)"};color:${w.id === net.worldId ? "#e8efcf" : "var(--ui-dim)"}">${dEsc(w.name)}</button>`).join("")}</div>
+        <button class="playbtn" id="dash-play" style="margin-top:10px">▶  Play Now</button>
       </div>
       <div class="rcol">
         <div class="panel"><div class="ph">GOLD &amp; ITEMS</div><div class="shelf">${itemsHtml}</div></div>
@@ -2420,6 +2424,7 @@ function showDashboard(name, token) {
   dashRenderChar(el.querySelector("#dash-avatar"), appearance);
   try { const fo = (typeof friendsList !== "undefined" && Array.isArray(friendsList)) ? friendsList.filter((f) => f && f.online).length : 0; const foEl = el.querySelector("#dash-fo"); if (foEl) foEl.textContent = fo; } catch { /* ignore */ }
   el.querySelectorAll(".dnav a[data-go]").forEach((a) => { a.onclick = () => { const t = el.querySelector("#dash-" + a.dataset.go); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
+  el.querySelectorAll("#dash-worlds [data-world]").forEach((b) => { b.onclick = () => { setWorld(b.dataset.world); showDashboard(name, token); }; }); // re-render highlights the pick
   const play = el.querySelector("#dash-play");
   play.onclick = async () => {
     play.disabled = true; play.textContent = "Entering…";
@@ -2428,7 +2433,14 @@ function showDashboard(name, token) {
     if (await validateSession(token) === false) { sessionToLogin(); return; }
     const ok = await beginGame(name, token);
     if (ok) el.style.display = "none";
-    else { play.disabled = false; play.textContent = "▶  Play Now"; const c = el.querySelector("#dash-conn"); if (c) { c.textContent = "● Server unreachable"; c.style.background = "linear-gradient(#e06b5b,#c0432c)"; c.style.color = "#fff"; } }
+    else {
+      play.disabled = false; play.textContent = "▶  Play Now";
+      const c = el.querySelector("#dash-conn");
+      const busy = String(net.lastJoinError || "").match(/^WORLD_BUSY:(.*)$/);
+      if (c && busy) { c.textContent = `● Still logged in on World ${busy[1]} — try again in a moment`; c.style.background = "linear-gradient(#e0a95b,#c07a2c)"; c.style.color = "#fff"; }
+      else if (c) { c.textContent = "● Server unreachable"; c.style.background = "linear-gradient(#e06b5b,#c0432c)"; c.style.color = "#fff"; }
+      net.lastJoinError = "";
+    }
   };
 }
 
