@@ -235,7 +235,7 @@ canvas#game {
 /* ---- Grand Exchange: marketplace grid (browse ALL items, no dropdown) ---- */
 #market .inv-box { width: min(1040px, 96vw); max-height: 92vh; }
 .ge-wrap { display: flex; min-height: 58vh; }
-.ge-side { width: 168px; flex-shrink: 0; border-right: 1px solid #6b5836; padding-right: 8px; margin-right: 12px; }
+.ge-side { width: 168px; flex-shrink: 0; border-right: 1px solid #6b5836; padding-right: 8px; margin-right: 12px; position: sticky; top: 0; align-self: flex-start; } /* sticky: the category list stays put while the item grid scrolls (#market-body is the scroller) */
 .ge-sh { font-size: 10px; letter-spacing: 2px; color: var(--ui-dim); text-transform: uppercase; margin: 4px 8px 7px; }
 .ge-cat { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px; color: var(--ui-text); font-size: 14px; cursor: pointer; margin-bottom: 3px; border: 1px solid transparent; }
 .ge-cat:hover { background: #20251c; }
