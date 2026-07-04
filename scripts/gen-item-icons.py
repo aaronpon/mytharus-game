@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 """Generate the missing ITEM icons (mob drops + antifire potion) via Vertex AI Imagen,
 in the same low-poly style as img/items/*.png (see scripts/gen-icons.py for the UI set).
-Auth: uses `gcloud auth print-access-token` (service account on this box) instead of GKEY.
-Usage: python3 scripts/gen-item-icons.py [item-id ...]   (default: all missing)"""
+Auth: GKEY env var (a Vertex AI express-mode API key, like scripts/gen-icons.py); falls back
+to `gcloud auth print-access-token` if GKEY is unset (needs cloud-platform VM scopes).
+Usage: GKEY=<key> python3 scripts/gen-item-icons.py [item-id ...]   (default: all missing)"""
 import os, sys, json, base64, urllib.request, urllib.error, io, time, subprocess
 from PIL import Image, ImageDraw, ImageFilter
 
-PROJECT = subprocess.check_output(["gcloud", "config", "get-value", "project"], text=True).strip()
-TOKEN = subprocess.check_output(["gcloud", "auth", "print-access-token"], text=True).strip()
 MODEL = "imagen-3.0-generate-002"
-URL = (f"https://us-central1-aiplatform.googleapis.com/v1/projects/{PROJECT}"
-       f"/locations/us-central1/publishers/google/models/{MODEL}:predict")
+KEY = os.environ.get("GKEY")
+if KEY:
+    URL = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{MODEL}:predict?key={KEY}"
+    AUTH_HDR = {}
+else:
+    PROJECT = subprocess.check_output(["gcloud", "config", "get-value", "project"], text=True).strip()
+    TOKEN = subprocess.check_output(["gcloud", "auth", "print-access-token"], text=True).strip()
+    URL = (f"https://us-central1-aiplatform.googleapis.com/v1/projects/{PROJECT}"
+           f"/locations/us-central1/publishers/google/models/{MODEL}:predict")
+    AUTH_HDR = {"Authorization": f"Bearer {TOKEN}"}
 
 STYLE = ("Low-poly 3D model, blocky flat-shaded triangular facets, few polygons, crisp geometric low-poly "
          "Blender style, matte untextured surfaces, clean hard facet edges, soft even studio lighting, "
@@ -44,8 +51,7 @@ ITEMS = {  # id -> subject (drops from js/mobtypes.js + the Potions Master's ant
 def gen(item):
     body = json.dumps({"instances": [{"prompt": f"{ITEMS[item]}. {STYLE}"}],
                        "parameters": {"sampleCount": 1, "aspectRatio": "1:1"}}).encode()
-    req = urllib.request.Request(URL, data=body, headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}"})
+    req = urllib.request.Request(URL, data=body, headers={"Content-Type": "application/json", **AUTH_HDR})
     d = None
     for attempt in range(6):
         try:
@@ -63,7 +69,7 @@ def gen(item):
     print(f"  {item:16s} -> {out} (128x128, transparent)")
 
 ids = sys.argv[1:] or list(ITEMS)
-print(f"generating {len(ids)} item icon(s) via {MODEL} (project {PROJECT})...")
+print(f"generating {len(ids)} item icon(s) via {MODEL}...")
 for n, i in enumerate(ids):
     try:
         gen(i)
