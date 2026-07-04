@@ -1481,6 +1481,20 @@ function teleportTo(tx, ty) {
 }
 // crossing a connecting edge teleports into the next piece; a world edge is a wall.
 // returns "tp" (teleported), "block" (wall), or null (not at an edge).
+function graphCross(mapId, side, along) {
+  if (!Array.isArray(mapConnections) || !mapConnections.length) return undefined; // not loaded -> use built-in edges
+  for (const cn of mapConnections) {
+    let other = null;
+    if (cn.a === mapId && cn.aSide === side) other = cn.b;
+    else if (cn.b === mapId && cn.bSide === side) other = cn.a;
+    if (other) { const st = cn.start | 0, ln = (cn.length | 0) || 36; return (along >= st && along < st + ln) ? other : null; } // width: only through the opening
+  }
+  return null; // graph loaded but this side has no connection -> wall
+}
+function edgeAllowed(side, along, c, r, dc, dr) { // graph decides; falls back to isCrossCell when the graph is absent
+  const g = graphCross(clientMap, side, along);
+  return g === undefined ? isCrossCell(c + dc, r + dr) : (g !== null);
+}
 function edgeCross(ntx, nty) {
   const [c, r] = clientMap.split("_").map(Number);
   const b = mapBounds(clientMap); // teleport ONLY if the neighbour cell is part of the cross
@@ -1490,10 +1504,10 @@ function edgeCross(ntx, nty) {
   if (clientMap === "1_2" && nty >= b.y1 && inDeepGate(b, gx)) { caveReturn = { map: "1_2", x: gx, y: b.y1 - 2 }; enterDeep("desert", 1); return "tp"; } // step off the dunes bottom-edge GATE (centre 4) -> Deep Dunes
   if (clientMap === "0_1" && ntx < b.x0 && inDeepGateY(b, gy)) { caveReturn = { map: "0_1", x: b.x0 + 1, y: gy }; enterDeep("snow", 1); return "tp"; }   // step off the snow LEFT-edge GATE (centre 4 of the height) -> Frost Hollow
   if (clientMap === "2_1" && ntx >= b.x1 && inDeepGateY(b, gy)) { caveReturn = { map: "2_1", x: b.x1 - 2, y: gy }; enterDeep("grass", 1); return "tp"; } // step off the grass RIGHT-edge GATE (centre 4 of the height) -> Deep Woods
-  if (ntx >= b.x1) { if (!isCrossCell(c + 1, r)) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
-  if (ntx < b.x0)  { if (!isCrossCell(c - 1, r)) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
-  if (nty >= b.y1) { if (!isCrossCell(c, r + 1)) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
-  if (nty < b.y0)  { if (!isCrossCell(c, r - 1)) return "block"; teleportTo(Math.round(player.gx), b.y0 - 1); return "tp"; }
+  if (ntx >= b.x1) { if (!edgeAllowed("E", gy - b.y0, c, r, 1, 0)) return "block"; teleportTo(b.x1, Math.round(player.gy)); return "tp"; }
+  if (ntx < b.x0)  { if (!edgeAllowed("W", gy - b.y0, c, r, -1, 0)) return "block"; teleportTo(b.x0 - 1, Math.round(player.gy)); return "tp"; }
+  if (nty >= b.y1) { if (!edgeAllowed("S", gx - b.x0, c, r, 0, 1)) return "block"; teleportTo(Math.round(player.gx), b.y1); return "tp"; }
+  if (nty < b.y0)  { if (!edgeAllowed("N", gx - b.x0, c, r, 0, -1)) return "block"; teleportTo(Math.round(player.gx), b.y0 - 1); return "tp"; }
   return null;
 }
 
