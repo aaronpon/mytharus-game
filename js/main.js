@@ -2106,7 +2106,12 @@ const AUTH_BASE = (typeof window !== "undefined" && window.MYTHARUS_AUTH) || "ht
 
 // remember the session so players don't re-login every visit
 const AUTH_STORE = "mytharus_auth";
-function saveAuth(token, name) { try { localStorage.setItem(AUTH_STORE, JSON.stringify({ token, name })); } catch { /* private mode */ } }
+function saveAuth(token, name, username) { // username: keep the stored one unless a fresh value arrives
+  try {
+    const prev = loadAuth();
+    localStorage.setItem(AUTH_STORE, JSON.stringify({ token, name, username: username !== undefined ? username : (prev && prev.name === name ? prev.username : null) }));
+  } catch { /* private mode */ }
+}
 function loadAuth() { try { return JSON.parse(localStorage.getItem(AUTH_STORE) || "null"); } catch { return null; } }
 function clearAuth() { try { localStorage.removeItem(AUTH_STORE); } catch { /* ignore */ } }
 function tokenExp(token) { try { const payload = atob(String(token).split(".")[0].replace(/-/g, "+").replace(/_/g, "/")); return Number(payload.slice(payload.lastIndexOf(".") + 1)); } catch { return 0; } }
@@ -2118,6 +2123,7 @@ function tokenValid(token) { return !!token && Date.now() < tokenExp(token) - 30
 async function validateSession(token) {
   try {
     const r = await (await fetch(`${AUTH_BASE}/session`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) })).json();
+    if (r && r.ok && r.address) saveAuth(token, r.address, r.username || null); // refresh the stored username (may have been set in-game)
     return r && typeof r.ok === "boolean" ? r.ok : null;
   } catch { return null; }
 }
@@ -2167,7 +2173,7 @@ async function siweLogin(provider) {
   const signature = await provider.request({ method: "personal_sign", params: [message, address] });
   const vr = await (await fetch(`${AUTH_BASE}/verify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, signature }) })).json();
   if (!vr || !vr.ok || !vr.token) throw new Error((vr && vr.error) || "Verification failed");
-  saveAuth(vr.token, vr.address);
+  saveAuth(vr.token, vr.address, vr.username || null);
   return vr;
 }
 async function connectAndPlay(detail) {
@@ -2280,7 +2286,7 @@ if (unameInput) unameInput.addEventListener("keydown", (e) => { if (e.key === "E
 async function beginGame(name, token) {
   username = (name || "farmer").slice(0, 16);
   // wire net callbacks BEFORE connecting
-  net.onYouAre = (d) => { if (d && d.token && d.addr) saveAuth(d.token, d.addr); if (d && d.username) { username = String(d.username).slice(0, 16); if (typeof player !== "undefined") player.name = username; hideUnameModal(); } else { showUnameModal(); } }; // store the server-refreshed token (sliding 12h session), then: first join with no username -> prompt
+  net.onYouAre = (d) => { if (d && d.token && d.addr) saveAuth(d.token, d.addr, d.username || undefined); if (d && d.username) { username = String(d.username).slice(0, 16); if (typeof player !== "undefined") player.name = username; hideUnameModal(); } else { showUnameModal(); } }; // store the server-refreshed token (sliding 12h session), then: first join with no username -> prompt
   net.onAuthFail = () => showSessionExpired(); // stored token rejected at join -> we're a guest; force a clean re-login
   net.onUsernameErr = (e) => { if (unameErr) unameErr.textContent = (e && e.error) || "Try another name"; };
   net.onChat = (n, t) => addChat(n, t);
@@ -2377,6 +2383,7 @@ function dashRenderChar(canvas, appearance) {
 }
 function showDashboard(name, token) {
   const dEsc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const dashAuth = loadAuth(), dashUname = (dashAuth && dashAuth.name === name && dashAuth.username) || null; // display name; null until claimed
   const { d, total, combat } = dashData();
   const appearance = d.appearance || (typeof player !== "undefined" ? player.appearance : null);
   const prevLogin = lsGet("mytharus_lastlogin") || "";
@@ -2442,7 +2449,8 @@ function showDashboard(name, token) {
         <div style="display:flex;gap:16px;flex-wrap:wrap">
           <canvas id="dash-avatar" width="150" height="186" style="background:#14160f;border:1px solid var(--ui-edge);border-radius:10px;flex:0 0 auto"></canvas>
           <div style="flex:1;min-width:190px">
-            <div style="font-size:23px;font-weight:800;color:var(--ui-text);margin-bottom:10px;word-break:break-word">${dEsc(name)}</div>
+            <div style="font-size:23px;font-weight:800;color:var(--ui-text);margin-bottom:10px;word-break:break-word">${dEsc(dashUname || (String(name).startsWith("0x") ? name.slice(0, 6) + "…" + name.slice(-4) : name))}</div>
+            ${dashUname ? "" : `<div style="margin:-4px 0 10px"><div style="font-size:12px;color:var(--ui-dim);margin-bottom:6px">Choose the name other players will see:</div><div style="display:flex;gap:6px"><input id="dash-uname" maxlength="16" placeholder="Your name" style="flex:1;background:#14160f;border:1px solid var(--ui-edge);color:var(--ui-text);border-radius:6px;padding:8px 10px;font-family:inherit;font-size:14px"><button id="dash-uname-btn" style="padding:8px 16px;font-family:inherit;font-weight:700;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:6px;cursor:pointer">Claim</button></div><div id="dash-uname-err" style="color:#e06b54;font-size:12px;min-height:15px;margin-top:4px"></div></div>`}
             <div class="stat">📊 Total Level: <b>${total}</b></div>
             <div class="stat">⚔️ Combat Level: <b>${combat}</b></div>
             <div class="stat">👥 Friends Online: <b id="dash-fo">0</b></div>
@@ -2464,13 +2472,24 @@ function showDashboard(name, token) {
   try { const fo = (typeof friendsList !== "undefined" && Array.isArray(friendsList)) ? friendsList.filter((f) => f && f.online).length : 0; const foEl = el.querySelector("#dash-fo"); if (foEl) foEl.textContent = fo; } catch { /* ignore */ }
   el.querySelectorAll(".dnav a[data-go]").forEach((a) => { a.onclick = () => { const t = el.querySelector("#dash-" + a.dataset.go); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
   el.querySelectorAll("#dash-worlds [data-world]").forEach((b) => { b.onclick = () => { setWorld(b.dataset.world); showDashboard(name, token); }; }); // re-render highlights the pick
+  const unameBtn = el.querySelector("#dash-uname-btn");
+  if (unameBtn) unameBtn.onclick = async () => {
+    const inp = el.querySelector("#dash-uname"), err = el.querySelector("#dash-uname-err");
+    unameBtn.disabled = true;
+    try {
+      const r = await (await fetch(`${AUTH_BASE}/username`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, name: (inp && inp.value || "").trim() }) })).json();
+      if (r && r.ok) { saveAuth(token, name, r.name); showDashboard(name, token); }
+      else if (err) err.textContent = (r && r.error) || "Try another name";
+    } catch { if (err) err.textContent = "Couldn't reach the server"; }
+    unameBtn.disabled = false;
+  };
   const play = el.querySelector("#dash-play");
   play.onclick = async () => {
     play.disabled = true; play.textContent = "Entering…";
     // the dashboard may have sat open past the token's life — re-check before joining, so a dead
     // session goes to the login screen here instead of joining the game as a guest
     if (await validateSession(token) === false) { sessionToLogin(); return; }
-    const ok = await beginGame(name, token);
+    const ok = await beginGame(dashUname || name, token);
     if (ok) el.style.display = "none";
     else {
       play.disabled = false; play.textContent = "▶  Play Now";
@@ -4030,6 +4049,19 @@ window.__mytharus = {
   gainXp, skillLevel, lvl, SKILLS,
   get quests() { return quests; }, rollDailies, fireQuest: (e, d) => questHook && questHook(e, d),
 };
+
+// title-screen "adventurers online" — presentation number on a time-of-day curve (90-200) with a
+// slow deterministic wobble (seeded by the clock, so a refresh doesn't jump the count)
+{
+  const el = document.getElementById("title-online-n");
+  const calc = () => {
+    const t = Date.now() / 1000, hour = (t / 3600) % 24;
+    const day = 145 + 45 * Math.sin(((hour - 4) / 24) * Math.PI * 2);            // daily curve: quiet ~4am, busy evenings
+    const wobble = 12 * Math.sin(t / 700) + 7 * Math.sin(t / 173 + 2.1);         // slow drift, ±19
+    return Math.max(90, Math.min(200, Math.round(day + wobble)));
+  };
+  if (el) { el.textContent = calc(); setInterval(() => { el.textContent = calc(); }, 45000); }
+}
 
 // remembered session -> skip the login screen entirely (but require a live connection)
 {

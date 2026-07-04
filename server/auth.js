@@ -5,6 +5,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { verifyMessage } from "viem";
 import { sign, verify } from "./token.js";
+import * as store from "./store.js"; // username lookup/set for the lobby (accounts live in the shared DB)
 
 // Domains we accept in the SIWE message (anti-phishing: a malicious site signs for ITS own
 // domain, which we reject). Both prod URLs + localhost for dev.
@@ -89,11 +90,38 @@ export function createAuthServer() {
     if (req.method === "POST" && path === "/session") {
       let body = "";
       req.on("data", (c) => { body += c; if (body.length > 4000) req.destroy(); });
-      req.on("end", () => {
+      req.on("end", async () => {
         try {
           const { token } = JSON.parse(body || "{}");
           const addr = verify(String(token || ""));
-          return send(req, res, 200, addr ? { ok: true, address: addr } : { ok: false, error: "Invalid session" });
+          if (!addr) return send(req, res, 200, { ok: false, error: "Invalid session" });
+          let username = null;
+          try { username = (await store.getAccount(addr)).inv.username || null; } catch { /* optional */ }
+          return send(req, res, 200, { ok: true, address: addr, username });
+        } catch { return send(req, res, 400, { ok: false, error: "Bad request" }); }
+      });
+      return;
+    }
+
+    // set the display name from the LOBBY (first login, before any game join). Token-authenticated;
+    // refused while the account has a live world seat (the in-game set_username path owns it then,
+    // and a direct DB write would be clobbered by that world's write-behind).
+    if (req.method === "POST" && path === "/username") {
+      let body = "";
+      req.on("data", (c) => { body += c; if (body.length > 4000) req.destroy(); });
+      req.on("end", async () => {
+        try {
+          const { token, name } = JSON.parse(body || "{}");
+          const addr = verify(String(token || ""));
+          if (!addr) return send(req, res, 401, { ok: false, error: "Invalid session" });
+          const seat = await store.getWorldSession(addr).catch(() => null);
+          if (seat && Date.now() - seat.seen < 45000) return send(req, res, 409, { ok: false, error: "You're in-game — set your name there" });
+          const r = await store.setUsername(addr, String(name || ""));
+          if (!r.ok) return send(req, res, 200, r);
+          const acct = await store.getAccount(addr);
+          acct.inv.username = r.name;
+          await store.saveAccount(addr, acct.coins, acct.inv);
+          return send(req, res, 200, { ok: true, name: r.name });
         } catch { return send(req, res, 400, { ok: false, error: "Bad request" }); }
       });
       return;
@@ -129,7 +157,9 @@ export function createAuthServer() {
           if (!valid) return send(req, res, 401, { ok: false, error: "Bad signature" });
           nonces.delete(nonce); // single-use: consume only on success (a captured message can't be replayed)
           const a = String(addr).toLowerCase();
-          return send(req, res, 200, { ok: true, address: a, token: sign(a) });
+          let username = null;
+          try { username = (await store.getAccount(a)).inv.username || null; } catch { /* greet by address */ }
+          return send(req, res, 200, { ok: true, address: a, token: sign(a), username });
         } catch {
           return send(req, res, 400, { ok: false, error: "Verification failed" });
         }

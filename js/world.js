@@ -301,7 +301,7 @@ export class World {
       { x: fpx + 5, y: fpy - 7, foot: 3, model: "armory", face: "se" },   // NE — entrance faces EAST
       { x: fpx - 9, y: fpy + 4, foot: 3, model: "store" },    // SW
       { x: fpx + 5, y: fpy + 5, foot: 3, model: "apothecary", face: "se" }, // SE — the Potions Master's shop; entrance faces EAST (clear of Pol's cottage + the pond)
-      { x: 49 + SX, y: 24 + SY, foot: 4, model: "church" }, // NE of the spawn house — the Prayer chapel (interior altar + an outdoor altar beside it; site chosen clear of the baked live-map edits)
+      { x: 49 + SX, y: 24 + SY, foot: 5, model: "church" }, // NE of the spawn house — the Prayer chapel (interior altar + an outdoor altar beside it; site chosen clear of the baked live-map edits)
     ]; // (decorative no-NPC cottage + cabin removed — purposeless clutter by the bank)
     for (const b of this.houses) {
       // clear an apron, then lay a stone foundation under the footprint

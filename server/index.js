@@ -73,7 +73,7 @@ let TILE_OVERRIDES = []; // [{x,y,g?,p?}]  g=ground tile id · p={type,variant} 
 let BUILD_OVERRIDES = []; // [{x,y,foot,model,face}] admin-placed buildings (Stage 2)
 let REMOVED = []; // [{t:"bld"|"npc", x, y}] admin-deleted CORE buildings / NPCs (re-applied at boot)
 let NPC_ADDED = []; // [{x,y,key}] admin-placed NPCs from NPC_ROSTER
-const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 4, apothecary: 3, lodge: 3 }; // valid models -> footprint
+const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 5, apothecary: 3, lodge: 3 }; // valid models -> footprint
 function applyOverride(o) {
   if (!WORLD.inBounds(o.x, o.y)) return false;
   const i = WORLD.idx(o.x, o.y);

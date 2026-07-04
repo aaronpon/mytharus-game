@@ -424,6 +424,11 @@ canvas#game {
   outline: none;
 }
 #username:focus, #password:focus { border-color: var(--accent); }
+#title-desc { max-width: min(560px, 86vw); text-align: center; color: #cfd4bd; font-size: 14.5px; line-height: 1.65; margin: -8px 0 14px; text-shadow: 0 1px 3px #000; }
+#title-online { display: flex; align-items: center; gap: 7px; color: #d8e0c2; font-size: 13px; letter-spacing: 1.5px; margin-bottom: 16px; text-shadow: 0 1px 3px #000; }
+#title-online b { color: #9fd06a; font-size: 15px; }
+#title-online .dot { width: 8px; height: 8px; border-radius: 50%; background: #7fd06a; box-shadow: 0 0 8px #7fd06aa8; animation: onlinePulse 2.4s ease-in-out infinite; }
+@keyframes onlinePulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 #login-note { color: #a8b092; font-size: 12px; letter-spacing: 2px; font-variant: small-caps; margin-bottom: 10px; text-shadow: 0 1px 3px #000; }
 #login-error { color: #e06b54; font-size: 12px; min-height: 16px; margin-bottom: 8px; }
 #auth-toggle { margin-top: 12px; font-size: 12px; color: var(--ui-dim); }
@@ -621,7 +626,7 @@ body:has(#title:not(.hidden)) :is(#hud, #hotbar, #chat, #minimap, #map-name, #to
 #start-btn:active { transform: translateY(2px); }
 /* gentle staggered entrance (skipped for reduced-motion users) */
 @media (prefers-reduced-motion: no-preference) {
-  #title h1, #title .tag, .title-rule, #login-note, #start-btn, #title .controls { animation: titleIn .8s cubic-bezier(.2,.7,.2,1) both; }
+  #title h1, #title .tag, .title-rule, #title-desc, #title-online, #login-note, #start-btn, #title .controls { animation: titleIn .8s cubic-bezier(.2,.7,.2,1) both; }
   #title .tag { animation-delay: .12s; }
   .title-rule { animation-delay: .22s; }
   #login-note { animation-delay: .3s; }
