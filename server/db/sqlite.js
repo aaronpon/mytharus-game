@@ -132,6 +132,7 @@ export async function saveExchange(data) {
 // SELECT ... FOR UPDATE instead. Without this, concurrent callers would read the same blob and the
 // later writer would clobber the earlier (lost update).
 let exchangeChain = Promise.resolve();
+export async function migrateExchangeToGlobal() { return 0; } // SQLite is single-server: the one exchange row is already "global"
 export function withExchange(mutator) {
   const run = exchangeChain.then(async () => {
     const d = init();

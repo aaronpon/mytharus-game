@@ -148,8 +148,56 @@ async function saveBlob(p, k, data) {
 
 export async function loadMarket() { return loadBlob(await init(), "market:" + WORLD); }
 export async function saveMarket(data) { return saveBlob(await init(), "market:" + WORLD, data); }
-export async function loadExchange() { return loadBlob(await init(), "exchange:" + WORLD); }
-export async function saveExchange(data) { return saveBlob(await init(), "exchange:" + WORLD, data); }
+// The Grand Exchange is GLOBAL across worlds (RS-style: one economy, many worlds). Worlds used
+// to keep per-world books ("exchange:<world>"); migrateExchangeToGlobal folds those into this
+// one row at boot, and every op goes through withExchange's row lock so worlds can't clobber.
+const EX_KEY = "exchange:global";
+export async function loadExchange() { return loadBlob(await init(), EX_KEY); }
+export async function saveExchange(data) { return saveBlob(await init(), EX_KEY, data); }
+// One-time fold of the old per-world exchange rows into the global one. Idempotent + concurrent-
+// safe: runs in a txn holding the global row's lock, and DELETES the old rows once folded so a
+// second boot (or the other world booting at the same moment) finds nothing left to merge.
+export async function migrateExchangeToGlobal() {
+  const p = await init();
+  const client = await p.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO blobs(k, data) VALUES($1, '{}'::jsonb) ON CONFLICT(k) DO NOTHING", [EX_KEY]);
+    const g = await client.query("SELECT data FROM blobs WHERE k = $1 FOR UPDATE", [EX_KEY]);
+    const olds = await client.query("SELECT k, data FROM blobs WHERE k LIKE 'exchange:%' AND k <> $1 ORDER BY k", [EX_KEY]);
+    if (!olds.rows.length) { await client.query("COMMIT"); return 0; }
+    const base = g.rows[0] && g.rows[0].data && typeof g.rows[0].data === "object" ? g.rows[0].data : {};
+    const orders = Array.isArray(base.orders) ? base.orders : [];
+    const boxes = base.boxes || {}, guide = base.guide || {}, buys = base.buys || {};
+    let trades = Array.isArray(base.trades) ? base.trades : [], migrated = !!base.migrated;
+    let nextId = Number.isInteger(base.nextId) && base.nextId > 0 ? base.nextId : 1;
+    let merged = 0;
+    for (const row of olds.rows) {
+      const d = row.data && typeof row.data === "object" ? row.data : {};
+      for (const o of (d.orders || [])) { orders.push({ ...o, id: nextId++ }); merged++; } // renumber: per-world ids collide
+      for (const [k2, b] of Object.entries(d.boxes || {})) {
+        const t = boxes[k2] || (boxes[k2] = { coins: 0, items: {} });
+        t.coins = (t.coins | 0) + ((b && b.coins) | 0);
+        for (const [it, q] of Object.entries((b && b.items) || {})) t.items[it] = (t.items[it] | 0) + (q | 0);
+      }
+      trades = trades.concat(Array.isArray(d.trades) ? d.trades : []);
+      for (const [it, v] of Object.entries(d.guide || {})) if (guide[it] == null) guide[it] = v;
+      for (const [bk, v] of Object.entries(d.buys || {})) if (!buys[bk]) buys[bk] = v;
+      migrated = migrated || !!d.migrated;
+    }
+    trades.sort((a, b) => ((a && a.at) | 0) - ((b && b.at) | 0));
+    const data = { orders, boxes, trades, guide, buys, nextId, migrated };
+    await client.query("UPDATE blobs SET data = $1::jsonb WHERE k = $2", [JSON.stringify(data), EX_KEY]);
+    await client.query("DELETE FROM blobs WHERE k LIKE 'exchange:%' AND k <> $1", [EX_KEY]);
+    await client.query("COMMIT");
+    return merged;
+  } catch (e) {
+    try { await client.query("ROLLBACK"); } catch {}
+    throw e;
+  } finally {
+    client.release();
+  }
+}
 
 // ---- cross-world session lock (one live world per account; anti-dupe) ----
 // A join acquires the row; a fresh row held by ANOTHER world rejects the join. Rows go stale after
@@ -228,7 +276,7 @@ export async function releaseWorldSession(name, world) {
 export async function withExchange(mutator) {
   const p = await init();
   const client = await p.connect();
-  const k = "exchange:" + WORLD;
+  const k = EX_KEY; // the ONE global exchange row (shared by every world)
   try {
     await client.query("BEGIN");
     await client.query("INSERT INTO blobs(k, data) VALUES($1, '{}'::jsonb) ON CONFLICT(k) DO NOTHING", [k]);

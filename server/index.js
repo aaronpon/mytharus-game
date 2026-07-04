@@ -220,9 +220,32 @@ function scheduleMarketSync() {
   if (marketSyncTimer.unref) marketSyncTimer.unref();
 }
 // ---- Grand Exchange: global order-matching book (replaces the direct-listing marketplace) ----
+// ONE exchange across ALL worlds (RS-style global GE): the old per-world books are folded into
+// the shared row at boot, every mutation goes through store.withExchange (row-locked read-modify-
+// write against the SHARED row), and the in-memory EXCHANGE is just a view cache refreshed from
+// the DB — so an offer placed on World 1 is visible and matchable on World 2 within seconds.
+try { const foldedN = await store.migrateExchangeToGlobal(); if (foldedN > 0) console.log(`GE: folded ${foldedN} per-world orders into the global book`); } catch (e) { console.log("GE global-merge skipped:", e.message); }
 const EXCHANGE = ge.createExchange(await store.loadExchange());
 const migratedN = ge.migrateMarket(EXCHANGE, MARKET, Date.now()); // one-time: fold old listings into GE sell offers
 if (migratedN > 0) { store.saveExchange(ge.serialize(EXCHANGE)).catch(() => {}); store.saveMarket(serializeMarket(MARKET)).catch(() => {}); }
+const adoptExchange = (fresh) => { EXCHANGE.orders = fresh.orders; EXCHANGE.boxes = fresh.boxes; EXCHANGE.trades = fresh.trades; EXCHANGE.guide = fresh.guide; EXCHANGE.buys = fresh.buys; EXCHANGE.nextId = fresh.nextId; EXCHANGE.migrated = fresh.migrated; }; // keep the EXCHANGE reference stable (handlers/views hold it)
+let exViewAt = Date.now();
+const refreshExchangeView = async () => { // views re-load the shared row on a short TTL so other worlds' orders show up
+  if (Date.now() - exViewAt < 3000) return;
+  exViewAt = Date.now();
+  try { adoptExchange(ge.createExchange(await store.loadExchange())); } catch { /* keep the cached view */ }
+};
+// Transactional GE mutation: op(x) runs on a FRESH exchange built from the row-locked DB copy;
+// commitAcct (optional) is awaited AFTER a successful op but BEFORE the row commits, preserving
+// the escrow-durable-before-order crash ordering that the old sequential persists provided.
+const runOnExchange = (op, commitAcct) => store.withExchange(async (data) => {
+  const x = ge.createExchange(data);
+  const result = op(x);
+  if (result && result.error) return { data, result };  // failed op -> leave the row untouched
+  if (commitAcct) await commitAcct();
+  adoptExchange(x); exViewAt = Date.now();
+  return { data: ge.serialize(x), result };
+});
 const persistExchangeG = () => { store.saveExchange(ge.serialize(EXCHANGE)).catch(() => {}); };
 let geSyncTimer = null;
 function scheduleExchangeSync() { // coalesce DB writes (anti-DoS); at most ~4/sec
@@ -1204,12 +1227,11 @@ class MytharusRoom extends Room {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
-      const r = ge.placeOffer(EXCHANGE, acct, key, p.name, m, Date.now()); // escrows from acct + matches into collection boxes
+      let r; // row-locked read-modify-write on the SHARED cross-world book; escrow debit persists before the row commits (same crash ordering as before)
+      try { r = await runOnExchange((x) => ge.placeOffer(x, acct, key, p.name, m, Date.now()), () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); }
+      catch (e) { console.log("ge_offer txn failed:", e.message); return client.send("ge_error", { error: "busy" }); }
       if (r.error) return client.send("ge_error", { error: r.error });
-      this.afterEcon(client, p, acct);             // escrow (coins/items) deducted from the placer
-      await persistAcct(key, acct);                // SECURITY: escrow debit durable BEFORE the order/boxes record...
-      await persistExchangeNow();                  // ...so a crash can't leave an order whose escrow was never taken (dupe on cancel)
-      notifyBoxes(r.affected);                      // refresh online counterparties' collection-box view
+      notifyBoxes(r.affected);                      // refresh online counterparties' collection-box view (this world; other worlds see it on their next view refresh)
       client.send("ge_note", { kind: "offer", id: r.order.id, side: r.order.side, item: r.order.item, filled: r.filled });
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
       client.send("ge", ge.viewBook(EXCHANGE, r.order.item));
@@ -1218,29 +1240,32 @@ class MytharusRoom extends Room {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
-      const r = ge.cancelOffer(EXCHANGE, acct, key, m.id | 0); // refunds the unmatched escrow to acct
+      let r; // order removal commits (row txn) BEFORE the escrow refund persists — same anti-dupe ordering as before
+      try { r = await runOnExchange((x) => ge.cancelOffer(x, acct, key, m.id | 0)); }
+      catch (e) { console.log("ge_cancel txn failed:", e.message); return client.send("ge_error", { error: "busy" }); }
       if (r.error) return client.send("ge_error", { error: r.error });
-      await persistExchangeNow();                  // SECURITY: order removal durable BEFORE the escrow refund...
       this.afterEcon(client, p, acct);
-      await persistAcct(key, acct);                // ...so a crash can't refund escrow while the order still exists (dupe)
+      await persistAcct(key, acct);
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
     });
     this.onMessage("ge_collect", async (client) => {
       if (this._flood(client)) return;
       const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
       if (!p || !key || !acct) return client.send("ge_error", { error: "auth" });
-      const r = ge.collect(EXCHANGE, acct, key); // moves the collection box onto the account
-      await persistExchangeNow();                  // SECURITY: box cleared durable BEFORE the account credit...
+      let r; // box cleared commits (row txn) BEFORE the account credit persists — same anti-dupe ordering as before
+      try { r = await runOnExchange((x) => ge.collect(x, acct, key)); }
+      catch (e) { console.log("ge_collect txn failed:", e.message); return client.send("ge_error", { error: "busy" }); }
       this.afterEcon(client, p, acct);
-      await persistAcct(key, acct);                // ...so a crash can't credit the box while it's still collectable (dupe)
+      await persistAcct(key, acct);
       client.send("ge_note", { kind: "collected", coins: r.coins, items: r.items });
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
     });
-    this.onMessage("ge_query", (client, m) => { if (this._flood(client)) return; client.send("ge", ge.viewBook(EXCHANGE, String((m && m.item) || ""))); });
-    this.onMessage("ge_prices", (client, m) => { if (this._flood(client)) return; const items = (Array.isArray(m && m.items) ? m.items : []).slice(0, 300).filter(ge.geTradeable); client.send("ge_prices", { prices: ge.viewPrices(EXCHANGE, items) }); }); // SECURITY: slice BEFORE filter — a multi-million-element client array must not be walked in full (event-loop DoS across all rooms)
-    this.onMessage("ge_mine", (client) => {
+    this.onMessage("ge_query", async (client, m) => { if (this._flood(client)) return; await refreshExchangeView(); client.send("ge", ge.viewBook(EXCHANGE, String((m && m.item) || ""))); });
+    this.onMessage("ge_prices", async (client, m) => { if (this._flood(client)) return; await refreshExchangeView(); const items = (Array.isArray(m && m.items) ? m.items : []).slice(0, 300).filter(ge.geTradeable); client.send("ge_prices", { prices: ge.viewPrices(EXCHANGE, items) }); }); // SECURITY: slice BEFORE filter — a multi-million-element client array must not be walked in full (event-loop DoS across all rooms)
+    this.onMessage("ge_mine", async (client) => {
       if (this._flood(client)) return;
       const key = this.acctKeys.get(client.sessionId); if (!key) return;
+      await refreshExchangeView(); // cross-world: fills executed on another world land in your box via the shared row
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
     });
     // ---- SECURE admin Bond mint (the supply lever): admin-gated (same as admin_settile) + per-call/per-window cap + append-only audit ----

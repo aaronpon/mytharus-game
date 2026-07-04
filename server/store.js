@@ -22,6 +22,7 @@ export const saveMarket      = (...a) => backend.saveMarket(...a);
 export const loadExchange    = (...a) => backend.loadExchange(...a);
 export const saveExchange    = (...a) => backend.saveExchange(...a);
 export const withExchange    = (...a) => backend.withExchange(...a);
+export const migrateExchangeToGlobal = (...a) => (backend.migrateExchangeToGlobal ? backend.migrateExchangeToGlobal(...a) : 0);
 export const acquireWorldSession    = (...a) => backend.acquireWorldSession(...a);
 export const heartbeatWorldSessions = (...a) => backend.heartbeatWorldSessions(...a);
 export const releaseWorldSession    = (...a) => backend.releaseWorldSession(...a);
