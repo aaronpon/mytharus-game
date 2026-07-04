@@ -40,12 +40,12 @@ export const BALANCE = {
   // ---- Gathering throughput (OSRS-style) — action time PER RESOURCE, in ms. -------------
   // In RuneScape you fail most swings on high-value nodes at low level; the net effect is that
   // a gold ore takes far longer per success than a log. We model that failure-rate directly as
-  // a per-resource action time, so effective XP/hr lands in RS territory and 99 takes MONTHS —
-  // without random, test-flaky "misses". These are the LEVEL-99 ceilings (wood 25xp/3s = 30k/hr,
-  // coal 50xp/6s = 30k/hr…); low levels are slower still via the client's skill-scaled swing time
-  // (js/main.js GATHER_BASE — keep the two in sync or chops visually land but yield nothing).
+  // a per-resource action time. Actions stay snappy (1s wood) — the RS-pace brake is the XP
+  // award per action (see the gatherXp grants in server/index.js), tuned 2026-07-04 after
+  // playtest feedback that levels came too fast. Keep js/main.js GATHER_BASE/GATHER_FLOOR in
+  // sync with these times or chops visually land but yield nothing.
   gather: {
-    cooldownMs: { wood: 5000, stone: 4000, berry: 2000, iron: 5000, coal: 6000, gold: 8000, fish: 2500 }, // wood 25xp/5s = 18k/hr ceiling (~OSRS regular trees)
+    cooldownMs: { wood: 1000, stone: 1000, berry: 1000, iron: 2500, coal: 3000, gold: 4000, fish: 2500 },
   },
   // ---- Cooking throughput: a per-cook action time. Cooking had NO cooldown at all (a free XP
   // faucet — you could cook a full inventory instantly). 1.5s/cook caps it to ~30k XP/hr. -------

@@ -814,14 +814,14 @@ class MytharusRoom extends Room {
       const kind = String(m.kind || "");
       let got = null, node;
       const y12 = () => (Math.random() < 0.3 ? 2 : 1); // each resource yields 1 (70%) or 2 (30%)
-      if (kind === "wood" && gatherNode(p, m, "tree")) { const n = y12(); econ.give(acct, "wood", n); econ.grantXp(acct, "woodcutting", 25); got = { wood: n }; }
+      if (kind === "wood" && gatherNode(p, m, "tree")) { const n = y12(); econ.give(acct, "wood", n); econ.grantXp(acct, "woodcutting", 12); got = { wood: n }; }
       else if (kind === "stone" && (node = gatherNode(p, m, "rock"))) {
         const ore = node.ore, n = y12(); // distinct ore types in the mine; surface rocks have none -> plain stone (XP mirrors the client MINING_XP)
-        if (ore === "coal") { econ.give(acct, "coal", n); econ.grantXp(acct, "mining", 50); got = { coal: n }; }
-        else if (ore === "iron") { econ.give(acct, "iron", n); econ.grantXp(acct, "mining", 35); got = { iron: n }; }
-        else if (ore === "gold") { econ.give(acct, "gold", n); econ.grantXp(acct, "mining", 65); got = { gold: n }; }
-        else { econ.give(acct, "stone", n); econ.grantXp(acct, "mining", 18); got = { stone: n }; if (Math.random() < 0.15) { econ.give(acct, "flint", 1); got.flint = 1; } } // rare flint so fires stay craftable
-      } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); econ.grantXp(acct, "farming", 8); got = { berry: 1 }; }
+        if (ore === "coal") { econ.give(acct, "coal", n); econ.grantXp(acct, "mining", 25); got = { coal: n }; }
+        else if (ore === "iron") { econ.give(acct, "iron", n); econ.grantXp(acct, "mining", 18); got = { iron: n }; }
+        else if (ore === "gold") { econ.give(acct, "gold", n); econ.grantXp(acct, "mining", 32); got = { gold: n }; }
+        else { econ.give(acct, "stone", n); econ.grantXp(acct, "mining", 9); got = { stone: n }; if (Math.random() < 0.15) { econ.give(acct, "flint", 1); got.flint = 1; } } // rare flint so fires stay craftable
+      } else if (kind === "berry" && gatherNode(p, m, "bush")) { econ.gather(acct, "berry"); econ.grantXp(acct, "farming", 4); got = { berry: 1 }; }
       if (!got) return;                                              // no valid node -> mint nothing
       const res = got.coal != null ? "coal" : got.iron != null ? "iron" : got.gold != null ? "gold" : got.wood != null ? "wood" : got.berry != null ? "berry" : "stone";
       this.srcAt.set(srcKey(client), now);
