@@ -1836,7 +1836,7 @@ export class Renderer {
       if (pl.equip && pl.equip.kind === "item") this._heldItem(hx, hy, z, pl.equip.color);
       else if ((!heldTool || heldTool === "hand") && pl.weaponTier > 0) this._sword(hx, hy, z, pl.weaponTier, ang); // sword stays out while swinging
       else if (heldTool && heldTool !== "hand") this._heldTool(hx, hy, z, heldTool, ang, (pl.equip && pl.equip.tier) || pl.pickTier); // tool stays in hand; pick head tinted by the HELD tier
-      // bare fist with no weapon -> nothing drawn (just the punch)
+      else if (swinging) { const jab = Math.sin((1 - pl.swingT / pl.swingMax) * Math.PI) * 6 * z; this.box(hx + jab, hy - 1 * z, z, 4.4, skin, 0.12, true); } // bare-hand attack: the fist JABS outward at the strike so the punch is visible (mirror handles L/R; was nothing drawn)
     };
     if (side === -1) { const c2 = this.ctx; c2.save(); c2.translate(hx, hy); c2.scale(-1, 1); c2.translate(-hx, -hy); drawHeld(); c2.restore(); } // held in the LEFT hand (facing west/up) -> mirror so the tool faces the right way
     else drawHeld();
@@ -2235,8 +2235,8 @@ export class Renderer {
       ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(cx - w / 2, hy, w, 3 * z);
       ctx.fillStyle = elite ? "#ffd84a" : "#c93b34"; ctx.fillRect(cx - w / 2, hy, w * (m.hp / m.maxHp), 3 * z);
     }
-    if (elite) { // gold "Elite <Label>" name tag above the health bar
-      const ctx = this.ctx, name = "Elite " + ((MOB_TYPES[t] && MOB_TYPES[t].label) || t);
+    if (elite) { // gold "Giant <Label>" name tag above the health bar (the elite variant is DISPLAYED as "Giant" — they draw 1.2x; the internal schema field stays `elite`)
+      const ctx = this.ctx, name = "Giant " + ((MOB_TYPES[t] && MOB_TYPES[t].label) || t);
       ctx.font = `bold ${Math.max(9, 9 * z)}px Cinzel, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const tw = ctx.measureText(name).width, ty = cy - (barH + 7) * z;
       ctx.fillStyle = "rgba(24,18,6,0.66)"; ctx.fillRect(cx - tw / 2 - 4, ty - 6 * z, tw + 8, 12 * z);

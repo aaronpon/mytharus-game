@@ -1,6 +1,6 @@
 // Live helmet customization tool — renders the real player/helmet via render.js and lets you
 // tune the helmet config (r.helmetCfg) with sliders. Output JSON gets baked into DEFAULT_HELMET_CFG.
-import { Renderer, DEFAULT_HELMET_CFG } from "./render.js?v=121";
+import { Renderer, DEFAULT_HELMET_CFG } from "./render.js?v=122";
 
 let cfg = structuredClone(DEFAULT_HELMET_CFG);
 const state = { tier: 3, body: false, legs: false };
