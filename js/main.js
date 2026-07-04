@@ -295,7 +295,8 @@ function updateFishing(dt) { // count down the cast, then land exactly one fish
 // Base seconds to harvest each resource; ores scale up by type. Clicking faster can't speed it
 // (it's purely timer-driven) — that's the auto-clicker cap. Skill level (and, later, pickaxe tier)
 // shortens it.
-const GATHER_BASE = { wood: 2.0, stone: 2.0, coal: 3.0, iron: 4.0, gold: 5.0, berry: 1.2 };
+const GATHER_BASE = { wood: 6.0, stone: 6.0, coal: 9.0, iron: 8.0, gold: 12.0, berry: 2.6 }; // RS-pace level-1 swing times; shrink with skill level down to GATHER_FLOOR
+const GATHER_FLOOR = { wood: 3.0, stone: 3.0, coal: 6.0, iron: 5.0, gold: 8.0, berry: 2.0 }; // = the server's per-resource cooldownMs (server/balance.js) — the level-99 speed; keep in sync or chops land but yield nothing
 function gatherKindAt(t) {
   if (!activeWorld.inBounds(t.x, t.y)) return null;
   const p = activeWorld.props[activeWorld.idx(t.x, t.y)];
@@ -307,16 +308,16 @@ function gatherKindAt(t) {
 }
 function gatherToolFor(kind) { return kind === "wood" ? "axe" : kind === "stone" ? "pick" : "hand"; }
 function gatherDur(kind, prop) {
-  let base = GATHER_BASE[kind] || 2.0;
-  if (kind === "stone" && prop && prop.ore) base = GATHER_BASE[prop.ore] || base; // coal/iron/gold mine slower
+  const res = (kind === "stone" && prop && prop.ore) ? prop.ore : kind; // coal/iron/gold mine slower than plain stone
+  const base = GATHER_BASE[res] || GATHER_BASE[kind] || 6.0;
   const skill = kind === "wood" ? "woodcutting" : kind === "stone" ? "mining" : "farming";
   const heldPick = (player.equip && player.equip.tool === "pick") ? (player.equip.tier || player.pickTier || 0) : 0;
   const ptier = kind === "stone" ? heldPick : (player.pickTier || 0); // mining speed follows the pickaxe you're HOLDING
   const speed = 1 + lvl(skill) * 0.018 + ptier * 0.25;
-  // Floor matches the server's 1s gather cap (GATHER_COOLDOWN_MS): a chop never finishes
-  // faster than the server will credit it, so a fast high-level gatherer can't "chop but
-  // get nothing". The server stays the hard authority; this just keeps the client honest.
-  let dur = Math.max(1.0, base / speed);
+  // Floor matches the server's PER-RESOURCE action time (BALANCE.gather.cooldownMs): a chop
+  // never finishes faster than the server will credit it, so a fast high-level gatherer can't
+  // "chop but get nothing". The server stays the hard authority; this just keeps the client honest.
+  let dur = Math.max(GATHER_FLOOR[res] || 1.0, base / speed);
   if (kind === "stone" && ptier <= 1) dur *= 2; // bronze (or no pick) mines at HALF speed — hold iron/steel for faster mining
   return dur;
 }
