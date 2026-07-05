@@ -35,7 +35,7 @@ const FURN_DEF = { // scale = tile-widths across; yoff = base drop in tile-half-
 for (const type of Object.keys(FURN_DEF)) {
   const rec = { img: new Image(), ready: false, ...FURN_DEF[type] };
   rec.img.onload = () => { rec.ready = true; };
-  rec.img.src = `img/furniture/${type}.png?v=3`;
+  rec.img.src = `img/furniture/${type}.png?v=4`;
   FURNITURE_SPRITES[type] = rec;
 }
 // AI interior surface textures (floor planks + plaster/timber walls), replace the procedural
