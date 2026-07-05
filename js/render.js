@@ -28,9 +28,10 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
 // procedural prop until the PNG decodes.
 const FURNITURE_SPRITES = {};
 const FURN_DEF = { // scale = tile-widths across; yoff = base drop in tile-half-heights
-  table: { scale: 1.0, yoff: 0.32 }, stove: { scale: 0.95, yoff: 0.32 }, bed: { scale: 1.2, yoff: 0.36 },
-  chair: { scale: 0.5, yoff: 0.28 }, armchair: { scale: 0.72, yoff: 0.3 }, shelf: { scale: 0.9, yoff: 0.28 },
-  barrel: { scale: 0.55, yoff: 0.26 }, plant: { scale: 0.5, yoff: 0.26 },
+  // Only the stove uses an AI sprite; everything else reverted to the original procedural
+  // furniture (the AI versions rendered larger than the originals). Stove scale matched to
+  // the procedural stove's measured footprint (1.108 tile-widths).
+  stove: { scale: 1.1, yoff: 0.5 },
 };
 for (const type of Object.keys(FURN_DEF)) {
   const rec = { img: new Image(), ready: false, ...FURN_DEF[type] };
