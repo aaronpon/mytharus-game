@@ -582,6 +582,7 @@ function hotbarDrop(data, slot) {
   if (data.startsWith("tool:")) { const id = data.slice(5); hotbarSlots.forEach((s, i) => { if (s === id) hotbarSlots[i] = null; }); hotbarSlots[slot] = id; } // a tool lives in ONE slot
   else if (data.startsWith("seed:") || data.startsWith("s_")) { const crop = data.startsWith("seed:") ? data.slice(5) : data.slice(2); if (!CROPS[crop]) return; const key = "seed:" + crop; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a seed type lives in ONE slot
   else if (data.startsWith("pick:")) { const t = +data.slice(5); if (!PICKS[t - 1]) return; player.tools.pick = true; const key = "pick:" + t; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // each pickaxe TIER is its own slot (bronze/iron/steel coexist); the one you HOLD gives the mining boost
+  else if (data.startsWith("weapon:")) { const t = +data.slice(7); if (!WEAPONS[t - 1]) return; const key = "weapon:" + t; hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // each weapon TIER is its own slot; SELECT it to wield (sets weaponTier)
   else if (data.startsWith("slot:")) { const from = +data.slice(5); if (from === slot) return; const t = hotbarSlots[from]; hotbarSlots[from] = hotbarSlots[slot]; hotbarSlots[slot] = t; }
   else if (data.startsWith("potion:")) { if (!potionDef(data)) return; hotbarSlots.forEach((s, i) => { if (s === data) hotbarSlots[i] = null; }); hotbarSlots[slot] = data; } // a potion TYPE lives in one slot; tap/number-key drinks one
   else if (foodKeyFromDrag(data)) { const key = foodKeyFromDrag(data); hotbarSlots.forEach((s, i) => { if (s === key) hotbarSlots[i] = null; }); hotbarSlots[slot] = key; } // a food TYPE lives in one slot; tap/number-key eats one
@@ -747,6 +748,13 @@ function selectSlot(slot) {
   const t = slotTool(slot);
   if (t && t.id === "food") { eatFromHotbar(slot); return; } // a food slot: eat one, never equip it as a tool
   if (t && t.id === "potion") { drinkFromHotbar(slot); return; } // a potion slot: drink one, never equip it as a tool
+  if (t && t.id === "weapon") { // a weapon slot: WIELD it (server sets weaponTier -> combat uses it) and render the sword
+    selectedSlot = slot;
+    if (equippedTier("weapon") !== t.tier) { econAct("econ_equipgear", { kind: "weapon", idx: t.tier - 1 }); player.weaponTier = t.tier; } // optimistic; snapshot confirms
+    selectedTool = TOOLS.findIndex((x) => x.id === "hand");
+    player.equip = { kind: "tool", tool: "hand" }; // hand + weaponTier>0 -> the held-sword renders
+    updateHotbar(); return;
+  }
   if (!t) { selectedSlot = -1; selectedTool = TOOLS.findIndex((x) => x.id === "hand"); player.equip = { kind: "tool", tool: "hand" }; updateHotbar(); return; } // empty -> bare fists
   selectedSlot = slot;
   if (t.id === "seed" && t.crop) inv.selectedSeed = t.crop; // a seed slot makes ITS crop the active one to plant
@@ -1945,6 +1953,7 @@ const slotTool = (slot) => { // the usable tool/seed in a slot (null = empty/uno
     return CROPS[crop] ? { id: "seed", crop, ico: "🌱", lbl: CROPS[crop].name + " seed" } : null;
   }
   if (id.startsWith("pick:")) { const t = +id.slice(5); return (PICKS[t - 1] && (inv.picksOwned || []).includes(t)) ? { id: "pick", tier: t, lbl: PICKS[t - 1].name } : null; } // per-tier pickaxe slot — the held tier is the mining boost
+  if (id.startsWith("weapon:")) { const t = +id.slice(7); return (WEAPONS[t - 1] && (inv.weaponsOwned || []).includes(t)) ? { id: "weapon", tier: t, lbl: WEAPONS[t - 1].name } : null; } // per-tier weapon slot — SELECT to wield
   if (id.startsWith("food:")) { const fd = foodDef(id); return fd ? { id: "food", food: id, count: fd.count(), lbl: fd.label } : null; } // food slot stays on the bar even at 0 (greyed); tapping it eats one
   if (id.startsWith("potion:")) { const pd = potionDef(id); return pd ? { id: "potion", potion: id, count: pd.count(), lbl: pd.label } : null; } // potion slot stays on the bar even at 0 (greyed); tapping it drinks one
   return (id === "hand" || player.tools[id]) ? TOOLS.find((t) => t.id === id) : null;
@@ -1962,7 +1971,7 @@ function buildHotbar() {
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
-      if (!tool) { if (player.weaponTier > 0) equipInventory("weapon", player.weaponTier); selectSlot(slot); return; } // empty slot -> bare fists (silent)
+      if (!tool) { if (player.weaponTier > 0) { econAct("econ_equipgear", { kind: "weapon", idx: player.weaponTier - 1 }); player.weaponTier = 0; } selectSlot(slot); return; } // empty slot -> bare fists (unwield the weapon)
       selectSlot(slot); // tool OR a specific seed (each seed slot is its own crop — no cycle toggle)
     });
     if (tool) d.addEventListener("dragstart", (e) => { try { e.dataTransfer.setData("text/plain", "slot:" + slot); } catch { /* ignore */ } d.classList.add("dragging"); });
@@ -2794,11 +2803,11 @@ function renderInventory() {
   const eqSlot = (kind, label, tier, arr, emoji) => {
     const g = tier > 0 && arr[tier - 1];
     const eqIco = g ? gearIco(kind, tier) : `<span class="eq-ph">${emoji}</span>`;
-    return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="Empty ${label} slot — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${eqIco}</div><div class="eq-lbl">${g ? arr[tier - 1].name : ""}</div></div>`;
+    return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="Empty ${label} slot — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${eqIco}</div></div>`;
   };
-  const equipHtml = `<div class="inv-section-title">Worn</div><div class="equip-slots">${eqSlot("weapon", "weapon", player.weaponTier, WEAPONS, "🗡️")}${eqSlot("helmet", "helmet", player.helmetTier, HELMETS, "⛑️")}${eqSlot("body", "chestplate", player.bodyTier, BODIES, "🛡️")}${eqSlot("legs", "leggings", player.legsTier, LEGS, "👖")}</div>`;
+  const equipHtml = `<div class="inv-section-title">Armour</div><div class="equip-slots">${eqSlot("helmet", "helmet", player.helmetTier, HELMETS, "⛑️")}${eqSlot("body", "chestplate", player.bodyTier, BODIES, "🛡️")}${eqSlot("legs", "leggings", player.legsTier, LEGS, "👖")}</div>`; // weapons are wielded from the hotbar now, not an equip slot
   // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
-  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && player.weaponTier !== t) stacks.push(cell(WEAPON_IMG(t), WEAPONS[t - 1].name, "", "weapon", t));
+  for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && !hotbarSlots.includes("weapon:" + t)) stacks.push(cell(WEAPON_IMG(t), WEAPONS[t - 1].name, "", "weapon", t)); // weapons live in the hotbar; hide one already placed
   for (const t of (inv.helmetsOwned || [])) if (HELMETS[t - 1] && player.helmetTier !== t) stacks.push(cell(ARMOR_IMG("helmet", t), HELMETS[t - 1].name, "", "helmet", t));
   for (const t of (inv.bodiesOwned || [])) if (BODIES[t - 1] && player.bodyTier !== t) stacks.push(cell(ARMOR_IMG("body", t), BODIES[t - 1].name, "", "body", t));
   for (const t of (inv.legsOwned || [])) if (LEGS[t - 1] && player.legsTier !== t) stacks.push(cell(ARMOR_IMG("legs", t), LEGS[t - 1].name, "", "legs", t));
@@ -2887,7 +2896,15 @@ function equipInventory(kind, id) {
     if (ps >= 0) selectSlot(ps); else { player.equip = { kind: "tool", tool: "pick", tier }; updateHotbar(); } // bar full: still hold it
     flash(`Holding ${PICKS[tier - 1].name}`); renderInventory(); toggleInventory(false); return;
   }
-  if (GEAR_KINDS[kind] || kind === "armor") { // tap gear in the backpack to equip/unequip (works on mobile)
+  if (kind === "weapon") { // weapons are wielded from the HOTBAR now: add this tier + hold it
+    const tier = +id; if (!WEAPONS[tier - 1]) return;
+    const key = "weapon:" + tier;
+    if (!hotbarSlots.includes(key)) { const fe = hotbarSlots.indexOf(null); if (fe >= 0) { hotbarSlots[fe] = key; saveHotbarSlots(); buildHotbar(); } }
+    const ws = hotbarSlots.indexOf(key);
+    if (ws >= 0) selectSlot(ws); else { if (equippedTier("weapon") !== tier) econAct("econ_equipgear", { kind: "weapon", idx: tier - 1 }); player.weaponTier = tier; player.equip = { kind: "tool", tool: "hand" }; updateHotbar(); } // bar full: still wield it
+    flash(`Wielding ${WEAPONS[tier - 1].name}`); renderInventory(); toggleInventory(false); return;
+  }
+  if (GEAR_KINDS[kind] || kind === "armor") { // tap ARMOUR in the backpack to equip/unequip (works on mobile)
     const tier = +id, cur = equippedTier(kind);
     const next = cur === tier ? 0 : tier;
     econAct("econ_equipgear", { kind, idx: tier - 1 }); // the snapshot flips the worn tier
