@@ -12,7 +12,7 @@ import { DEFAULT_LOOK } from "./looks.js?v=78";
 // and _se (door on the right wall), so we never mirror art (which would flip sign text).
 // Each falls back to the hand-drawn renderer until (and if) it decodes.
 const BUILDING_SPRITES = {}; // model -> { sw:{img,ready}, se:{img,ready} }
-for (const model of ["cottage", "bank", "store", "armory", "apothecary", "church", "cabin", "lodge", "hut"]) {
+for (const model of ["bank", "store", "armory", "apothecary", "church", "cabin", "lodge", "hut"]) {
   BUILDING_SPRITES[model] = {};
   for (const face of ["sw", "se"]) {
     const rec = { img: new Image(), ready: false };
