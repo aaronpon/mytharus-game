@@ -1,0 +1,106 @@
+# Building art pipeline (AI-generated isometric sprites)
+
+How Mytharus's painterly building sprites are generated and wired in. Reproducible
+end-to-end so we can regenerate or add buildings later with identical results.
+
+## TL;DR
+
+1. Get a **reference** for the building (a procedural render or an existing sprite).
+2. Run `scripts/gen-building.py` to have Gemini improve/re-orient it and cut it out.
+3. Drop the transparent PNGs into `img/buildings/` as `<model>_sw.png` / `<model>_se.png`.
+4. `render.js` draws them via the `BUILDING_SPRITES` map in `_quadHouse`.
+5. Bump cache-busts, `cp` to `mytharus-web`, verify, commit. (See the deploy steps
+   in the repo memory / DEPLOY notes.)
+
+## 1. The model + auth (the non-obvious part)
+
+- Model: **`gemini-3-pro-image-preview`** in image-to-image mode.
+- Key: the Vertex **express-mode** key at `~/.mytharus-gkey` (chmod 600).
+- Endpoint MUST be the **Vertex** host:
+  `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3-pro-image-preview:generateContent?key=KEY`
+- The Gemini **Developer** API (`generativelanguage.googleapis.com`) is **blocked**
+  for this key → `403 API_KEY_SERVICE_BLOCKED`. Don't use it.
+- The `gemini-2.x-flash-image*` names **404** on this endpoint; only 3-pro-image-preview
+  resolves.
+
+Request body shape:
+
+```json
+{"contents":[{"role":"user","parts":[
+   {"inlineData":{"mimeType":"image/png","data":"<base64>"}},
+   {"text":"<instruction>"}]}],
+ "generationConfig":{"responseModalities":["TEXT","IMAGE"]}}
+```
+
+The returned image is a base64 `inlineData` part on `candidates[0].content.parts`.
+
+## 2. Getting a reference render
+
+The current in-game (procedural) building can be rendered isolated with the real
+renderer by calling `_quadHouse` onto a transparent canvas. A throwaway harness
+(`render-preview.html` has a `?building=<model>` mode for the in-world version).
+For clean isolated refs we screenshot with `omitBackground:true` and auto-trim to
+the alpha bbox. Any decent isometric building image works as a reference, though.
+
+## 3. Generate + cut out
+
+```bash
+# improve a reference into a SOUTH-facing sprite (entrance on the left wall)
+python3 scripts/gen-building.py --ref /tmp/bld-store.png --name store \
+    --prompt "A general goods SHOP: timber storefront, green awning, 'SHOP' sign, barrels."
+
+# derive the EAST-facing variant (entrance moved to the right wall) from the south sprite
+python3 scripts/gen-building.py --ref img/buildings/store_sw.png --name store --face east \
+    --out-dir img/buildings
+```
+
+- `--prompt` is the building-specific bit (materials, sign text, roof). The shared
+  house STYLE string (angle, painterly RPG look, white background) is appended
+  automatically.
+- `--variants N` makes N candidates to choose from.
+- Output: `<name>_sw.png` / `<name>_se.png` (cut out) plus `*-raw.png` (keep these!).
+
+### Cutout threshold — READ THIS
+
+The model returns the building on ~pure white. We flood-fill from the borders to
+remove it. **Threshold ~34 eats light highlights on dark slate roofs**, leaving
+see-through holes that look "white on top". Use **`--thresh 11-14`** for anything
+with a dark roof (default is 12). We erode the alpha 1px + tiny blur to kill the
+white fringe. Because we keep the `-raw.png`, you can re-cut at a different
+threshold without paying for another generation.
+
+Sanity-check a cutout by compositing on magenta and eyeballing for holes:
+
+```python
+from PIL import Image
+im = Image.open("img/buildings/store_sw.png").convert("RGBA")
+bg = Image.new("RGBA", im.size, (255,0,255,255)); bg.alpha_composite(im)
+bg.convert("RGB").save("/tmp/check.jpg")
+```
+
+## 4. Facing variants (why both)
+
+World buildings are placed `face="sw"` (door on the LEFT/front wall ≈ "south") or
+`face="se"` (door on the RIGHT wall ≈ "east"). Mirroring the art flips sign text
+backwards, so instead we generate **both orientations** and pick by facing. The
+`--face east` flag prepends an instruction that moves the entrance/sign/awning to
+the right wall while keeping everything else identical.
+
+## 5. Wiring into the renderer
+
+`js/render.js`:
+- `BUILDING_SPRITES[model] = { sw:{img,ready}, se:{img,ready} }`, each loaded from
+  `img/buildings/<model>_<sw|se>.png`.
+- In `_quadHouse`, pick `spr = BUILDING_SPRITES[model][face]`; if `spr.ready` and the
+  building is **not** `enterable`, draw the sprite (scaled to the footprint width,
+  base at the front tile) and return; otherwise fall through to the procedural quads.
+- The **enterable house** (`world.house`, model `cottage`, flagged `enterable:true`)
+  stays procedural — it needs the dollhouse cutaway to reveal the interior. Shops
+  open a separate interior scene, so flat exteriors are fine for them.
+
+## 6. Regenerating the whole set
+
+`scripts/gen-building.py` per building, or loop it. Keep the per-building prompts in
+one place (see git history of this pipeline / the `JOBS` list used originally):
+bank, store (SHOP), armory (ARMS/forge), apothecary (POTIONS), church (Temple, no
+cross), cabin, lodge (mossy roof), hut (thatch), cottage.
