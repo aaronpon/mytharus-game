@@ -1603,7 +1603,10 @@ class MytharusRoom extends Room {
       if (ai.at > 0) ai.at -= dt;
       const px = m.x, py = m.y; // pre-move position, for the dead-reckoning velocity
       let near = null, nd = 1e9;
-      for (const p of players) { const d = Math.hypot(p.x - m.x, p.y - m.y); if (d < nd) { nd = d; near = p; } }
+      for (const p of players) {
+        if (ai.hb && (p.x < ai.hb.x0 || p.x >= ai.hb.x1 || p.y < ai.hb.y0 || p.y >= ai.hb.y1)) continue; // LEASH: never aggro/chase a player outside this mob's home arm — crossing the seam drops the chase
+        const d = Math.hypot(p.x - m.x, p.y - m.y); if (d < nd) { nd = d; near = p; }
+      }
       if (nd > 24) { if (m.moving || m.vx || m.vy) { m.moving = false; m.vx = 0; m.vy = 0; m.ax = m.x; m.ay = m.y; } return; } // OPTIMISATION: off-screen -> freeze + publish a stopped intent
       let mvx = 0, mvy = 0, chasing = false;
       const wander = () => { ai.wt -= dt; if (ai.wt <= 0) { ai.wt = 1 + Math.random() * 2.5; ai.wd = Math.random() * Math.PI * 2; } mvx = Math.cos(ai.wd) * 0.5; mvy = Math.sin(ai.wd) * 0.5; };
@@ -1654,9 +1657,9 @@ class MytharusRoom extends Room {
       } else wander();
       const sp = def.speed * (chasing ? 1 : 0.5) * dt;
       // keep mobs inside this room's quadrant (they belong to this map)
-      const hb = ai.hb; // surface room: clamp to the mob's home arm (never chase/wander across bands); else the room bounds
-      const nx = Math.max(hb ? hb.x0 : this.bx0, Math.min((hb ? hb.x1 : this.bx1) - 1, m.x + mvx * sp));
-      const ny = Math.max(hb ? hb.y0 : this.by0, Math.min((hb ? hb.y1 : this.by1) - 1, m.y + mvy * sp));
+      const hb = ai.hb; // surface room: clamp a full tile INSIDE the mob's home arm (never on/over the seam); else the room bounds
+      const nx = Math.max(hb ? hb.x0 + 1 : this.bx0, Math.min(hb ? hb.x1 - 2 : this.bx1 - 1, m.x + mvx * sp));
+      const ny = Math.max(hb ? hb.y0 + 1 : this.by0, Math.min(hb ? hb.y1 - 2 : this.by1 - 1, m.y + mvy * sp));
       const ex = 0.45 * Math.sign(mvx), ey = 0.45 * Math.sign(mvy); // leading-edge margin so the mob's body never overlaps a solid tile (walk AROUND houses/trees, not onto them)
       const ob = (xx, yy) => this.world.onBuilding && this.world.onBuilding(xx, yy); // mobs avoid the FULL building footprint (incl. the door), not just the solid body
       if (!this.world.isSolid(Math.round(nx + ex), Math.round(m.y)) && !ob(Math.round(nx + ex), Math.round(m.y))) m.x = nx;
