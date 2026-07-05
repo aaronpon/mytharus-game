@@ -3011,13 +3011,13 @@ const GE_CATS = [
   { id: "fish",       label: "Fish",       ico: "🐟", type: "Fish",     match: (it) => it.startsWith("f_") },
 ];
 const geCatOf = (it) => (GE_CATS.find((c) => c.match(it)) || GE_CATS[0]); // which category an item belongs to
-function coinGraphic(n) { // RS-style: the pile grows with the amount
+function coinGraphic(n) { // RS-style: the pile grows with the amount (low-poly Imagen renders)
   n = Number(n) || 0;
-  if (n >= 1e6) return "img/ui/coins-heap.svg?v=1";
-  if (n >= 1e5) return "img/ui/coins-stack.svg?v=1";
-  if (n >= 1000) return "img/ui/coins-pile.svg?v=1";
-  if (n >= 100) return "img/ui/coins-few.svg?v=1";
-  return "img/ui/coin.svg?v=1";
+  if (n >= 1e6) return "img/ui/coins-heap.png?v=2";
+  if (n >= 1e5) return "img/ui/coins-stack.png?v=2";
+  if (n >= 1000) return "img/ui/coins-pile.png?v=2";
+  if (n >= 100) return "img/ui/coins-few.png?v=2";
+  return "img/ui/coin.png?v=2";
 }
 function fmtGold(n) { // 999 -> "999", 1500 -> "1.5k", 1_100_000 -> "1.1m"
   n = Math.round(Number(n) || 0);
