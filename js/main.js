@@ -28,6 +28,7 @@ let inside = false;
 let caveReturn = null;     // where to drop the player when they leave the mine
 let returnPos = null; // where to drop the player when they leave an interior
 const COIN = '<img class="coin-ico" src="img/ui/coin.svg?v=1" alt="coin">'; // low-poly gold coin for panel/DOM text (the 🪙 emoji renders as a flat silver coin on some platforms)
+function coinImg(amount) { return `<img class="coin-ico" src="${coinGraphic(amount)}" alt="coins">`; } // amount-scaled low-poly coin pile for wealth totals
 const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", apothecary: "Apothecary", church: "Temple", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" }; // "church" stays the INTERNAL model key (placed buildings persist it in the DB) — only the display name is Temple
 // ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
@@ -2450,7 +2451,7 @@ function showDashboard(name, token) {
   let loginStr = "First visit — welcome!";
   try { if (prevLogin) loginStr = new Date(prevLogin).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); } catch { /* ignore */ }
   // inventory preview from the SAVE (the dashboard shows before the game/live inv loads)
-  const ITEMS = [["money", COIN], ...["gold", "wood", "stone", "coal", "iron", "berry", "meat", "flint", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"].map((k) => [k, itemMeta(k).ico])]; // money=coins; rest via the central itemMeta registry
+  const ITEMS = [["money", coinImg(d.money || 0)], ...["gold", "wood", "stone", "coal", "iron", "berry", "meat", "flint", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian"].map((k) => [k, itemMeta(k).ico])]; // money=coins; rest via the central itemMeta registry
   const sumv = (o) => o ? Object.values(o).reduce((a, b) => a + (b || 0), 0) : 0;
   let items = ITEMS.map(([k, ic]) => ({ ic, n: Math.floor(d[k] || 0) })).filter((x) => x.n > 0);
   if (sumv(d.fish)) items.push({ ic: "🐟", n: sumv(d.fish) });
@@ -2848,7 +2849,7 @@ function renderInventory() {
   for (const st of overflow) { let f = slots.indexOf(null); if (f < 0) { f = slots.length; slots.push(null); } slots[f] = st; }
   invSlots = slots.map((st) => st ? st.key : null);
   const grid = slots.map((st, i) => st ? st.html.replace('class="inv-item', `data-slot="${i}" class="inv-item`) : `<div class="inv-item bag empty-cell" data-slot="${i}"></div>`).join("");
-  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${COIN} ${fmtGold(inv.money || 0)}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${fmtGold(inv.bankCoins)}</span>` : ""}</div>`;
+  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${coinImg(inv.money || 0)} ${fmtGold(inv.money || 0)}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${fmtGold(inv.bankCoins)}</span>` : ""}</div>`;
   invBody.innerHTML = coinHdr + equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
@@ -3033,7 +3034,7 @@ function fmtGold(n) { // 999 -> "999", 1500 -> "1.5k", 1_100_000 -> "1.1m"
 const geFmt = fmtGold; // GE prices share the same k/m formatting
 function refreshMarketCoins() {
   const c = net.selfCoins();
-  marketCoinsEl.innerHTML = COIN + " " + (typeof c === "number" ? c : 0);
+  marketCoinsEl.innerHTML = coinImg(typeof c === "number" ? c : 0) + " " + fmtGold(typeof c === "number" ? c : 0);
 }
 function geBoxHas() { const b = geMine.box || {}; return (b.coins | 0) > 0 || Object.keys(b.items || {}).some((k) => b.items[k] > 0); }
 function geSyncTotal() { // live total = qty × price, updated without a full re-render (keeps input focus)
@@ -4174,7 +4175,7 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
   const cbtn = (op, a) => `<button data-cop="${op}" data-cn="${a}" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">${a === "All" ? "All" : a >= 1000 ? a / 1000 + "k" : a}</button>`;
   const coinRow =
     `<div style="background:rgba(40,34,22,.6);border:1px solid #5a4a2c;border-radius:8px;padding:8px 10px;margin-bottom:8px;text-align:center">` +
-    `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">${COIN} Carried <b>${cc.toLocaleString()}</b> &nbsp;·&nbsp; 🏦 Banked <b>${bc.toLocaleString()}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
+    `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">${coinImg(cc)} Carried <b>${fmtGold(cc)}</b> &nbsp;·&nbsp; 🏦 Banked <b>${fmtGold(bc)}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
     `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span></div></div>`;
   bankBody.innerHTML =
     `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it. Saved server-side.</div>` +
