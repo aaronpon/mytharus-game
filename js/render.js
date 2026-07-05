@@ -38,6 +38,11 @@ for (const type of Object.keys(FURN_DEF)) {
   rec.img.src = `img/furniture/${type}.png?v=1`;
   FURNITURE_SPRITES[type] = rec;
 }
+// AI interior surface textures (floor planks + plaster/timber walls), replace the procedural
+// texel floor + flat wall face when inside.
+const FLOOR_TEX = new Image(); let floorTexReady = false; FLOOR_TEX.onload = () => { floorTexReady = true; }; FLOOR_TEX.src = "img/interior/floor-wood.png?v=1";
+const WALL_TEX = new Image(); let wallTexReady = false; WALL_TEX.onload = () => { wallTexReady = true; }; WALL_TEX.src = "img/interior/wall-plaster.png?v=1";
+
 // draw a furniture sprite grid-aligned: bottom-centre anchored at the tile centre (cx,cy)
 function drawFurniture(ctx, rec, cx, cy, z) {
   const w = TILE_W * z * rec.scale, h = w * (rec.img.height / rec.img.width);
@@ -311,6 +316,21 @@ export class Renderer {
     }
   }
 
+  // draw an image clipped to the tile diamond (interior floor). The texture is placed
+  // world-anchored (offset by the room-origin screen point) so planks stay continuous
+  // across tiles and don't swim when the camera follows the player.
+  _texImgTile(cx, cy, z, img, ox, oy) {
+    const ctx = this.ctx, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+    const T = TILE_W * z; // texture repeat size in screen px (square)
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(cx, cy - hh); ctx.lineTo(cx + hw, cy); ctx.lineTo(cx, cy + hh); ctx.lineTo(cx - hw, cy); ctx.closePath(); ctx.clip();
+    // tile the texture across the diamond's bbox, phase-locked to the room origin (ox,oy)
+    const x0 = cx - hw, y0 = cy - hh, x1 = cx + hw, y1 = cy + hh;
+    const sx = x0 - ((x0 - ox) % T + T) % T, sy = y0 - ((y0 - oy) % T + T) % T;
+    for (let yy = sy; yy < y1; yy += T) for (let xx = sx; xx < x1; xx += T) ctx.drawImage(img, xx, yy, T, T);
+    ctx.restore();
+  }
+
   flat(cx, cy, z, fill, grid, s = 1, grad = false) {
     const ctx = this.ctx;
     const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s;
@@ -448,6 +468,10 @@ export class Renderer {
     const z = cam.zoom;
     this.world = world; // expose for _prop neighbour lookups (e.g. connecting fence rails)
     this.env = env;     // expose for hover-gated UI (crop timers only show on the aimed/hovered tile)
+    // interior floor texture anchor: the screen point of world-origin, so the plank pattern is
+    // world-locked (doesn't swim as the camera follows the player indoors)
+    this._useFloorTex = !!env.inside && floorTexReady;
+    if (this._useFloorTex) { const o = cam.worldToScreen(0, 0); this._floorOX = o.x; this._floorOY = o.y; }
     const wave = env.now || (env.timeMin || 0) * 0.05; // real-time seconds for water animation
     this._now = env.now || 0;
 
@@ -503,7 +527,8 @@ export class Renderer {
         } else if (t === T.STONE) {
           this._texTile(cx, cy, z, "stone");
         } else if (t === T.WOOD) {
-          this._texTile(cx, cy, z, "wood");
+          if (this._useFloorTex) this._texImgTile(cx, cy, z, FLOOR_TEX, this._floorOX, this._floorOY);
+          else this._texTile(cx, cy, z, "wood");
         } else if (t === T.DOCK) {
           this._texTile(cx, cy, z, "dock");
         } else if (t === T.TILLED) {
@@ -938,6 +963,15 @@ export class Renderer {
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]);
     ctx.closePath(); ctx.fill();
   }
+  // map a texture onto a wall-face parallelogram (u0..u1 across, 0..H tall)
+  _texFace(pt, u0, u1, H, img) {
+    const ctx = this.ctx, a = pt(u0, 0), b = pt(u1, 0), c = pt(u1, H), d = pt(u0, H), iw = img.width, ih = img.height;
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.clip();
+    ctx.transform((c[0] - d[0]) / iw, (c[1] - d[1]) / iw, (a[0] - d[0]) / ih, (a[1] - d[1]) / ih, d[0], d[1]);
+    ctx.drawImage(img, 0, 0, iw, ih);
+    ctx.restore();
+  }
   // tall far-wall slab (light plaster, clearly lighter than the wood floor, dark cap) — the
   // backdrop that windows/paintings/sconces mount onto. A thin slab hugging the tile's outer edge
   // (not a full-tile block, whose top face read as a thick ledge). The room-facing face is
@@ -961,10 +995,14 @@ export class Renderer {
     this.boxR(sx, sy - INWALL_H * z, z, w, d, 0.8, INWALL_CAP, true);
     const pt = this._wallFace(cx, cy, z, side);
     const u0 = trim ? INWALL_D : 0; // trimmed slab's face starts where the row slab ends
-    const top = pt(u0, INWALL_H), bot = pt(1, 0);
-    const g = this.ctx.createLinearGradient(0, top[1], 0, bot[1]);
-    g.addColorStop(0, "#e6d7b2"); g.addColorStop(1, "#b7a37c");
-    this._faceQuad(pt, u0, 0, 1, INWALL_H, g);
+    if (wallTexReady && this.env && this.env.inside) {
+      this._texFace(pt, u0, 1, INWALL_H, WALL_TEX);
+    } else {
+      const top = pt(u0, INWALL_H), bot = pt(1, 0);
+      const g = this.ctx.createLinearGradient(0, top[1], 0, bot[1]);
+      g.addColorStop(0, "#e6d7b2"); g.addColorStop(1, "#b7a37c");
+      this._faceQuad(pt, u0, 0, 1, INWALL_H, g);
+    }
     this._faceQuad(pt, u0, 0, 1, 2.2, "#7c5a38"); // baseboard
   }
 
