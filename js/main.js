@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=130";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=127";
-import { Net } from "./net.js?v=124";
+import { Net } from "./net.js?v=125";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -2325,7 +2325,8 @@ async function beginGame(name, token) {
   username = (name || "farmer").slice(0, 16);
   // wire net callbacks BEFORE connecting
   net.onYouAre = (d) => { if (d && d.token && d.addr) saveAuth(d.token, d.addr, d.username || undefined); if (d && d.username) { username = String(d.username).slice(0, 16); if (typeof player !== "undefined") player.name = username; hideUnameModal(); } else { showUnameModal(); } }; // store the server-refreshed token (sliding 12h session), then: first join with no username -> prompt
-  net.onAuthFail = () => showSessionExpired(); // stored token rejected at join -> we're a guest; force a clean re-login
+  net.onAuthFail = () => showSessionExpired();
+  net.onMountNote = (m) => { if (m && m.mount) { playSfx("levelup"); toast(`🐴 You tamed a ${m.mount}! Faster travel — /dismount to release.`); } }; // stored token rejected at join -> we're a guest; force a clean re-login
   net.onUsernameErr = (e) => { if (unameErr) unameErr.textContent = (e && e.error) || "Try another name"; };
   net.onChat = (n, t) => addChat(n, t);
   net.onSystem = (t) => addChat(null, t);
@@ -2559,16 +2560,8 @@ function addChat(name, text) {
   if (name) setBubble(name, text); // also float it above that player's head
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-// ---- mounts (rare mob drop): faster movement until you /dismount ----
-const MOUNTS = ["horse", "stag", "boar"];
-function grantMount() {
-  if (player.mount) return;
-  player.mount = MOUNTS[Math.floor(Math.random() * MOUNTS.length)];
-  player.stats.mount = 1; checkBadges();
-  playSfx("levelup"); toast(`🐴 You tamed a ${player.mount}! Faster travel — /dismount to release.`);
-  saveGame();
-}
-function dismount() { if (player.mount) { player.mount = null; toast("Released your mount"); saveGame(); } }
+// ---- mounts (rare SERVER-rolled mob drop): faster movement until you /dismount ----
+function dismount() { if (player.mount) { player.mount = null; net.sendDismount(); toast("Released your mount"); } } // server clears it on the account; snapshot confirms
 
 // ---- leaderboard (richest players; server-owned coins) ----
 let lbEl = null;
@@ -3168,6 +3161,7 @@ function applyEconSnapshot(s) {
   if (!s) return;
   inv.money = s.coins | 0;
   inv.bankCoins = s.bankCoins | 0;
+  if ("mount" in s) { const had = player.mount; player.mount = s.mount || null; if (player.mount && !had) { player.stats.mount = 1; checkBadges(); } } // mount is server-authoritative now
   if (s.skills) applyServerSkills(s.skills);
   if (s.quests) { // server-persisted quests are authoritative (survive death / new device); reconcile with local
     const sv = s.quests, before = quests.tutorialStep;
@@ -3267,7 +3261,6 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback only (loot + XP 
   }
   playMobSfx(m.type); playSfx("coin");
   flash(`${def.label} defeated!`);
-  if (Math.random() < 0.025) grantMount(); // rare mount drop
   if (questHook) questHook("kill", { mob: m.type });
   updateHud();
 };

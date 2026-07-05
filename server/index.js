@@ -767,7 +767,11 @@ class MytharusRoom extends Room {
           // Bestiary (feature B): count the kill; newly crossed milestones pay coins+XP exactly once
           const best = econ.bestiaryKill(acct, type, !!def.boss);
           if (best && best.paid.length) client.send("bestiary", { type, count: best.count, paid: best.paid });
-          this.afterEcon(client, p, acct); // snapshot carries the loot + new Combat XP + kill counters
+          if (!acct.inv.mount && Math.random() < 0.025) { // rare mount tame — SERVER-rolled (was a client roll, spoofable) + persisted on the account
+            acct.inv.mount = ["horse", "stag", "boar"][Math.floor(Math.random() * 3)];
+            client.send("mount_note", { mount: acct.inv.mount });
+          }
+          this.afterEcon(client, p, acct); // snapshot carries the loot + new Combat XP + kill counters + mount
         }
         client.send("mobkill", { type, elite: wasElite, meat: meatN, bones: 1, drops });
         // keep the population stable (bosses respawn on their own slow clock) — but NEVER respawn a
@@ -1060,6 +1064,7 @@ class MytharusRoom extends Room {
     this.onMessage("econ_reorder", this.onEcon((p, a, m) => econ.reorder(a, m.order))); // cosmetic backpack slot positions (counts untouched)
     // quest progress -> account inv (was localStorage-only, so it reset on a new device / cleared storage).
     // tutorialStep is MONOTONIC server-side (a forged packet can't rewind it to re-farm step rewards).
+    this.onMessage("dismount", this.onEcon((p, a) => { if (!a.inv.mount) return false; a.inv.mount = null; return true; })); // release the mount (server-authoritative)
     this.onMessage("set_quests", this.onEcon((p, a, m) => {
       if (!m || typeof m !== "object") return false;
       const q = a.inv.quests || (a.inv.quests = { tutorialStep: 0, daily: [], dailyDay: -1 });

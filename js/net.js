@@ -81,6 +81,7 @@ export class Net {
   sendGatherSwing(tool) { if (this.connected && this.room) this.room.send("gatherswing", { tool }); }
   sendSetUsername(name) { if (this.connected && this.room) this.room.send("set_username", { name }); }
   sendQuests(q) { if (this.connected && this.room) this.room.send("set_quests", q); } // persist quest progress server-side
+  sendDismount() { if (this.connected && this.room) this.room.send("dismount", {}); } // release mount (server-authoritative)
   sendFriend(op, name) { if (this.connected && this.room) this.room.send("friend", { op, name }); }
   sendDm(to, text) { if (this.connected && this.room) this.room.send("dm", { to, text }); }
   sendSetTile(o) { if (this.connected && this.room) this.room.send("admin_settile", o); } // admin map edit (server-gated)
@@ -184,7 +185,8 @@ export class Net {
     room.onMessage("event", (m) => { if (this.onEvent) this.onEvent(m); }); // room-wide world events, e.g. {kind:"bloodmoon", until}
     room.onMessage("leaderboard", (m) => { if (this.onLeaderboard) this.onLeaderboard(m.rows || []); });
     room.onMessage("youare", (m) => { if (this.onYouAre) this.onYouAre(m); }); // wallet identity + whether to prompt for a username
-    room.onMessage("authfail", () => { if (this.onAuthFail) this.onAuthFail(); }); // the join carried a token the server rejected -> stored session is dead (re-login required)
+    room.onMessage("authfail", () => { if (this.onAuthFail) this.onAuthFail(); });
+    room.onMessage("mount_note", (m) => { if (this.onMountNote) this.onMountNote(m); }); // server-rolled tame // the join carried a token the server rejected -> stored session is dead (re-login required)
     room.onMessage("username_err", (m) => { if (this.onUsernameErr) this.onUsernameErr(m); });
     room.onMessage("spin", (m) => { if (this.onSpin) this.onSpin(m); });
     room.onMessage("online", (m) => { if (this.onOnline) this.onOnline(m.names || []); });

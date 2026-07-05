@@ -334,7 +334,7 @@ export function sellAll(acct) { // NPC stall: sell all produce + fish + sellable
 // the client-facing view of the authoritative economy
 export function snapshot(acct) {
   const i = acct.inv;
-  return { coins: acct.coins, bankCoins: i.bankCoins || 0, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, pickTier: i.pickTier, helmetTier: i.helmetTier, bodyTier: i.bodyTier, legsTier: i.legsTier, weaponsOwned: i.weaponsOwned, picksOwned: i.picksOwned, helmetsOwned: i.helmetsOwned, bodiesOwned: i.bodiesOwned, legsOwned: i.legsOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {}, kills: i.kills || {}, bestiaryClaims: i.bestiaryClaims || {}, quests: i.quests || null };
+  return { coins: acct.coins, bankCoins: i.bankCoins || 0, items: i.items, seeds: i.seeds, produce: i.produce, fish: i.fish, bank: i.bank, weaponTier: i.weaponTier, pickTier: i.pickTier, helmetTier: i.helmetTier, bodyTier: i.bodyTier, legsTier: i.legsTier, weaponsOwned: i.weaponsOwned, picksOwned: i.picksOwned, helmetsOwned: i.helmetsOwned, bodiesOwned: i.bodiesOwned, legsOwned: i.legsOwned, tools: i.tools, skills: i.skills, slotOrder: i.slotOrder || {}, crops: i.crops || {}, tilled: i.tilled || {}, kills: i.kills || {}, bestiaryClaims: i.bestiaryClaims || {}, quests: i.quests || null, mount: i.mount || null };
 }
 
 // Backpack slot positions are COSMETIC ONLY: this records which display slot each stack sits in and
