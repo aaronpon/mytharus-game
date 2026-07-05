@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=129"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=130"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1124,6 +1124,23 @@ export class Renderer {
       const ctx = this.ctx, fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 8);
       ctx.fillStyle = fl > 0.7 ? "#ffd24a" : "#ff7a2a"; ctx.fillRect(cx - 4 * z, cy - 13 * z, 8 * z, 3 * z); // fire
       this.box(cx + 3 * z, cy - 11 * z, z, 6, "#555049", 0.3, true); // small chimney
+      return;
+    }
+    if (p.type === "stove") { // kitchen stove/oven: cast-iron body, a warm firebox glow, a pot on top, a short flue
+      const ctx = this.ctx;
+      this._shadow(cx, cy, z, 8);
+      this.box(cx, cy, z, 9, "#3a3e44", 0.72, true);              // iron body
+      this.box(cx, cy - 9 * z, z, 1.4, "#54596040", 0.9, true);   // cooktop rim
+      this.box(cx, cy - 9 * z, z, 1.2, "#565c64", 0.85, true);    // cooktop
+      const fl = 0.55 + 0.45 * Math.sin((this._now || 0) * 6 + gx); // flickering firebox
+      const gy0 = cy - 3 * z, gl = ctx.createRadialGradient(cx, gy0, 0, cx, gy0, 8 * z);
+      gl.addColorStop(0, `rgba(255,150,50,${0.55 * fl})`); gl.addColorStop(1, "rgba(255,150,50,0)");
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, gy0, 8 * z, 0, 7); ctx.fill(); // ambient warm glow
+      ctx.fillStyle = "#23262b"; ctx.fillRect(cx - 3.2 * z, cy - 5 * z, 6.4 * z, 3.4 * z); // firebox door
+      ctx.fillStyle = fl > 0.6 ? "#ffce4a" : "#ff7a2a"; ctx.fillRect(cx - 2.4 * z, cy - 4.2 * z, 4.8 * z, 1.9 * z); // fire through the grate
+      this.box(cx, cy - 11 * z, z, 2.6, "#6e4a26", 0.5, true);    // a cooking pot on top
+      this.box(cx, cy - 13.6 * z, z, 0.5, "#8a5e34", 0.7, true);  // pot rim
+      this.box(cx + 3.2 * z, cy - 10 * z, z, 6, "#2e3238", 0.35, true); // short flue/chimney
       return;
     }
     if (p.type === "pyramid") { // stepped sandstone pyramid — a deep-Dunes landmark

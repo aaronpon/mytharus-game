@@ -1,6 +1,6 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=130";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=131";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=129";
+import { Renderer } from "./render.js?v=130";
 import { Net } from "./net.js?v=127";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -921,8 +921,9 @@ function handleTap(sx, sy) {
       return;
     }
   }
-  // tap a campfire -> walk over and open the backpack in cook mode (raw fish/meat get a COOK badge)
-  if (!inside && !hasMob && !hasFoe && world.props[world.idx(t.x, t.y)]?.type === "campfire") {
+  // tap a campfire (outdoor) or a stove (indoor) -> walk over and open the backpack in cook mode
+  const tappedCook = (!inside && !hasMob && !hasFoe && world.props[world.idx(t.x, t.y)]?.type === "campfire") || (inside && activeWorld.props[activeWorld.idx(t.x, t.y)]?.type === "stove");
+  if (tappedCook) {
     if (Math.hypot(t.x - player.gx, t.y - player.gy) <= 2.2) { player.nav = null; openFireCook(); }
     else { player.nav = { x: t.x, y: t.y }; pendingCook = { x: t.x, y: t.y }; pendingGather = null; pendingFish = null; }
     return;
@@ -1114,7 +1115,7 @@ function prayAtAltar() {
 // ---- campfire & cooking ----
 const FIRE_COST = { flint: 1, wood: 3 };
 function makeFire() {
-  if (inside) { flash("Can't light a fire indoors"); return; }
+  if (inside) { if (nearFire()) { openFireCook(); } else { flash("Stand next to a stove to cook indoors"); } return; }
   const f = frontTile();
   if (!world.inBounds(f.x, f.y)) return;
   const i = world.idx(f.x, f.y);
@@ -1151,13 +1152,13 @@ function makeShack() {
   econAct("econ_build", { type: "shack" });
   playSfx("fire"); flash("Built a shack! Face it + press H to pack it up."); spawnParticles(f.x, f.y, "#8a5e34", 14, 26); saveGame();
 }
-function nearFire() {
-  if (inside) return false;
+function nearFire() { // a cooking spot: a STOVE indoors, or a CAMPFIRE outdoors
+  const w = activeWorld, kind = inside ? "stove" : "campfire";
   const px = Math.round(player.gx), py = Math.round(player.gy);
   for (let dy = -2; dy <= 2; dy++)
     for (let dx = -2; dx <= 2; dx++) {
       const x = px + dx, y = py + dy;
-      if (world.inBounds(x, y) && world.props[world.idx(x, y)]?.type === "campfire" && Math.hypot(dx, dy) <= 2.2) return true;
+      if (w.inBounds(x, y) && w.props[w.idx(x, y)]?.type === kind && Math.hypot(dx, dy) <= 2.2) return true;
     }
   return false;
 }
@@ -1317,6 +1318,7 @@ function interact() {
   if (nearBank()) { openBank(); return; }
   if (nearAltar()) { prayAtAltar(); return; }
   if (nearBed()) { trySleep(); return; }
+  if (inside && nearFire()) { openFireCook(); return; } // stand by the stove + Use/E to cook (outdoor campfires cook via the fire tile / C key)
   // act with the current tool on the tile in front of the player
   const f = frontTile();
   const heldTool = TOOLS[selectedTool].id;
@@ -2932,10 +2934,10 @@ function equipInventory(kind, id) {
   }
   // ---- food: raw fish/meat must be cooked at a campfire; veg/berries eat raw ----
   if (kind === "fish" && inv.fish[id] > 0) {
-    if (!nearFire()) flash("Raw — cook it at a campfire (press C near flint+wood)");
+    if (!nearFire()) flash("Raw — cook it at a campfire outdoors, or a stove indoors");
     else { econAct("econ_cook", { id: "f_" + id }); playSfx("cook"); floatText(player.gx, player.gy, "+1 cooked fish", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); if (questHook) questHook("cook", {}); }
   } else if (kind === "material" && id === "meat" && inv.meat > 0) {
-    if (!nearFire()) flash("Raw meat — cook it at a campfire first");
+    if (!nearFire()) flash("Raw meat — cook it at a campfire or a stove");
     else { econAct("econ_cook", { id: "meat" }); floatText(player.gx, player.gy, "+1 cooked meat", "#f0b35a"); spawnParticles(player.gx, player.gy, "#e8902a", 4, 10); if (questHook) questHook("cook", {}); }
   } else if (kind === "cooked") {
     if (id === "fish" && inv.cookedFish > 0) { if (eat(42, "cooked fish")) econAct("econ_consume", { id: "cookedFish" }); }
