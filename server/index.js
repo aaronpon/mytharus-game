@@ -109,7 +109,7 @@ function persistOverrides() {
   WORLD_EDIT_V++;
   lastLocalEditAt = Date.now();
   persistChain = persistChain.then(async () => {
-    try { const w = await store.loadWorld(WORLD_SEED); mergeMutations(w && w.mutations, { live: true }); } catch {}
+    try { const w = await store.loadWorld(WORLD_SEED); const ev = mergeMutations(w && w.mutations, { live: true, shrink: true }); for (const r of ROOMS) if (r.world === WORLD) for (const [t, o] of ev) r.broadcast(t, o); } catch {} // shrink here too: NEVER save a stale copy that resurrects a building removed on the other world
     await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN }, 1);
   }).catch(() => {});
 }
@@ -146,9 +146,10 @@ function mergeMutations(mut, { live = false, shrink = false } = {}) {
   }
   if (mut && !Array.isArray(mut)) {
     if (Array.isArray(mut.connections)) MAP_CONN = mut.connections; // restore the admin-defined map graph
-    for (const b of (mut.buildings || [])) if (!BUILD_OVERRIDES.some((x) => x.x === b.x && x.y === b.y)) {
+    for (const b0 of (mut.buildings || [])) if (!BUILD_OVERRIDES.some((x) => x.x === b0.x && x.y === b0.y)) {
+      const b = normBld(b0);
       BUILD_OVERRIDES.push({ ...b });
-      if (live) { WORLD.addBuilding(b); ev.push(["buildingedit", b]); }
+      if (live && !WORLD.houses.some((h) => h.x === b.x && h.y === b.y)) { WORLD.addBuilding(b); ev.push(["buildingedit", b]); } // houses guard: never stack a duplicate at the same anchor
     }
     for (const r of (mut.removed || [])) if (!REMOVED.some((x) => x.t === r.t && x.x === r.x && x.y === r.y)) {
       REMOVED.push({ ...r });
@@ -161,11 +162,12 @@ function mergeMutations(mut, { live = false, shrink = false } = {}) {
       NPC_ADDED.push({ ...n });
       if (live) { WORLD.addNpc(n.x, n.y, n.key); ev.push(["npcedit", { add: true, x: n.x, y: n.y, key: n.key }]); }
     }
-    if (shrink && Array.isArray(mut.buildings)) for (const b of [...BUILD_OVERRIDES]) if (!mut.buildings.some((x) => x.x === b.x && x.y === b.y)) {
+    const staleCut = Date.now() - 60000; // entries placed locally in the last 60s are protected (their save may still be in flight)
+    if (shrink && Array.isArray(mut.buildings)) for (const b of [...BUILD_OVERRIDES]) if (!mut.buildings.some((x) => x.x === b.x && x.y === b.y) && !(b._at > staleCut)) {
       BUILD_OVERRIDES = BUILD_OVERRIDES.filter((x) => x !== b);
       WORLD.removeBuilding(b.x, b.y); ev.push(["buildingedit", { remove: true, x: b.x, y: b.y }]);
     }
-    if (shrink && Array.isArray(mut.npcs)) for (const n of [...NPC_ADDED]) if (!mut.npcs.some((x) => x.x === n.x && x.y === n.y)) {
+    if (shrink && Array.isArray(mut.npcs)) for (const n of [...NPC_ADDED]) if (!mut.npcs.some((x) => x.x === n.x && x.y === n.y) && !(n._at > staleCut)) {
       NPC_ADDED = NPC_ADDED.filter((x) => x !== n);
       WORLD.removeNpc(n.x, n.y); ev.push(["npcedit", { remove: true, x: n.x, y: n.y }]);
     }
@@ -183,8 +185,10 @@ NPC_ADDED = BAKED.npcs.map((o) => ({ ...o }));
 function reconcileNpcs() { // removals win over same-tile additions (heals stale add+remove conflicts)
   NPC_ADDED = NPC_ADDED.filter((n) => !REMOVED.some((r) => r.t === "npc" && r.x === n.x && r.y === n.y));
 }
+const normBld = (b) => ({ ...b, foot: BUILD_FOOT[b.model] || b.foot || 3 }); // footprint follows the MODEL — stored entries keep whatever foot was current when placed (a moved temple carried foot=4 after the 5x5 redesign)
 function applyWorldOverrides() {
   reconcileNpcs(); // a baked add+remove at the same tile must resolve to REMOVED (was re-adding Doran in the Wilderness)
+  BUILD_OVERRIDES = BUILD_OVERRIDES.map(normBld).filter((b, i, a) => a.findIndex((o) => o.x === b.x && o.y === b.y) === i); // normalise + dedupe by anchor
   for (const b of BUILD_OVERRIDES) WORLD.addBuilding(b);
   for (const r of REMOVED) { if (r.t === "npc") WORLD.removeNpc(r.x, r.y); else WORLD.removeBuilding(r.x, r.y); } // re-apply core deletions
   for (const n of NPC_ADDED) WORLD.addNpc(n.x, n.y, n.key); // re-place admin NPCs
@@ -1180,7 +1184,7 @@ class MytharusRoom extends Room {
       const face = m.face === "se" ? "se" : "sw";
       if (x < 1 || y < 1 || x + foot > WORLD.w - 1 || y + foot > WORLD.h - 1) return rej("edge");
       for (const h of WORLD.houses) if (x < h.x + h.foot && x + foot > h.x && y < h.y + h.foot && y + foot > h.y) return rej("overlap", `with ${h.model || "?"}@${h.x},${h.y} foot=${h.foot}`);
-      const b = { x, y, foot, model, face };
+      const b = { x, y, foot, model, face, _at: Date.now() };
       WORLD.addBuilding(b);
       BUILD_OVERRIDES.push(b);
       persistOverrides();
@@ -1207,7 +1211,7 @@ class MytharusRoom extends Room {
       const npcKey = String(m.npc || "");
       if (!WORLD.addNpc(x, y, npcKey)) return;                                   // unknown roster key -> reject
       REMOVED = REMOVED.filter((r) => !(r.t === "npc" && r.x === x && r.y === y)); // clear a stale removal so this add sticks
-      NPC_ADDED.push({ x, y, key: npcKey });
+      NPC_ADDED.push({ x, y, key: npcKey, _at: Date.now() });
       persistOverrides();
       this.broadcast("npcedit", { add: true, x, y, key: npcKey });
     });
