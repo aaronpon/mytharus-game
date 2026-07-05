@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=130";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=127";
-import { Net } from "./net.js?v=125";
+import { Net } from "./net.js?v=126";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -3377,7 +3377,7 @@ function paintTile(x, y) {
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); if (d && Array.isArray(d.connections)) mapConnections = d.connections; ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.depleted) || []).forEach((n) => applyRemoteGather(n.x | 0, n.y | 0, n.type, (n.remainMs || 280000) / 1000)); if (mapAdmin) buildEditorUI(); worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; record that this surface map's edits are applied (veil waits for it)
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); if (d && Array.isArray(d.connections)) mapConnections = d.connections; ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => (r.t === "npc" ? applyNpcEdit({ remove: true, x: r.x, y: r.y }) : applyBuildingEdit({ remove: true, x: r.x, y: r.y }))); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.depleted) || []).forEach((n) => applyRemoteGather(n.x | 0, n.y | 0, n.type, (n.remainMs || 280000) / 1000)); if (mapAdmin) buildEditorUI(); if (d && d.v) net.wev = d.v; worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; net.wev echoes the edit version on the next switch so an unchanged map skips the ~22 KB re-send; record that this surface map's edits are applied (veil waits for it)
 net.onTileEdit = (o) => applyTileEdit(o);
 net.onBuildingEdit = (o) => applyBuildingEdit(o);
 net.onNpcEdit = (o) => applyNpcEdit(o);

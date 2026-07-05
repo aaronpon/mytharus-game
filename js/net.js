@@ -114,7 +114,7 @@ export class Net {
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
       this.client = new ClientCtor(resolveEndpoint(this.worldId));
-      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "1_1" };
+      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "1_1", wev: this.wev || 0 }; // wev: world-edit version we already hold (0 = none -> full payload)
       this._left = false;
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
       this._bind(room);
@@ -137,7 +137,7 @@ export class Net {
     if (!this.client || this._switching || !this._joinOpts || this._joinOpts.map === map) return;
     this._switching = true;
     const oldRoom = this.room; // keep the old connection OPEN while the new room handshakes, so the WS/TLS
-    this._joinOpts = { ...this._joinOpts, map, x, y, ...(extra || {}) }; // setup overlaps instead of paying a leave round-trip first (extra: e.g. {combat} for the deep-Wilderness gate)
+    this._joinOpts = { ...this._joinOpts, map, x, y, wev: this.wev || 0, ...(extra || {}) }; // setup overlaps instead of paying a leave round-trip first; wev = cached world-edit version so an unchanged map skips the heavy overrides payload (extra: e.g. {combat} for the deep-Wilderness gate)
     try {
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts); // JOIN NEW FIRST
       this._left = false;

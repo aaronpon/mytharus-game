@@ -101,12 +101,27 @@ function applyOverride(o) {
 // worlds' memory. persistOverrides does (a); the sync poll below does (b).
 let persistChain = Promise.resolve(); // serialises read-merge-write so two quick edits can't interleave
 let lastLocalEditAt = 0;              // sync poll suppresses "vanished from DB" removals near a local edit (our save may not have landed yet)
+// World-edit VERSION: bumped on every map change (local admin edit or cross-world merge). Clients
+// echo the version they already hold in join options (wev); a matching version skips the ~22 KB
+// overrides payload on map switches — the single biggest chunk of the between-maps load screen.
+let WORLD_EDIT_V = Date.now(); // boot-unique base (not 1): a client from a PREVIOUS server boot must never version-match different edits and keep a stale map
 function persistOverrides() {
+  WORLD_EDIT_V++;
   lastLocalEditAt = Date.now();
   persistChain = persistChain.then(async () => {
     try { const w = await store.loadWorld(WORLD_SEED); mergeMutations(w && w.mutations, { live: true }); } catch {}
     await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN }, 1);
   }).catch(() => {});
+}
+// Build the worldedit join payload. If the client already holds the current edit version (wev
+// echoed back in its join options), the heavy arrays (~22 KB of tile/building overrides) are
+// OMITTED — the client re-uses its cached copy and only gets the light per-room bits (admin
+// flag, connections, live depleted nodes). This is the map-switch load-screen fast path.
+function worldEditPayload(room, isAdmin, wev) {
+  const depleted = [...room.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = room.world.props[room.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; });
+  const base = { isAdmin, v: WORLD_EDIT_V, connections: MAP_CONN, depleted };
+  if ((Number(wev) || 0) === WORLD_EDIT_V) return base; // client cache is current -> skip the heavy payload
+  return { ...base, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED };
 }
 // Fold a DB mutations blob into the override arrays. live=true also mutates WORLD and returns
 // [msgType, payload] events to broadcast (same messages the clients already handle for admin
@@ -189,7 +204,7 @@ if (MAP_SYNC_MS > 0) setInterval(async () => {
   try {
     const w = await store.loadWorld(WORLD_SEED);
     const ev = mergeMutations(w && w.mutations, { live: true, shrink: Date.now() - lastLocalEditAt > 3 * MAP_SYNC_MS });
-    if (ev.length) for (const r of ROOMS) if (r.world === WORLD) for (const [t, o] of ev) r.broadcast(t, o);
+    if (ev.length) { WORLD_EDIT_V++; for (const r of ROOMS) if (r.world === WORLD) for (const [t, o] of ev) r.broadcast(t, o); } // bump so clients that missed the broadcasts refetch on their next switch
   } catch {}
 }, MAP_SYNC_MS).unref();
 const SPAWN = WORLD.spawn;  // same gen as the client -> matching porch spawn
@@ -1696,7 +1711,7 @@ class MytharusRoom extends Room {
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
       client.send("econ", econ.snapshot(acct)); // seed the client's mirrored inventory
       client.send("youare", { addr: authed, username: acct.inv.username || null, token: sign(authed) }); // wallet identity + a FRESH token (sliding session: every authed join/map-switch renews the 12h TTL, so an active player never expires mid-session); client prompts for a username on first join (username null)
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: ADMINS.has(authed), overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // admin flag + tile/building edits + already-depleted resource nodes (so a joiner sees stumps)
+      if (this.world === WORLD) client.send("worldedit", worldEditPayload(this, ADMINS.has(authed), options.wev)); // admin flag + tile/building edits (skipped when the client's cached version matches) + depleted nodes
       console.log(`+ ${p.name} joined map ${this.mapId} (authed, ${this.state.players.size + 1} here, ${p.coins} coins)`);
       } finally { JOINING.delete(authed); }
     } else {
@@ -1708,7 +1723,7 @@ class MytharusRoom extends Room {
       // account-gated action fails ("Log in to trade"). Tell them the session is dead instead.
       if (options.token) client.send("authfail", {});
       console.log(`+ ${p.name} joined (guest, ${this.state.players.size + 1} online)`);
-      if (this.world === WORLD) client.send("worldedit", { isAdmin: false, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN, depleted: [...this.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = this.world.props[this.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; }) }); // guests see edits + depleted nodes, can't make them
+      if (this.world === WORLD) client.send("worldedit", worldEditPayload(this, false, options.wev)); // guests see edits + depleted nodes, can't make them
     }
     this.state.players.set(client.sessionId, p);
     p._mobGraceUntil = Date.now() + MOB_ENTRY_GRACE; // mobs ignore you for a moment so they don't pounce the instant you arrive on a map
