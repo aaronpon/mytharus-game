@@ -3946,7 +3946,7 @@ function openShop() { shopMode = "general"; invSellMode = true; proxAnchor = { x
 function openPotions() { shopMode = "potions"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
 function closeShop() { invSellMode = false; proxAnchor = null; document.body.classList.remove("shopping"); shopEl.classList.add("hidden"); }
 function shopCell(ico, name, qty, price, attrs) {
-  return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${price}</div></div>`;
+  return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${fmtGold(price)}</div></div>`;
 }
 function sellValue(kind, id) {
   if (kind === "produce") return CROPS[id].sell;
@@ -4067,10 +4067,11 @@ function gearCell(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1;
   const ico = gearIco(kind, tier);
   const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
-  const state = !owned ? `<div class="ii-price">$${item.price}</div>`
-    : eq ? `<div class="ii-eq">Equipped ✓ <span style="color:var(--ui-dim)">(tap to unequip)</span></div>`
-    : `<div class="ii-eq" style="color:var(--ui-dim)">tap to equip</div>`;
-  const sell = owned ? `<button class="gear-sell" data-kind="${kind}" data-idx="${idx}">sell $${Math.floor(item.price * 0.5)}</button>` : "";
+  const isWeapon = kind === "weapon" || kind === "pick"; // weapons/picks are wielded from the hotbar, not "equipped"
+  const state = !owned ? `<div class="ii-price">$${fmtGold(item.price)}</div>`
+    : eq ? `<div class="ii-eq">Worn ✓ <span style="color:var(--ui-dim)">(tap off)</span></div>`
+    : `<div class="ii-eq" style="color:var(--ui-dim)">${isWeapon ? "owned" : "tap to wear"}</div>`;
+  const sell = owned ? `<button class="gear-sell" data-kind="${kind}" data-idx="${idx}">sell $${fmtGold(Math.floor(item.price * 0.5))}</button>` : "";
   // dmg/armour stat numbers intentionally hidden — show item + price only
   return `<div class="inv-item ${owned ? "owned" : "clickable"}" data-kind="${kind}" data-idx="${idx}"><div class="ii-ico">${ico}</div><div class="ii-name">${item.name}</div>${state}${sell}</div>`;
 }
@@ -4083,11 +4084,8 @@ function renderTrader() {
   const legs = LEGS.map((_, i) => gearCell("legs", i)).join("");
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   traderBody.innerHTML =
-    `<div class="inv-section-title">Pickaxes${dim("faster mining · buy · tap to equip")}</div><div class="inv-grid">${picks}</div>` +
-    `<div class="inv-section-title">Weapons${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${weapons}</div>` +
-    `<div class="inv-section-title">Helmets${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${helmets}</div>` +
-    `<div class="inv-section-title">Chestplates${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${bodies}</div>` +
-    `<div class="inv-section-title">Leggings${dim("buy · tap to equip/unequip · sell")}</div><div class="inv-grid">${legs}</div>`;
+    `<div class="inv-section-title">Weapons &amp; Pickaxes${dim("tap to buy · wield from the hotbar")}</div><div class="inv-grid">${weapons}${picks}</div>` +
+    `<div class="inv-section-title">Armour${dim("tap to buy / wear · tap again to remove")}</div><div class="inv-grid">${helmets}${bodies}${legs}</div>`;
 }
 function gearAction(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
