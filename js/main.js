@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=130";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=128";
+import { Renderer } from "./render.js?v=129";
 import { Net } from "./net.js?v=126";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1461,6 +1461,11 @@ function loop(now) {
     else if (curMap !== mapReadyMap && !mapLoadDeadline) mapLoadDeadline = now + 3000;
     env.mapLoading = _forceVeil || (curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline));
   } else env.mapLoading = _forceVeil;
+  // mood backdrop: the Wilderness gets a darker, stormier sky; the deep-wild chain goes darker
+  // AND redder each level down (II dusk-purple -> III ember -> IV hellish near-black red)
+  env.bgOverride = null;
+  if (inside && activeInterior && activeInterior.isDeep && activeInterior.deepKind === "wild") env.bgOverride = ["#463038", "#38181c", "#260a0c"][(activeInterior.deepLevel | 0) - 1] || "#260a0c";
+  else if (!inside && clientMap === "1_0") env.bgOverride = "#66788e";
   // admin editor: a target-tile indicator under the cursor/finger (footprint-sized for buildings), green=place/paint, red=remove
   if (editMode && mapAdmin && !inside) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: editBrush.kind === "building" ? (BLD_FOOT[editBrush.model] || 3) : 1, mode: editBrush.kind }; } else env.editCursor = null;
   updateBuffBadge();

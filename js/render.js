@@ -404,7 +404,7 @@ export class Renderer {
   draw(world, cam, player, env) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = env.inside ? "#15110d" : PAL.bg;
+    ctx.fillStyle = env.bgOverride || (env.inside ? "#15110d" : PAL.bg); // bgOverride: per-map mood sky (Wilderness dusk, deep-wild reds)
     ctx.fillRect(0, 0, cam.vw, cam.vh);
 
     const z = cam.zoom;
