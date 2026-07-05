@@ -98,6 +98,42 @@ the right wall while keeping everything else identical.
   stays procedural — it needs the dollhouse cutaway to reveal the interior. Shops
   open a separate interior scene, so flat exteriors are fine for them.
 
+## Interiors & furniture (research)
+
+Interiors (`makeInterior` in `world.js`) are **walk-in scenes**, not billboards: the
+player moves around inside, so we CANNOT use one baked room image — depth-sorting
+against furniture requires per-object sprites. Same constraint as characters.
+
+The room = a tiled **floor** (`T.WOOD`/`T.STONE`) + **wall** props on the two far
+edges (`inner:true` tall backdrop walls) + **furniture** props, each on one tile,
+drawn procedurally in `render.js` by `p.type`. Furniture types today: table, bed,
+stove, chest, counter, chair, armchair, sofa/sofaext, shelf, rug/mat, barrel, crate,
+plant, lamp, painting, window.
+
+Feasible AI upgrades, in order of value/effort:
+
+1. **Furniture sprites (BEST, easy).** Generate each item as an isometric object PNG
+   on pure white, cut it out (same pipeline), and draw it at its tile like the building
+   sprites. Direct analog — just smaller, and one sprite per prop type (optionally a
+   couple of variants). Anchor at the tile's bottom-centre and depth-sort by `gx+gy`.
+   Prompt each with the shared iso angle + "single small furniture item, pure white
+   background". Keep a per-type scale factor.
+2. **Seamless floor / wall textures (medium).** Gemini can make tileable wood-plank /
+   flagstone / plaster textures, but true edge-seamlessness is unreliable — prompt for
+   "seamless tileable texture, top-down" and verify by offsetting the tile 50% and
+   checking the seam; may need a manual wrap-fix. The current procedural texel-noise
+   floors are decent, so this is optional polish.
+3. **Backdrop wall panels.** The far `inner` walls are a good spot for a generated
+   wall/paneling sprite (stone, timber, shelves-of-potions for the apothecary) to set
+   the mood behind the furniture.
+
+NOT feasible: a single generated room image (breaks walk-around depth), or generated
+animation frames (see character note — Gemini can't hold consistency frame to frame).
+
+Recommended first step: generate sprites for the highest-impact props (stove, bed,
+table, counter, shelf, chest) and wire a `FURNITURE_SPRITES` map paralleling
+`BUILDING_SPRITES` in the interior prop-draw path.
+
 ## 6. Regenerating the whole set
 
 `scripts/gen-building.py` per building, or loop it. Keep the per-building prompts in
