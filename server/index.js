@@ -5,7 +5,7 @@ import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
-import { CROPS, FISH, inPvpZone, World, mapBounds, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap, CHURCH_ALTAR } from "../js/world.js";
+import { CROPS, FISH, inPvpZone, World, mapBounds, mapIdAt, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap, CHURCH_ALTAR } from "../js/world.js";
 import * as store from "./store.js";
 import { verify, sign } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
@@ -533,7 +533,10 @@ class MytharusRoom extends Room {
     // string, so accepting arbitrary maps lets an unauthenticated client spin up unlimited
     // rooms (each with its own sim loop) -> DoS. Throwing here bounds rooms to the 5 cells.
     const map = options.map || "1_1";
-    if (map === "cave") {                       // the standalone mine: its own world, not a cross cell
+    if (map === "surface") {                     // EXPERIMENT: the whole overworld cross as ONE room —
+      this.mapId = "surface"; this.world = WORLD; // arm crossings need no rejoin (no load screen). Legacy
+      this.bx0 = 0; this.by0 = 0; this.bx1 = WORLD.w; this.by1 = WORLD.h; // per-cell rooms below still work (tests/old clients).
+    } else if (map === "cave") {                       // the standalone mine: its own world, not a cross cell
       this.mapId = "cave"; this.world = CAVE_WORLD;
       this.bx0 = 0; this.by0 = 0; this.bx1 = CAVE_WORLD.w; this.by1 = CAVE_WORLD.h;
     } else if (map === "volcano") {              // the standalone volcano: its own world, not a cross cell
@@ -791,7 +794,8 @@ class MytharusRoom extends Room {
         client.send("mobkill", { type, elite: wasElite, meat: meatN, bones: 1, drops });
         // keep the population stable (bosses respawn on their own slow clock) — but NEVER respawn a
         // necromancer's summon or a Blood Moon surge mob (they're extras, not part of the base table)
-        if (!(ai && ai.noRespawn)) this.clock.setTimeout(() => this.spawnServerMob(type), def.respawnMs || 8000);
+        const hb = ai && ai.hb; // respawn INSIDE the dead mob's home arm on the surface room
+        if (!(ai && ai.noRespawn)) this.clock.setTimeout(() => this.spawnServerMob(type, hb ? hb.y0 + 1 : null, hb ? hb.y1 - 1 : null, hb ? hb.x0 + 1 : null, hb ? hb.x1 - 1 : null), def.respawnMs || 8000);
       }
     });
     // PvP: server validates the hit (both in a zone, in range, off cooldown)
@@ -1428,6 +1432,21 @@ class MytharusRoom extends Room {
         const table = BIOME_SPAWN[this.world.deepKind + this.world.deepLevel] || {};
         this.baseSpawnTable = table;
         for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
+      } else if (this.mapId === "surface") {
+        // ONE room, five arms: seed each arm's biome table INSIDE its own band (spawnServerMob
+        // records the band as the mob's home so it wanders/chases only within its arm — a
+        // wilderness wolf can never drift into town).
+        const CELLS = ["1_1", "1_0", "0_1", "2_1", "1_2"];
+        for (const cell of CELLS) {
+          const t = BIOME_SPAWN[pieceBiome(cell)] || {}, b = mapBounds(cell);
+          for (const type in t) for (let i = 0; i < t[type]; i++) this.spawnServerMob(type, b.y0 + 1, b.y1 - 1, b.x0 + 1, b.x1 - 1);
+        }
+        this.baseSpawnTable = BIOME_SPAWN.wilderness || {}; // Blood Moon surges only raid the wilderness arm
+        this.surgeBounds = mapBounds("1_0");
+        if (this.world.farm) { const fm = this.world.farm;
+          for (let i = 0; i < 2; i++) this.spawnServerMob("cow", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
+          for (let i = 0; i < 4; i++) this.spawnServerMob("chicken", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
+        }
       } else {
         const biome = pieceBiome(this.mapId);
         const table = BIOME_SPAWN[biome] || {};
@@ -1449,7 +1468,7 @@ class MytharusRoom extends Room {
       // deep wild/desert/snow/grass chains, and the volcano. Every 25-35min (MYTHARUS_SURGE_MS overrides for
       // tests) a SURGE_LEN_MS surge spawns +50% of the base table (tagged surge: removed on death or
       // when it ends, never respawned), elites roll 15%, kills pay +50% XP + one extra drop roll.
-      const surgeEligible = this.mapId === "volcano"
+      const surgeEligible = this.mapId === "volcano" || this.mapId === "surface"
         || (this.world.isDeep && /^(wild|desert|snow|grass)$/.test(this.world.deepKind || ""))
         || (!this.world.isDeep && this.mapId !== "cave" && pieceBiome(this.mapId) === "wilderness");
       if (surgeEligible && this.baseSpawnTable) {
@@ -1462,7 +1481,8 @@ class MytharusRoom extends Room {
             const def = MOB_TYPES[type];
             if (!def || def.boss) continue;                                  // never conjure a second boss
             const extra = Math.round(this.baseSpawnTable[type] * 0.5);       // +50% of the base population
-            for (let i = 0; i < extra; i++) this.spawnServerMob(type, null, null, null, null, { surge: true, noRespawn: true });
+            const sb = this.surgeBounds; // surface room: surge mobs stay in the wilderness band
+            for (let i = 0; i < extra; i++) this.spawnServerMob(type, sb ? sb.y0 + 1 : null, sb ? sb.y1 - 1 : null, sb ? sb.x0 + 1 : null, sb ? sb.x1 - 1 : null, { surge: true, noRespawn: true });
           }
           this.broadcast("event", { kind: "bloodmoon", until });             // client: red sky tint + banner until `until`
           this.clock.setTimeout(() => {                                      // surge over: sweep the tagged extras
@@ -1509,7 +1529,8 @@ class MytharusRoom extends Room {
       }
       const id = String(this.mobSeq++);
       this.state.mobs.set(id, mob);
-      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0.8 + Math.random() * 0.7, owner: o.owner || null, noRespawn: !!o.noRespawn, surge: !!o.surge }); // brief initial bite cooldown so a just-spawned mob can't insta-hit
+      const hb = this.mapId === "surface" ? mapBounds(mapIdAt(x, y)) : null; // surface room: the mob's HOME arm — it wanders/chases/respawns only inside it
+      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0.8 + Math.random() * 0.7, owner: o.owner || null, noRespawn: !!o.noRespawn, surge: !!o.surge, hb }); // brief initial bite cooldown so a just-spawned mob can't insta-hit
       return id;
     }
     return null;
@@ -1600,8 +1621,9 @@ class MytharusRoom extends Room {
       } else wander();
       const sp = def.speed * (chasing ? 1 : 0.5) * dt;
       // keep mobs inside this room's quadrant (they belong to this map)
-      const nx = Math.max(this.bx0, Math.min(this.bx1 - 1, m.x + mvx * sp));
-      const ny = Math.max(this.by0, Math.min(this.by1 - 1, m.y + mvy * sp));
+      const hb = ai.hb; // surface room: clamp to the mob's home arm (never chase/wander across bands); else the room bounds
+      const nx = Math.max(hb ? hb.x0 : this.bx0, Math.min((hb ? hb.x1 : this.bx1) - 1, m.x + mvx * sp));
+      const ny = Math.max(hb ? hb.y0 : this.by0, Math.min((hb ? hb.y1 : this.by1) - 1, m.y + mvy * sp));
       const ex = 0.45 * Math.sign(mvx), ey = 0.45 * Math.sign(mvy); // leading-edge margin so the mob's body never overlaps a solid tile (walk AROUND houses/trees, not onto them)
       const ob = (xx, yy) => this.world.onBuilding && this.world.onBuilding(xx, yy); // mobs avoid the FULL building footprint (incl. the door), not just the solid body
       if (!this.world.isSolid(Math.round(nx + ex), Math.round(m.y)) && !ob(Math.round(nx + ex), Math.round(m.y))) m.x = nx;
