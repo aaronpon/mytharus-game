@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=130"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=132"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -17,7 +17,7 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
   for (const face of ["sw", "se"]) {
     const rec = { img: new Image(), ready: false };
     rec.img.onload = () => { rec.ready = true; };
-    rec.img.src = `img/buildings/${model}_${face}.png?v=3`;
+    rec.img.src = `img/buildings/${model}_${face}.png?v=4`;
     BUILDING_SPRITES[model][face] = rec;
   }
 }

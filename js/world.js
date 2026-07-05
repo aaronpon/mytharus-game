@@ -246,7 +246,7 @@ export class World {
     for (const o of [this.bank, this.trader, this.bin]) if (this.inBounds(o.x, o.y)) this.props[this.idx(o.x, o.y)] = null;
 
     // ---- spawn house (just north of the farm) ----
-    this.house = { x: fc.x - 2, y: fc.y - 8, w: 5, h: 4 };
+    this.house = { x: fc.x - 1, y: fc.y - 7, w: 3, h: 3 }; // match the other buildings' footprint (was 5x4, rendered oversized)
     const ho = this.house;
     const h1x = ho.x + ho.w - 1, h1y = ho.y + ho.h - 1;
     // clear an apron around the house
