@@ -1126,21 +1126,27 @@ export class Renderer {
       this.box(cx + 3 * z, cy - 11 * z, z, 6, "#555049", 0.3, true); // small chimney
       return;
     }
-    if (p.type === "stove") { // kitchen stove/oven: cast-iron body, a warm firebox glow, a pot on top, a short flue
-      const ctx = this.ctx;
-      this._shadow(cx, cy, z, 8);
-      this.box(cx, cy, z, 9, "#3a3e44", 0.72, true);              // iron body
-      this.box(cx, cy - 9 * z, z, 1.4, "#54596040", 0.9, true);   // cooktop rim
-      this.box(cx, cy - 9 * z, z, 1.2, "#565c64", 0.85, true);    // cooktop
-      const fl = 0.55 + 0.45 * Math.sin((this._now || 0) * 6 + gx); // flickering firebox
-      const gy0 = cy - 3 * z, gl = ctx.createRadialGradient(cx, gy0, 0, cx, gy0, 8 * z);
-      gl.addColorStop(0, `rgba(255,150,50,${0.55 * fl})`); gl.addColorStop(1, "rgba(255,150,50,0)");
-      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, gy0, 8 * z, 0, 7); ctx.fill(); // ambient warm glow
-      ctx.fillStyle = "#23262b"; ctx.fillRect(cx - 3.2 * z, cy - 5 * z, 6.4 * z, 3.4 * z); // firebox door
-      ctx.fillStyle = fl > 0.6 ? "#ffce4a" : "#ff7a2a"; ctx.fillRect(cx - 2.4 * z, cy - 4.2 * z, 4.8 * z, 1.9 * z); // fire through the grate
-      this.box(cx, cy - 11 * z, z, 2.6, "#6e4a26", 0.5, true);    // a cooking pot on top
-      this.box(cx, cy - 13.6 * z, z, 0.5, "#8a5e34", 0.7, true);  // pot rim
-      this.box(cx + 3.2 * z, cy - 10 * z, z, 6, "#2e3238", 0.35, true); // short flue/chimney
+    if (p.type === "stove") { // stone cooking RANGE: brick body, arched fire mouth with flames, hot cooktop + pot, brick chimney
+      const ctx = this.ctx, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
+      this._shadow(cx, cy, z, 9);
+      this.box(cx, cy, z, 13, "#9c6b4a", 0.95, true);                       // warm brick oven body (reads as an appliance, not a shadow)
+      ctx.strokeStyle = "rgba(60,36,22,0.4)"; ctx.lineWidth = Math.max(1, z * 0.6); // brick courses on the two visible faces
+      for (let k = 1; k <= 3; k++) { const yy = cy - k * 3 * z; ctx.beginPath(); ctx.moveTo(cx - hw * 0.86, yy + hh * 0.86); ctx.lineTo(cx, yy); ctx.lineTo(cx + hw * 0.86, yy + hh * 0.86); ctx.stroke(); }
+      this.box(cx, cy - 13 * z, z, 1.4, "#b7845e", 1.1, true);              // hot stone cooktop slab
+      this.box(cx - 1.6 * z, cy - 14.4 * z, z, 3.2, "#2a2a2e", 0.5, true);  // iron pot on top
+      this.box(cx - 1.6 * z, cy - 17.6 * z, z, 0.6, "#454549", 0.7, true);  // pot rim
+      ctx.fillStyle = "rgba(220,235,255,0.16)"; ctx.beginPath(); ctx.ellipse(cx - 1.6 * z, cy - 18.2 * z, 3 * z, 1.2 * z, 0, 0, 7); ctx.fill(); // steam
+      const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 7 + gx);           // arched fire mouth low on the front
+      const mx = cx, my = cy - 3.4 * z, mr = 3.6 * z;
+      const glow = ctx.createRadialGradient(mx, my, 0, mx, my, 12 * z);
+      glow.addColorStop(0, `rgba(255,140,40,${0.6 * fl})`); glow.addColorStop(1, "rgba(255,140,40,0)");
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(mx, my, 12 * z, 0, 7); ctx.fill();
+      ctx.fillStyle = "#1a1410"; ctx.beginPath(); ctx.arc(mx, my - mr * 0.3, mr, Math.PI, 0); ctx.lineTo(mx + mr, my + mr); ctx.lineTo(mx - mr, my + mr); ctx.closePath(); ctx.fill(); // dark arched mouth
+      const flame = (h, w, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(mx, my - h * z * fl); ctx.lineTo(mx - w * z, my + mr * 0.8); ctx.lineTo(mx + w * z, my + mr * 0.8); ctx.closePath(); ctx.fill(); };
+      flame(7, 2.7, "#e0531f"); flame(4.8, 1.8, "#f0a02a"); flame(2.8, 0.95, "#f6d84a");   // layered flames
+      ctx.fillStyle = "#5a3a1c"; ctx.fillRect(mx - 2.5 * z, my + mr * 0.7, 5 * z, 1.1 * z); // burning logs
+      this.box(cx + 3 * z, cy - 15 * z, z, 9, "#7c5238", 0.7, true);        // brick chimney rising at the back
+      this.box(cx + 3 * z, cy - 24 * z, z, 1, "#5a3a24", 0.85, true);       // chimney cap
       return;
     }
     if (p.type === "pyramid") { // stepped sandstone pyramid — a deep-Dunes landmark
