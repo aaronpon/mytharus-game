@@ -17,7 +17,7 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
   for (const face of ["sw", "se"]) {
     const rec = { img: new Image(), ready: false };
     rec.img.onload = () => { rec.ready = true; };
-    rec.img.src = `img/buildings/${model}_${face}.png?v=2`;
+    rec.img.src = `img/buildings/${model}_${face}.png?v=3`;
     BUILDING_SPRITES[model][face] = rec;
   }
 }
@@ -29,13 +29,13 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
 const FURNITURE_SPRITES = {};
 const FURN_DEF = { // scale = tile-widths across; yoff = base drop in tile-half-heights
   table: { scale: 1.0, yoff: 0.32 }, stove: { scale: 0.95, yoff: 0.32 }, bed: { scale: 1.2, yoff: 0.36 },
-  chair: { scale: 0.62, yoff: 0.28 }, armchair: { scale: 0.78, yoff: 0.3 }, shelf: { scale: 0.92, yoff: 0.28 },
+  chair: { scale: 0.5, yoff: 0.28 }, armchair: { scale: 0.72, yoff: 0.3 }, shelf: { scale: 0.9, yoff: 0.28 },
   barrel: { scale: 0.55, yoff: 0.26 }, plant: { scale: 0.5, yoff: 0.26 },
 };
 for (const type of Object.keys(FURN_DEF)) {
   const rec = { img: new Image(), ready: false, ...FURN_DEF[type] };
   rec.img.onload = () => { rec.ready = true; };
-  rec.img.src = `img/furniture/${type}.png?v=2`;
+  rec.img.src = `img/furniture/${type}.png?v=3`;
   FURNITURE_SPRITES[type] = rec;
 }
 // AI interior surface textures (floor planks + plaster/timber walls), replace the procedural
