@@ -106,6 +106,10 @@ export class Net {
     return me ? me.coins : null;
   }
 
+  // EXPERIMENT single-surface-room: every overworld cell ("1_1", "1_0"…) joins the ONE "surface"
+  // room, so walking between arms never reconnects (no load screen). Instanced maps unchanged.
+  _normMap(m) { return /^\d_\d$/.test(String(m || "")) ? "surface" : m; }
+
   async connect(name, spawn, token, map) {
     try {
       // prefer the self-hosted library; fall back to the CDN only if it's missing
@@ -114,7 +118,7 @@ export class Net {
         else { const mod = await import(/* @vite-ignore */ CDN); ClientCtor = mod.Client; }
       }
       this.client = new ClientCtor(resolveEndpoint(this.worldId));
-      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: map || "1_1", wev: this.wev || 0 }; // wev: world-edit version we already hold (0 = none -> full payload)
+      this._joinOpts = { name, token: token || "", x: spawn.x, y: spawn.y, map: this._normMap(map || "1_1"), wev: this.wev || 0 }; // wev: world-edit version we already hold (0 = none -> full payload)
       this._left = false;
       const room = await this.client.joinOrCreate("mytharus", this._joinOpts);
       this._bind(room);
@@ -134,6 +138,7 @@ export class Net {
   // switch to another quadrant's room: leave the current room (consented, no reconnect)
   // and join the target map, then re-sync. Account/inventory/market persist via the DB.
   async switchMap(map, x, y, extra) {
+    map = this._normMap(map); // all surface cells are one room -> arm crossings return here (no rejoin)
     if (!this.client || this._switching || !this._joinOpts || this._joinOpts.map === map) return;
     this._switching = true;
     const oldRoom = this.room; // keep the old connection OPEN while the new room handshakes, so the WS/TLS
