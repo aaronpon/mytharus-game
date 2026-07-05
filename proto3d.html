@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Mytharus — 3D engine prototype</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0c0d0b;font-family:Georgia,serif;color:#e8e2d0;-webkit-user-select:none;user-select:none;touch-action:none}
+  #c{display:block;width:100%;height:100%}
+  #hud{position:fixed;top:12px;left:14px;font-size:13px;line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none}
+  #hud b{color:#e8c860;letter-spacing:2px}
+  #tag{position:fixed;bottom:12px;left:14px;font-size:12px;color:#9a8f76;text-shadow:0 1px 2px #000}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:18px;color:#c9a13a}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><b>MYTHARUS 3D</b><br>WASD / arrows to walk · drag to orbit · scroll to zoom</div>
+<div id="tag">low-poly Three.js prototype — real geometry, lighting &amp; shadows</div>
+<div id="loading">Loading 3D…</div>
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.161.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from "three";
+
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fd0e8);
+scene.fog = new THREE.Fog(0x9fd0e8, 45, 95);
+
+// --- isometric-style orthographic camera (like Mytharus, but real 3D) ---
+const camState = { dist: 34, az: Math.PI * 0.25, el: 0.62, tx: 0, tz: 0 };
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h);
+  const view = camState.dist, aspect = w / h;
+  camera.left = -view * aspect; camera.right = view * aspect; camera.top = view; camera.bottom = -view;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+
+// --- lighting: warm key + sky fill + shadows (the big 3D win) ---
+const sun = new THREE.DirectionalLight(0xfff2d0, 2.1);
+sun.position.set(24, 40, 18); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+const sc = sun.shadow.camera; sc.near = 1; sc.far = 140; sc.left = -50; sc.right = 50; sc.top = 50; sc.bottom = -50;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xbfe0ff, 0x4a5a3a, 0.85));
+
+// --- low-poly terrain: subdivided plane, height noise, flat-shaded green facets ---
+const GS = 80, SEG = 80;
+const geo = new THREE.PlaneGeometry(GS, GS, SEG, SEG); geo.rotateX(-Math.PI / 2);
+const pos = geo.attributes.position;
+function noise(x, z) { return Math.sin(x * 0.28) * Math.cos(z * 0.24) * 0.8 + Math.sin(x * 0.6 + z * 0.4) * 0.35; }
+const colors = [];
+const cGrass1 = new THREE.Color(0x5aa64a), cGrass2 = new THREE.Color(0x4c9440), cSand = new THREE.Color(0xd8c98a);
+for (let i = 0; i < pos.count; i++) {
+  const x = pos.getX(i), z = pos.getZ(i);
+  const pond = Math.hypot(x - 16, z + 12) < 7;              // a pond basin
+  let y = noise(x, z); if (pond) y = -1.6;
+  pos.setY(i, y);
+  const c = pond ? cSand : (Math.random() < 0.5 ? cGrass1 : cGrass2).clone().offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
+  colors.push(c.r, c.g, c.b);
+}
+geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+geo.computeVertexNormals();
+const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
+ground.receiveShadow = true; scene.add(ground);
+function groundY(x, z) { return Math.hypot(x - 16, z + 12) < 7 ? -1.6 : noise(x, z); }
+
+// water surface for the pond
+const water = new THREE.Mesh(new THREE.CircleGeometry(7.2, 24), new THREE.MeshStandardMaterial({ color: 0x3f93dd, transparent: true, opacity: 0.82, roughness: 0.25, metalness: 0.2 }));
+water.rotation.x = -Math.PI / 2; water.position.set(16, -0.9, -12); scene.add(water);
+
+const box = (w, h, d, color, rough = 1) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: rough }));
+const addAt = (m, x, z, yOff = 0) => { m.position.set(x, groundY(x, z) + yOff, z); m.traverse(o => { o.castShadow = true; o.receiveShadow = true; }); scene.add(m); return m; };
+
+// --- low-poly tree ---
+function tree(x, z) {
+  const g = new THREE.Group();
+  const trunk = box(0.7, 2.4, 0.7, 0x6f4a28); trunk.position.y = 1.2; g.add(trunk);
+  const foliageCol = [0x3f9a34, 0x4fae3d, 0x357f2c][(Math.random() * 3) | 0];
+  for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(2.4 - i * 0.5, 2, 7), new THREE.MeshStandardMaterial({ color: foliageCol, flatShading: true, roughness: 1 })); c.position.y = 2.6 + i * 1.3; g.add(c); }
+  addAt(g, x, z);
+}
+// --- low-poly gabled cottage (echoes the in-game one) ---
+function cottage(x, z) {
+  const g = new THREE.Group();
+  const walls = box(6, 3.4, 5, 0xece0c6); walls.position.y = 1.7; g.add(walls);
+  const roofGeo = new THREE.CylinderGeometry(0.001, 4.6, 2.8, 3); // triangular prism-ish gable
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(0, 0, 0)); // placeholder
+  const gable = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 6.4, 3, 1), new THREE.MeshStandardMaterial({ color: 0xc2603c, flatShading: true, roughness: 1 }));
+  gable.rotation.z = Math.PI / 2; gable.rotation.y = Math.PI / 2; gable.position.y = 4.4; gable.scale.set(1, 1, 0.62); g.add(gable);
+  const door = box(1.2, 2, 0.2, 0x7a4a28); door.position.set(0, 1, 2.55); g.add(door);
+  const chimney = box(0.7, 2, 0.7, 0x9a5a30); chimney.position.set(2, 5.4, -1.4); g.add(chimney);
+  addAt(g, x, z);
+}
+// --- low-poly rock ---
+function rock(x, z) { const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + Math.random() * 0.6, 0), new THREE.MeshStandardMaterial({ color: 0x8a8f96, flatShading: true, roughness: 1 })); addAt(r, x, z, 0.4); }
+
+cottage(-8, -6);
+for (const [x, z] of [[10, 8], [-16, 6], [14, -2], [-12, -14], [4, 14], [20, 4], [-20, -4], [-4, 18], [22, -14], [8, -18]]) tree(x, z);
+for (const [x, z] of [[6, 6], [-2, 10], [18, 12], [-18, 12], [12, 20]]) rock(x, z);
+
+// --- voxel character (matches Mytharus's blocky look) ---
+const hero = new THREE.Group();
+const skin = 0xcaa07a, shirt = 0x3a6ea5, pants = 0x33405a, hair = 0xe8c84a;
+const head = box(1.1, 1.1, 1.1, skin); head.position.y = 2.5; hero.add(head);
+const hairB = box(1.16, 0.4, 1.16, hair); hairB.position.y = 3.05; hero.add(hairB);
+const torso = box(1.2, 1.3, 0.8, shirt); torso.position.y = 1.5; hero.add(torso);
+const armL = box(0.36, 1.2, 0.36, skin); armL.position.set(-0.82, 1.5, 0); hero.add(armL);
+const armR = box(0.36, 1.2, 0.36, skin); armR.position.set(0.82, 1.5, 0); hero.add(armR);
+const legL = box(0.44, 1.1, 0.44, pants); legL.position.set(-0.3, 0.55, 0); hero.add(legL);
+const legR = box(0.44, 1.1, 0.44, pants); legR.position.set(0.3, 0.55, 0); hero.add(legR);
+hero.traverse(o => { o.castShadow = true; });
+hero.position.set(0, 0, 0); scene.add(hero);
+
+// --- input: WASD move + drag orbit + scroll zoom ---
+const keys = {};
+addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+let drag = null;
+canvas.addEventListener("pointerdown", e => drag = { x: e.clientX, y: e.clientY });
+addEventListener("pointerup", () => drag = null);
+addEventListener("pointermove", e => { if (!drag) return; camState.az -= (e.clientX - drag.x) * 0.006; camState.el = Math.max(0.25, Math.min(1.2, camState.el + (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; });
+addEventListener("wheel", e => { camState.dist = Math.max(14, Math.min(60, camState.dist * (e.deltaY > 0 ? 1.08 : 0.93))); resize(); }, { passive: true });
+
+const clock = new THREE.Clock();
+let walkT = 0;
+function tick() {
+  const dt = Math.min(0.05, clock.getDelta());
+  // movement relative to camera azimuth
+  let mx = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
+  let mz = (keys["s"] || keys["arrowdown"] ? 1 : 0) - (keys["w"] || keys["arrowup"] ? 1 : 0);
+  const moving = mx || mz;
+  if (moving) {
+    const ang = Math.atan2(mx, mz) + camState.az;
+    const sp = 7 * dt;
+    hero.position.x += Math.sin(ang) * sp; hero.position.z += Math.cos(ang) * sp;
+    hero.position.x = Math.max(-38, Math.min(38, hero.position.x)); hero.position.z = Math.max(-38, Math.min(38, hero.position.z));
+    hero.rotation.y = ang;
+    walkT += dt * 10;
+    legL.rotation.x = Math.sin(walkT) * 0.7; legR.rotation.x = -Math.sin(walkT) * 0.7;
+    armL.rotation.x = -Math.sin(walkT) * 0.6; armR.rotation.x = Math.sin(walkT) * 0.6;
+  } else { legL.rotation.x = legR.rotation.x = armL.rotation.x = armR.rotation.x = 0; }
+  hero.position.y = groundY(hero.position.x, hero.position.z);
+  // camera follows the hero
+  camState.tx += (hero.position.x - camState.tx) * 0.1; camState.tz += (hero.position.z - camState.tz) * 0.1;
+  const cx = camState.tx + Math.cos(camState.az) * Math.cos(camState.el) * camState.dist;
+  const cy = Math.sin(camState.el) * camState.dist;
+  const cz = camState.tz + Math.sin(camState.az) * Math.cos(camState.el) * camState.dist;
+  camera.position.set(cx, cy + 3, cz);
+  camera.lookAt(camState.tx, 2, camState.tz);
+  sun.position.set(camState.tx + 24, 40, camState.tz + 18); sun.target.position.set(camState.tx, 0, camState.tz); sun.target.updateMatrixWorld();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+resize();
+document.getElementById("loading").remove();
+tick();
+</script>
+</body>
+</html>
