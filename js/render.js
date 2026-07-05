@@ -12,7 +12,7 @@ import { DEFAULT_LOOK } from "./looks.js?v=78";
 // and _se (door on the right wall), so we never mirror art (which would flip sign text).
 // Each falls back to the hand-drawn renderer until (and if) it decodes.
 const BUILDING_SPRITES = {}; // model -> { sw:{img,ready}, se:{img,ready} }
-for (const model of ["cottage", "bank", "store", "armory", "apothecary", "church", "cabin", "lodge", "hut"]) {
+for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothecary", "church", "cabin", "lodge", "hut"]) {
   BUILDING_SPRITES[model] = {};
   for (const face of ["sw", "se"]) {
     const rec = { img: new Image(), ready: false };
@@ -600,7 +600,7 @@ export class Renderer {
     const vis = cl ? ents.filter((e) => e.gx >= cl.x0 && e.gx <= cl.x1 && e.gy >= cl.y0 && e.gy <= cl.y1) : ents;
     vis.sort((a, b) => a.d - b.d);
     for (const e of vis) {
-      if (e.kind === "house") { this._quadHouse(cam, z, { x: world.house.x, y: world.house.y, w: world.house.w, h: world.house.h, model: "cottage", door: world.houseDoor, enterable: true }); continue; }
+      if (e.kind === "house") { this._quadHouse(cam, z, { x: world.house.x, y: world.house.y, w: world.house.w, h: world.house.h, model: "elderhouse", door: world.houseDoor }); continue; }
       const wpt = gridToWorld(e.gx, e.gy);
       const s = cam.worldToScreen(wpt.x, wpt.y);
       let cx = s.x; const cy = s.y;
