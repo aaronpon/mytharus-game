@@ -7,6 +7,7 @@ import { Client } from "colyseus.js";
 process.env.MYTHARUS_DB = "/tmp/mytharus-mob-test.db";
 process.env.MYTHARUS_TOKEN_SECRET = "test-secret";
 process.env.MYTHARUS_TEST_HOOKS = "1"; // enables mobsethp/testspawnmob so ranged + boss behaviour is deterministic
+process.env.MYTHARUS_VIEW_RADIUS = "999"; // disable interest-management culling: these tests audit WHOLE-map spawn tables via client state
 const { createServer } = await import("./index.js");
 const { sign } = await import("./token.js");
 

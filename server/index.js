@@ -3,7 +3,7 @@
 // deltas to everyone. World-state sync (tiles/crops) will layer on top of this.
 import { Server, Room } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
-import { Schema, MapSchema, defineTypes } from "@colyseus/schema";
+import { Schema, MapSchema, defineTypes, filterChildren } from "@colyseus/schema";
 import { createAuthServer } from "./auth.js";
 import { CROPS, FISH, inPvpZone, World, mapBounds, mapIdAt, pieceBiome, LAVA_DEPTH, isCrossCell, T, makeCaveWorld, makeVolcanoWorld, makeDeepMap, CHURCH_ALTAR } from "../js/world.js";
 import * as store from "./store.js";
@@ -483,6 +483,26 @@ class State extends Schema {
   }
 }
 defineTypes(State, { players: { map: Player }, mobs: { map: Mob }, tombstones: { map: Tombstone } });
+// ---- INTEREST MANAGEMENT: each client only receives players/mobs within VIEW_RADIUS tiles of its
+// own player (RS-style: never sync what you can't see). Colyseus encodes per-client when filters are
+// present; an idle player near nothing costs ~zero bytes, and 100 players on the surface costs each
+// phone what ~8 did unfiltered. Entities entering the radius ADD, leaving it REMOVE — the client's
+// state maps just look smaller; no client code changes. Stationary players are re-evaluated via the
+// 1s mt heartbeat in onCreate (schema filters only re-run for entries that CHANGED — without the
+// heartbeat, someone standing still would stay invisible as you walked up to them).
+const VIEW_RADIUS = Math.max(8, Number(process.env.MYTHARUS_VIEW_RADIUS) || 26);
+filterChildren(function (client, key, value, root) {
+  if (key === client.sessionId) return true;             // always sync your own entity
+  const me = root.players.get(client.sessionId);
+  if (!me) return true;                                   // half-initialised client: hide nothing
+  return Math.abs(value.x - me.x) <= VIEW_RADIUS && Math.abs(value.y - me.y) <= VIEW_RADIUS;
+})(State.prototype, "players");
+filterChildren(function (client, key, value, root) {
+  const me = root.players.get(client.sessionId);
+  if (!me) return true;
+  return Math.abs(value.ax - me.x) <= VIEW_RADIUS && Math.abs(value.ay - me.y) <= VIEW_RADIUS; // mobs sync ax/ay anchors
+})(State.prototype, "mobs");
+// (tombstones stay unfiltered: rare, tiny, and you want to run TO one from across the map)
 
 // Dead-reckoning: a player's LIVE position is extrapolated from their movement intent
 // (anchor x/y + velocity vx/vy + anchor time mt). Stopped players sit at the anchor. The
@@ -563,6 +583,12 @@ class MytharusRoom extends Room {
     ROOMS.add(this);
     this.mobAI = new Map(); // mob id -> server-only AI state {wt,wd,at}
     this.mobSeq = 1;
+    // interest-management heartbeat: touch STATIONARY players' mt once a second so the view filter
+    // re-evaluates them for approaching viewers (filters only re-run on changed entries). mt is the
+    // dead-reckoning anchor TIME — with vx/vy = 0 the client's extrapolation is unaffected; moving
+    // players are skipped (their own move updates re-trigger the filter, and re-anchoring a mover
+    // mid-flight would make them rubber-band).
+    this.clock.setInterval(() => { const t = Date.now(); this.state.players.forEach((p) => { if (!p.moving && !p.vx && !p.vy) p.mt = t; }); }, 1000);
     this.accts = new Map(); // sessionId -> authoritative account {name, coins, inv} (authed only)
     this.acctKeys = new Map(); // sessionId -> authed account key (lowercased), authed only
     // apply-after-economy-change: mirror coins + equipped gear to the schema (so other
