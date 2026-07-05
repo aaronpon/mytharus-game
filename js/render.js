@@ -42,7 +42,7 @@ function makeCanvas(w, h) {
 const INWALL_H = 24, INWALL_D = 0.35, INWALL_COL = "#cfbc93", INWALL_CAP = "#7c5a38";
 
 const PAL = {
-  bg: "#2b8a4a",
+  bg: "#a9d3ec", // light sky blue — the void around the map reads as sky (was the flat green #2b8a4a)
   grassTop: ["#5cbd47", "#54b441", "#63c451", "#4fae3d"],
   grassGrid: "rgba(38,110,40,0.45)",
   tuft: ["#3f9a34", "#6fce58"],
