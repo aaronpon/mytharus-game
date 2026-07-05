@@ -1160,28 +1160,32 @@ class MytharusRoom extends Room {
     // admin map editor (Stage 2): place or remove a building. SERVER-AUTHORITATIVE admin gate.
     this.onMessage("admin_setbuilding", (client, m) => {
       const key = this.acctKeys.get(client.sessionId);
-      if (!key || !ADMINS.has(key) || this.world !== WORLD) return;
       const x = m.x | 0, y = m.y | 0;
-      if (!WORLD.inBounds(x, y)) return;
+      // every rejection is LOGGED (admin actions are rare + this was a silent black box when placements failed)
+      const rej = (why, extra) => console.log(`admin_setbuilding REJECTED (${why}) key=${key || "?"} at ${x},${y} model=${(m && m.model) || ""}${extra ? " " + extra : ""}`);
+      if (!key || !ADMINS.has(key) || this.world !== WORLD) return rej(!key ? "no-acct" : !ADMINS.has(key) ? "not-admin" : "not-surface-world");
+      if (!WORLD.inBounds(x, y)) return rej("oob");
       if (m.remove) {
         const rb = WORLD.removeBuilding(x, y); // ANY building — core town buildings included
-        if (!rb) return;
+        if (!rb) return rej("remove-miss");
         if (rb.admin) BUILD_OVERRIDES = BUILD_OVERRIDES.filter((b) => !(rb.x === b.x && rb.y === b.y)); // just un-place it
         else REMOVED.push({ t: "bld", x: rb.x, y: rb.y });                       // record core-building deletion so it stays gone across restarts
         persistOverrides();
         this.broadcast("buildingedit", { remove: true, x, y });
+        console.log(`admin_setbuilding: ${key} removed ${rb.model} at ${rb.x},${rb.y}`);
         return;
       }
       const model = String(m.model || ""), foot = BUILD_FOOT[model];
-      if (!foot) return;                                                        // unknown model
+      if (!foot) return rej("unknown-model");
       const face = m.face === "se" ? "se" : "sw";
-      if (x < 1 || y < 1 || x + foot > WORLD.w - 1 || y + foot > WORLD.h - 1) return; // keep the whole footprint in-bounds
-      for (const h of WORLD.houses) if (x < h.x + h.foot && x + foot > h.x && y < h.y + h.foot && y + foot > h.y) return; // no overlap with an existing building
+      if (x < 1 || y < 1 || x + foot > WORLD.w - 1 || y + foot > WORLD.h - 1) return rej("edge");
+      for (const h of WORLD.houses) if (x < h.x + h.foot && x + foot > h.x && y < h.y + h.foot && y + foot > h.y) return rej("overlap", `with ${h.model || "?"}@${h.x},${h.y} foot=${h.foot}`);
       const b = { x, y, foot, model, face };
       WORLD.addBuilding(b);
       BUILD_OVERRIDES.push(b);
       persistOverrides();
       this.broadcast("buildingedit", b);
+      console.log(`admin_setbuilding: ${key} placed ${model} at ${x},${y}`);
     });
     this.onMessage("admin_setnpc", (client, m) => { // admin: place or delete an NPC (server-gated)
       const key = this.acctKeys.get(client.sessionId);
