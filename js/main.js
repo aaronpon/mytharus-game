@@ -3869,6 +3869,8 @@ invEl.addEventListener("click", (e) => {
   if (e.target === invEl && performance.now() - invOpenedAt > 300) toggleInventory(false);
 });
 invBody.addEventListener("click", (e) => {
+  const worn = e.target.closest(".eq-slot.filled"); // tap a WORN gear slot -> unequip (equipInventory toggles off the current tier)
+  if (worn && worn.dataset.kind) { equipInventory(worn.dataset.kind, worn.dataset.id); return; }
   const cell = e.target.closest(".inv-item");
   if (!cell) return;
   if (invSellMode && cell.dataset.sell === "1" && cell.dataset.kind) { sellOne(cell.dataset.kind, cell.dataset.id); return; } // store open: tap a sellable backpack item to sell one
