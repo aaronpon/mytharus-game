@@ -1460,7 +1460,7 @@ function loop(now) {
   if ((net.connected || netSwitching) && started && curMap) {
     // mark a map "ready" only once the switch fully completed AND its state synced (selfHealth reads the OLD room
     // mid-switch, so gating on !netSwitching keeps the veil up until the new map actually loads)
-    if (!netSwitching && net.connected && net.selfHealth() !== null && (!/^\d_\d$/.test(curMap) || worldEditMap === curMap)) { mapReadyMap = curMap; mapLoadDeadline = 0; } // surface maps also wait for persisted edits (no building flash)
+    if (!netSwitching && net.connected && net.selfHealth() !== null && (!/^(\d_\d|surface)$/.test(curMap) || worldEditMap === curMap)) { mapReadyMap = curMap; mapLoadDeadline = 0; } // surface maps (incl. the unified "surface" room) also wait for persisted edits — without this the bare generated map flashed at login before the 800 edits popped in
     else if (curMap !== mapReadyMap && !mapLoadDeadline) mapLoadDeadline = now + 3000;
     env.mapLoading = _forceVeil || (curMap !== mapReadyMap && (!mapLoadDeadline || now < mapLoadDeadline));
   } else env.mapLoading = _forceVeil;
