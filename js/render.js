@@ -7,6 +7,13 @@ import { BUILDING_MODELS } from "./buildingmodels.js?v=78";
 import { hash2 } from "./noise.js?v=78";
 import { DEFAULT_LOOK } from "./looks.js?v=78";
 
+// AI-generated painterly cottage sprite — drawn in place of the procedural quads for
+// non-enterable cottage-model buildings (NPC homes). Loaded once; falls back to the
+// hand-drawn renderer until (and if) it decodes.
+const COTTAGE_SPR = new Image(); let cottageReady = false;
+COTTAGE_SPR.onload = () => { cottageReady = true; };
+COTTAGE_SPR.src = "img/buildings/cottage.png?v=1";
+
 // per-building palette + accents for the hand-drawn ("old way") house renderer
 // glass = warm lit-window glow; awning = [stripeA,stripeB] door canopy; finial = roof-corner cap;
 // flat = flat parapet roof (vs hip); winStyle = window proportions/panes (tall|square|wide)
@@ -585,7 +592,7 @@ export class Renderer {
     const vis = cl ? ents.filter((e) => e.gx >= cl.x0 && e.gx <= cl.x1 && e.gy >= cl.y0 && e.gy <= cl.y1) : ents;
     vis.sort((a, b) => a.d - b.d);
     for (const e of vis) {
-      if (e.kind === "house") { this._quadHouse(cam, z, { x: world.house.x, y: world.house.y, w: world.house.w, h: world.house.h, model: "cottage", door: world.houseDoor }); continue; }
+      if (e.kind === "house") { this._quadHouse(cam, z, { x: world.house.x, y: world.house.y, w: world.house.w, h: world.house.h, model: "cottage", door: world.houseDoor, enterable: true }); continue; }
       const wpt = gridToWorld(e.gx, e.gy);
       const s = cam.worldToScreen(wpt.x, wpt.y);
       let cx = s.x; const cy = s.y;
@@ -1671,6 +1678,19 @@ export class Renderer {
     const door = b.door || { x: b.x + (w >> 1), y: y1 };
     const se = b.face === "se"; // south-facing: door/awning/sign on the SE (right) wall instead of SW
     const sp = (gx, gy) => { const p = gridToWorld(gx, gy); return cam.worldToScreen(p.x, p.y); };
+    // AI cottage sprite: only for non-enterable cottage homes (the enterable house keeps the
+    // procedural dollhouse cutaway so its interior shows when you walk in).
+    if (cottageReady && b.model === "cottage" && !b.enterable) {
+      const Wc0 = sp(x0 - 0.5, y1 + 0.5), Ec0 = sp(x1 + 0.5, y0 - 0.5), S0 = sp(x1 + 0.5, y1 + 0.5);
+      const cx = (Wc0.x + Ec0.x) / 2, footW = Math.abs(Ec0.x - Wc0.x);
+      const dw = footW * 1.12, dh2 = dw * (COTTAGE_SPR.height / COTTAGE_SPR.width);
+      const baseY = S0.y + 2 * z; // sit the wall base just below the front tile
+      ctx.save();
+      if (se) { ctx.translate(cx, 0); ctx.scale(-1, 1); ctx.translate(-cx, 0); } // mirror for SE-facing door
+      ctx.drawImage(COTTAGE_SPR, cx - dw / 2, baseY - dh2, dw, dh2);
+      ctx.restore();
+      return;
+    }
     // a point on the FRONT wall: `a` = offset along the wall from the door centre, `o` = outward (toward camera)
     const dh = (a, o) => se ? sp(x1 + 0.5 + o, door.y - a) : sp(door.x + a, y1 + 0.5 + o);
     const up = (p, ht) => ({ x: p.x, y: p.y - ht * z });
