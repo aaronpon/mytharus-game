@@ -2,40 +2,50 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Mytharus — 3D engine prototype</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#0c0d0b;font-family:Georgia,serif;color:#e8e2d0;-webkit-user-select:none;user-select:none;touch-action:none}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0c0d0b;font-family:Georgia,serif;color:#e8e2d0;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
   #c{display:block;width:100%;height:100%}
-  #hud{position:fixed;top:12px;left:14px;font-size:13px;line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none}
+  #hud{position:fixed;top:calc(10px + env(safe-area-inset-top));left:14px;font-size:13px;line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none}
   #hud b{color:#e8c860;letter-spacing:2px}
-  #tag{position:fixed;bottom:12px;left:14px;font-size:12px;color:#9a8f76;text-shadow:0 1px 2px #000}
+  #tag{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:14px;font-size:11px;color:#9a8f76;text-shadow:0 1px 2px #000;pointer-events:none}
   #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:18px;color:#c9a13a}
+  /* mob health bar (HTML overlay projected from 3D) */
+  #mobbar{position:fixed;width:64px;height:8px;background:#2a1414;border:1px solid #000;border-radius:3px;transform:translate(-50%,-50%);display:none;pointer-events:none;box-shadow:0 1px 3px #000}
+  #mobbar>i{display:block;height:100%;background:linear-gradient(#e0533a,#f0a02a);border-radius:2px;transition:width .12s}
+  #mobname{position:fixed;transform:translate(-50%,-50%);font-size:11px;color:#e8b0a0;text-shadow:0 1px 2px #000;display:none;pointer-events:none;white-space:nowrap}
+  /* mobile controls */
+  #joy{position:fixed;bottom:calc(26px + env(safe-area-inset-bottom));left:26px;width:120px;height:120px;border-radius:50%;background:rgba(20,24,18,.35);border:2px solid rgba(232,200,96,.4);display:none;touch-action:none}
+  #joyk{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(232,200,96,.55);border:2px solid #fff6}
+  #atk{position:fixed;bottom:calc(40px + env(safe-area-inset-bottom));right:30px;width:88px;height:88px;border-radius:50%;background:radial-gradient(#c0432c,#8a2a1c);border:3px solid #e8c860;color:#ffe9b0;font:700 15px Georgia,serif;display:none;align-items:center;justify-content:center;box-shadow:0 4px 14px #000a}
+  #atk:active{transform:scale(.94)}
+  @media (pointer:coarse){#joy,#atk{display:block}#atk{display:flex}#hud{font-size:11px}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><b>MYTHARUS 3D</b><br>WASD / arrows to walk · drag to orbit · scroll to zoom</div>
-<div id="tag">low-poly Three.js prototype — real geometry, lighting &amp; shadows</div>
+<div id="hud"><b>MYTHARUS 3D</b><br><span id="hint">WASD / arrows walk · drag orbit · scroll zoom · click a mob to attack</span></div>
+<div id="tag">3D prototype — flat world, attackable mob, mobile controls</div>
+<div id="mobname">Goblin</div>
+<div id="mobbar"><i style="width:100%"></i></div>
+<div id="joy"><div id="joyk"></div></div>
+<button id="atk">⚔<br>Attack</button>
 <div id="loading">Loading 3D…</div>
-<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.161.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/" } }</script>
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.161.0/build/three.module.js" } }</script>
 <script type="module">
 import * as THREE from "three";
-
 const canvas = document.getElementById("c");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fd0e8);
-scene.fog = new THREE.Fog(0x9fd0e8, 45, 95);
+scene.fog = new THREE.Fog(0x9fd0e8, 55, 110);
 
-// --- isometric-style orthographic camera (like Mytharus, but real 3D) ---
-const camState = { dist: 34, az: Math.PI * 0.25, el: 0.62, tx: 0, tz: 0 };
-const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
+const camState = { dist: 30, az: Math.PI * 0.25, el: 0.62, tx: 0, tz: 0 };
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h);
   const view = camState.dist, aspect = w / h;
@@ -44,120 +54,205 @@ function resize() {
 }
 addEventListener("resize", resize);
 
-// --- lighting: warm key + sky fill + shadows (the big 3D win) ---
-const sun = new THREE.DirectionalLight(0xfff2d0, 2.1);
-sun.position.set(24, 40, 18); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-const sc = sun.shadow.camera; sc.near = 1; sc.far = 140; sc.left = -50; sc.right = 50; sc.top = 50; sc.bottom = -50;
-sun.shadow.bias = -0.0004;
+const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
+sun.position.set(24, 42, 18); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+const sc = sun.shadow.camera; sc.near = 1; sc.far = 150; sc.left = -60; sc.right = 60; sc.top = 60; sc.bottom = -60; sun.shadow.bias = -0.0004;
 scene.add(sun);
-scene.add(new THREE.HemisphereLight(0xbfe0ff, 0x4a5a3a, 0.85));
+scene.add(new THREE.HemisphereLight(0xbfe0ff, 0x4a5a3a, 0.9));
 
-// --- low-poly terrain: subdivided plane, height noise, flat-shaded green facets ---
-const GS = 80, SEG = 80;
-const geo = new THREE.PlaneGeometry(GS, GS, SEG, SEG); geo.rotateX(-Math.PI / 2);
-const pos = geo.attributes.position;
-function noise(x, z) { return Math.sin(x * 0.28) * Math.cos(z * 0.24) * 0.8 + Math.sin(x * 0.6 + z * 0.4) * 0.35; }
-const colors = [];
-const cGrass1 = new THREE.Color(0x5aa64a), cGrass2 = new THREE.Color(0x4c9440), cSand = new THREE.Color(0xd8c98a);
-for (let i = 0; i < pos.count; i++) {
-  const x = pos.getX(i), z = pos.getZ(i);
-  const pond = Math.hypot(x - 16, z + 12) < 7;              // a pond basin
-  let y = noise(x, z); if (pond) y = -1.6;
-  pos.setY(i, y);
-  const c = pond ? cSand : (Math.random() < 0.5 ? cGrass1 : cGrass2).clone().offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
-  colors.push(c.r, c.g, c.b);
+// --- FLAT floor: a single plane + low-poly flat-shaded grass tiles for texture ---
+const GS = 90;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(GS, GS), new THREE.MeshStandardMaterial({ color: 0x54a244, roughness: 1 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+// scattered flat tile shading (subtle patches, no height change -> stays flat)
+for (let i = 0; i < 90; i++) {
+  const s = 3 + Math.random() * 3, patch = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshStandardMaterial({ color: (Math.random() < 0.5 ? 0x4c9440 : 0x5cb050), roughness: 1, transparent: true, opacity: 0.5 }));
+  patch.rotation.x = -Math.PI / 2; patch.position.set((Math.random() - 0.5) * GS * 0.9, 0.02, (Math.random() - 0.5) * GS * 0.9); scene.add(patch);
 }
-geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-geo.computeVertexNormals();
-const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
-ground.receiveShadow = true; scene.add(ground);
-function groundY(x, z) { return Math.hypot(x - 16, z + 12) < 7 ? -1.6 : noise(x, z); }
-
-// water surface for the pond
-const water = new THREE.Mesh(new THREE.CircleGeometry(7.2, 24), new THREE.MeshStandardMaterial({ color: 0x3f93dd, transparent: true, opacity: 0.82, roughness: 0.25, metalness: 0.2 }));
-water.rotation.x = -Math.PI / 2; water.position.set(16, -0.9, -12); scene.add(water);
+// a low stone path circle around the house
+const path = new THREE.Mesh(new THREE.RingGeometry(3.5, 9, 32), new THREE.MeshStandardMaterial({ color: 0x9a8f76, roughness: 1 }));
+path.rotation.x = -Math.PI / 2; path.position.y = 0.03; scene.add(path);
 
 const box = (w, h, d, color, rough = 1) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: rough }));
-const addAt = (m, x, z, yOff = 0) => { m.position.set(x, groundY(x, z) + yOff, z); m.traverse(o => { o.castShadow = true; o.receiveShadow = true; }); scene.add(m); return m; };
+const shadowize = g => { g.traverse(o => { o.castShadow = true; }); return g; };
 
-// --- low-poly tree ---
+// --- CENTERED cottage (the focal point) ---
+let houseParts = null;
+function cottage() {
+  const g = new THREE.Group();
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xece0c6, flatShading: true, roughness: 1, transparent: true, opacity: 1 });
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(7, 4, 6), wallMat); walls.position.y = 2; walls.castShadow = true; walls.receiveShadow = true; g.add(walls);
+  const gable = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 7.6, 3, 1), new THREE.MeshStandardMaterial({ color: 0xc2603c, flatShading: true, roughness: 1, transparent: true, opacity: 1 }));
+  gable.rotation.z = Math.PI / 2; gable.rotation.y = Math.PI / 2; gable.position.y = 5.2; gable.scale.set(1, 1, 0.6); gable.castShadow = true; g.add(gable);
+  const door = box(1.4, 2.4, 0.25, 0x7a4a28); door.position.set(0, 1.2, 3.05); g.add(door);
+  for (const sx of [-2, 2]) { const win = box(1.2, 1.2, 0.2, 0xffd97a); win.position.set(sx, 2.4, 3.02); g.add(win); }
+  const chimney = box(0.8, 2.4, 0.8, 0x9a5a30); chimney.position.set(2.4, 6, -1.6); chimney.castShadow = true; g.add(chimney);
+  // furnished interior (revealed when you walk in — the roof/walls fade to a cutaway)
+  const interior = new THREE.Group();
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.6, 20), new THREE.MeshStandardMaterial({ color: 0xa8443a, roughness: 1 })); rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.06, 0); interior.add(rug);
+  const stove = box(1.4, 1.8, 1.2, 0x9c6b4a); stove.position.set(-2.4, 0.9, -1.8); const firebox = box(0.8, 0.7, 0.1, 0xff8a2a); firebox.position.set(-2.4, 0.7, -1.15); const pot = box(0.9, 0.7, 0.9, 0x2a2a2e); pot.position.set(-2.4, 2.1, -1.8); interior.add(stove, firebox, pot);
+  const table = box(1.6, 0.3, 1.6, 0xa8763f); table.position.set(1.8, 1.2, -1.4); const leg = () => box(0.2, 1.2, 0.2, 0x6e4a26); const lp = [[1.1,-0.7],[2.5,-0.7],[1.1,-2.1],[2.5,-2.1]].map(([x,z])=>{const l=leg();l.position.set(x,0.6,z);return l;}); interior.add(table, ...lp);
+  const bed = box(1.4, 0.7, 2.6, 0xc23b3b); bed.position.set(2, 0.5, 1.6); const pillow = box(1.1, 0.4, 0.7, 0xece2d2); pillow.position.set(2, 0.9, 2.6); interior.add(bed, pillow);
+  interior.traverse(o => { o.castShadow = true; o.receiveShadow = true; }); g.add(interior);
+  g.position.set(0, 0, 0); scene.add(shadowize(g));
+  houseParts = { walls, wallMat, gable, chimney };
+}
 function tree(x, z) {
   const g = new THREE.Group();
   const trunk = box(0.7, 2.4, 0.7, 0x6f4a28); trunk.position.y = 1.2; g.add(trunk);
-  const foliageCol = [0x3f9a34, 0x4fae3d, 0x357f2c][(Math.random() * 3) | 0];
-  for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(2.4 - i * 0.5, 2, 7), new THREE.MeshStandardMaterial({ color: foliageCol, flatShading: true, roughness: 1 })); c.position.y = 2.6 + i * 1.3; g.add(c); }
-  addAt(g, x, z);
+  const col = [0x3f9a34, 0x4fae3d, 0x357f2c][(Math.random() * 3) | 0];
+  for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(2.4 - i * 0.5, 2, 7), new THREE.MeshStandardMaterial({ color: col, flatShading: true, roughness: 1 })); c.position.y = 2.6 + i * 1.3; g.add(c); }
+  g.position.set(x, 0, z); scene.add(shadowize(g));
 }
-// --- low-poly gabled cottage (echoes the in-game one) ---
-function cottage(x, z) {
+function rock(x, z) { const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7 + Math.random() * 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x8a8f96, flatShading: true, roughness: 1 })); r.position.set(x, 0.4, z); scene.add(shadowize(r)); }
+cottage();
+for (const [x, z] of [[16, 12], [-18, 8], [20, -6], [-14, -16], [10, 18], [-22, -2], [24, 6], [-8, 20], [22, -18]]) tree(x, z);
+for (const [x, z] of [[12, 8], [-10, 12], [16, -12]]) rock(x, z);
+
+// --- humanoid builder (hero + goblin share the shape) ---
+function humanoid(cols) {
   const g = new THREE.Group();
-  const walls = box(6, 3.4, 5, 0xece0c6); walls.position.y = 1.7; g.add(walls);
-  const roofGeo = new THREE.CylinderGeometry(0.001, 4.6, 2.8, 3); // triangular prism-ish gable
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(0, 0, 0)); // placeholder
-  const gable = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 6.4, 3, 1), new THREE.MeshStandardMaterial({ color: 0xc2603c, flatShading: true, roughness: 1 }));
-  gable.rotation.z = Math.PI / 2; gable.rotation.y = Math.PI / 2; gable.position.y = 4.4; gable.scale.set(1, 1, 0.62); g.add(gable);
-  const door = box(1.2, 2, 0.2, 0x7a4a28); door.position.set(0, 1, 2.55); g.add(door);
-  const chimney = box(0.7, 2, 0.7, 0x9a5a30); chimney.position.set(2, 5.4, -1.4); g.add(chimney);
-  addAt(g, x, z);
+  const head = box(1.1, 1.1, 1.1, cols.skin); head.position.y = 2.5; g.add(head);
+  if (cols.hair) { const h = box(1.16, 0.4, 1.16, cols.hair); h.position.y = 3.05; g.add(h); }
+  const torso = box(1.2, 1.3, 0.8, cols.shirt); torso.position.y = 1.5; g.add(torso);
+  const aL = box(0.36, 1.2, 0.36, cols.skin); aL.position.set(-0.82, 1.5, 0); g.add(aL);
+  const aR = box(0.36, 1.2, 0.36, cols.skin); aR.position.set(0.82, 1.5, 0); g.add(aR);
+  const lL = box(0.44, 1.1, 0.44, cols.pants); lL.position.set(-0.3, 0.55, 0); g.add(lL);
+  const lR = box(0.44, 1.1, 0.44, cols.pants); lR.position.set(0.3, 0.55, 0); g.add(lR);
+  shadowize(g); scene.add(g);
+  return { g, aL, aR, lL, lR, walkT: 0 };
 }
-// --- low-poly rock ---
-function rock(x, z) { const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + Math.random() * 0.6, 0), new THREE.MeshStandardMaterial({ color: 0x8a8f96, flatShading: true, roughness: 1 })); addAt(r, x, z, 0.4); }
+const hero = humanoid({ skin: 0xcaa07a, hair: 0xe8c84a, shirt: 0x3a6ea5, pants: 0x33405a });
+hero.g.position.set(0, 0, 10);
+// sword in the hero's right hand
+const sword = box(0.16, 2, 0.16, 0xd8dce0); sword.position.set(0, -0.7, 0); const swordGuard = box(0.6, 0.16, 0.16, 0xc9a13a); swordGuard.position.set(0, 0.2, 0); const swordGrp = new THREE.Group(); swordGrp.add(sword, swordGuard); swordGrp.position.set(0.82, 1.0, 0.2); hero.g.add(swordGrp);
 
-cottage(-8, -6);
-for (const [x, z] of [[10, 8], [-16, 6], [14, -2], [-12, -14], [4, 14], [20, 4], [-20, -4], [-4, 18], [22, -14], [8, -18]]) tree(x, z);
-for (const [x, z] of [[6, 6], [-2, 10], [18, 12], [-18, 12], [12, 20]]) rock(x, z);
+// --- the attackable mob ---
+let mob = null;
+function spawnMob() {
+  const m = humanoid({ skin: 0x5aa03a, shirt: 0x6a4a2a, pants: 0x3a4a2a });
+  const club = box(0.3, 1.4, 0.3, 0x6f4a28); club.position.set(0.9, 1.2, 0.2); m.g.add(club);
+  const ang = Math.random() * Math.PI * 2, r = 14 + Math.random() * 6;
+  m.g.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+  m.hp = 100; m.maxHp = 100; m.dead = false; m.wander = 0; m.dir = Math.random() * Math.PI * 2; m.hurt = 0;
+  mob = m;
+}
+spawnMob();
 
-// --- voxel character (matches Mytharus's blocky look) ---
-const hero = new THREE.Group();
-const skin = 0xcaa07a, shirt = 0x3a6ea5, pants = 0x33405a, hair = 0xe8c84a;
-const head = box(1.1, 1.1, 1.1, skin); head.position.y = 2.5; hero.add(head);
-const hairB = box(1.16, 0.4, 1.16, hair); hairB.position.y = 3.05; hero.add(hairB);
-const torso = box(1.2, 1.3, 0.8, shirt); torso.position.y = 1.5; hero.add(torso);
-const armL = box(0.36, 1.2, 0.36, skin); armL.position.set(-0.82, 1.5, 0); hero.add(armL);
-const armR = box(0.36, 1.2, 0.36, skin); armR.position.set(0.82, 1.5, 0); hero.add(armR);
-const legL = box(0.44, 1.1, 0.44, pants); legL.position.set(-0.3, 0.55, 0); hero.add(legL);
-const legR = box(0.44, 1.1, 0.44, pants); legR.position.set(0.3, 0.55, 0); hero.add(legR);
-hero.traverse(o => { o.castShadow = true; });
-hero.position.set(0, 0, 0); scene.add(hero);
-
-// --- input: WASD move + drag orbit + scroll zoom ---
-const keys = {};
+// --- input ---
+const keys = {}, mobbar = document.getElementById("mobbar"), mobfill = mobbar.firstElementChild, mobname = document.getElementById("mobname");
 addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
 addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
-let drag = null;
-canvas.addEventListener("pointerdown", e => drag = { x: e.clientX, y: e.clientY });
+let drag = null, moveTo = null, attackReq = false, joyVec = { x: 0, z: 0 };
+const ndc = new THREE.Vector2(), ray = new THREE.Raycaster();
+canvas.addEventListener("pointerdown", e => {
+  // pick: did we tap the mob? (attack) else start camera-orbit
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  if (mob && !mob.dead && ray.intersectObject(mob.g, true).length) { moveTo = mob.g.position.clone(); attackReq = true; return; }
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+});
 addEventListener("pointerup", () => drag = null);
-addEventListener("pointermove", e => { if (!drag) return; camState.az -= (e.clientX - drag.x) * 0.006; camState.el = Math.max(0.25, Math.min(1.2, camState.el + (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; });
-addEventListener("wheel", e => { camState.dist = Math.max(14, Math.min(60, camState.dist * (e.deltaY > 0 ? 1.08 : 0.93))); resize(); }, { passive: true });
+addEventListener("pointermove", e => { if (!drag) return; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true; camState.az -= (e.clientX - drag.x) * 0.006; camState.el = Math.max(0.28, Math.min(1.15, camState.el + (e.clientY - drag.y) * 0.004)); drag.x = e.clientX; drag.y = e.clientY; });
+addEventListener("wheel", e => { camState.dist = Math.max(12, Math.min(55, camState.dist * (e.deltaY > 0 ? 1.08 : 0.93))); resize(); }, { passive: true });
 
+// mobile joystick
+const joy = document.getElementById("joy"), joyk = document.getElementById("joyk");
+let joyId = null;
+joy.addEventListener("pointerdown", e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); });
+joy.addEventListener("pointermove", e => {
+  if (e.pointerId !== joyId) return;
+  const r = joy.getBoundingClientRect(), dx = e.clientX - (r.left + 60), dy = e.clientY - (r.top + 60);
+  const d = Math.min(46, Math.hypot(dx, dy)) || 1, ux = dx / (Math.hypot(dx, dy) || 1), uy = dy / (Math.hypot(dx, dy) || 1);
+  joyk.style.transform = `translate(${ux * d}px,${uy * d}px)`;
+  const mag = Math.min(1, Math.hypot(dx, dy) / 46); joyVec = { x: ux * mag, z: uy * mag };
+});
+const joyEnd = e => { if (e.pointerId === joyId) { joyId = null; joyVec = { x: 0, z: 0 }; joyk.style.transform = "translate(0,0)"; } };
+joy.addEventListener("pointerup", joyEnd); joy.addEventListener("pointercancel", joyEnd);
+document.getElementById("atk").addEventListener("pointerdown", e => { e.preventDefault(); attackReq = true; if (mob && !mob.dead) moveTo = mob.g.position.clone(); });
+
+// --- combat / loop ---
+let attackCd = 0, swing = 0, dmgFloat = [];
+function projectToScreen(v) { const p = v.clone().project(camera); return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight, vis: p.z < 1 }; }
 const clock = new THREE.Clock();
-let walkT = 0;
 function tick() {
   const dt = Math.min(0.05, clock.getDelta());
-  // movement relative to camera azimuth
+  // movement input: keys, joystick, or tap-to-walk
   let mx = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
   let mz = (keys["s"] || keys["arrowdown"] ? 1 : 0) - (keys["w"] || keys["arrowup"] ? 1 : 0);
-  const moving = mx || mz;
+  if (joyVec.x || joyVec.z) { mx = joyVec.x; mz = joyVec.z; moveTo = null; }
+  let moving = false, faceAng = hero.g.rotation.y;
+  if (mx || mz) {
+    const ang = Math.atan2(mx, mz) + camState.az; faceAng = ang; moving = true;
+    hero.g.position.x += Math.sin(ang) * 8 * dt; hero.g.position.z += Math.cos(ang) * 8 * dt;
+  } else if (moveTo) {
+    const dx = moveTo.x - hero.g.position.x, dz = moveTo.z - hero.g.position.z, d = Math.hypot(dx, dz);
+    if (d > (attackReq ? 2.6 : 0.3)) { const ang = Math.atan2(dx, dz); faceAng = ang; moving = true; hero.g.position.x += Math.sin(ang) * 8 * dt; hero.g.position.z += Math.cos(ang) * 8 * dt; }
+    else moveTo = null;
+  }
+  hero.g.position.x = Math.max(-42, Math.min(42, hero.g.position.x)); hero.g.position.z = Math.max(-42, Math.min(42, hero.g.position.z));
+  hero.g.rotation.y = faceAng;
+  // walk anim: opposite-phase legs + arms, a springy body bob, and a slight forward lean
   if (moving) {
-    const ang = Math.atan2(mx, mz) + camState.az;
-    const sp = 7 * dt;
-    hero.position.x += Math.sin(ang) * sp; hero.position.z += Math.cos(ang) * sp;
-    hero.position.x = Math.max(-38, Math.min(38, hero.position.x)); hero.position.z = Math.max(-38, Math.min(38, hero.position.z));
-    hero.rotation.y = ang;
-    walkT += dt * 10;
-    legL.rotation.x = Math.sin(walkT) * 0.7; legR.rotation.x = -Math.sin(walkT) * 0.7;
-    armL.rotation.x = -Math.sin(walkT) * 0.6; armR.rotation.x = Math.sin(walkT) * 0.6;
-  } else { legL.rotation.x = legR.rotation.x = armL.rotation.x = armR.rotation.x = 0; }
-  hero.position.y = groundY(hero.position.x, hero.position.z);
-  // camera follows the hero
-  camState.tx += (hero.position.x - camState.tx) * 0.1; camState.tz += (hero.position.z - camState.tz) * 0.1;
-  const cx = camState.tx + Math.cos(camState.az) * Math.cos(camState.el) * camState.dist;
-  const cy = Math.sin(camState.el) * camState.dist;
-  const cz = camState.tz + Math.sin(camState.az) * Math.cos(camState.el) * camState.dist;
-  camera.position.set(cx, cy + 3, cz);
-  camera.lookAt(camState.tx, 2, camState.tz);
-  sun.position.set(camState.tx + 24, 40, camState.tz + 18); sun.target.position.set(camState.tx, 0, camState.tz); sun.target.updateMatrixWorld();
+    hero.walkT += dt * 9; const sw = Math.sin(hero.walkT);
+    hero.lL.rotation.x = sw * 0.8; hero.lR.rotation.x = -sw * 0.8;
+    if (swing <= 0) { hero.aL.rotation.x = -sw * 0.65; hero.aR.rotation.x = sw * 0.5; }
+    hero.g.position.y = Math.abs(Math.sin(hero.walkT)) * 0.12;   // bob
+    hero.torsoLean = (hero.torsoLean || 0) + (0.12 - (hero.torsoLean || 0)) * 0.2;
+  } else {
+    hero.lL.rotation.x += (0 - hero.lL.rotation.x) * 0.3; hero.lR.rotation.x += (0 - hero.lR.rotation.x) * 0.3;
+    if (swing <= 0) { hero.aL.rotation.x += (0 - hero.aL.rotation.x) * 0.3; hero.aR.rotation.x += (0.2 - hero.aR.rotation.x) * 0.3; }
+    hero.g.position.y += (0 - hero.g.position.y) * 0.2;
+  }
+  // walk INTO the house -> cutaway: fade the roof + walls so the furnished interior shows
+  if (houseParts) {
+    const insideHouse = Math.abs(hero.g.position.x) < 3.2 && Math.abs(hero.g.position.z) < 2.6;
+    const tgt = insideHouse ? 0.12 : 1;
+    houseParts.wallMat.opacity += (tgt - houseParts.wallMat.opacity) * 0.15;
+    houseParts.gable.material.opacity += (tgt - houseParts.gable.material.opacity) * 0.15;
+    houseParts.gable.visible = houseParts.gable.material.opacity > 0.16;
+    document.getElementById("hint").textContent = insideHouse ? "You're inside the cottage — walk out through the door" : (matchMedia("(pointer:coarse)").matches ? "joystick to walk · ⚔ to attack · walk into the house" : "WASD walk · drag orbit · click a mob to attack · walk into the house");
+  }
+
+  // attack
+  attackCd -= dt;
+  if (attackReq && attackCd <= 0 && mob && !mob.dead) {
+    const near = hero.g.position.distanceTo(mob.g.position) < 3;
+    if (near) { swing = 0.3; attackCd = 0.55; mob.hp -= 18 + Math.floor(Math.random() * 10); mob.hurt = 0.25;
+      const wp = mob.g.position.clone().add(new THREE.Vector3(0, 3.4, 0)); dmgFloat.push({ p: wp, life: 0.8, v: mob._lastDmg = (18 + Math.floor(Math.random() * 10)) });
+      if (mob.hp <= 0) { mob.dead = true; setTimeout(() => { scene.remove(mob.g); spawnMob(); }, 500); }
+    }
+    attackReq = false;
+  }
+  // swing anim (right arm + sword)
+  if (swing > 0) { swing -= dt; const t = 1 - swing / 0.3; hero.aR.rotation.x = swordGrp.rotation.x = -Math.sin(t * Math.PI) * 2.0; } else { hero.aR.rotation.x = swordGrp.rotation.x = 0.2; }
+
+  // mob AI: wander, hurt flash, death sink
+  if (mob) {
+    if (mob.dead) { mob.g.position.y -= dt * 6; mob.g.rotation.z += dt * 4; }
+    else {
+      mob.wander -= dt; if (mob.wander <= 0) { mob.dir = Math.random() * Math.PI * 2; mob.wander = 1 + Math.random() * 2; }
+      mob.g.position.x += Math.sin(mob.dir) * 2.2 * dt; mob.g.position.z += Math.cos(mob.dir) * 2.2 * dt;
+      mob.g.position.x = Math.max(-40, Math.min(40, mob.g.position.x)); mob.g.position.z = Math.max(-40, Math.min(40, mob.g.position.z));
+      mob.g.rotation.y = mob.dir; mob.walkT += dt * 7; mob.lL.rotation.x = Math.sin(mob.walkT) * 0.5; mob.lR.rotation.x = -Math.sin(mob.walkT) * 0.5;
+      mob.hurt = Math.max(0, mob.hurt - dt);
+      mob.g.traverse(o => { if (o.material && o.material.emissive) o.material.emissive.setRGB(mob.hurt * 0.8, 0, 0); });
+      // health bar overlay
+      const s = projectToScreen(mob.g.position.clone().add(new THREE.Vector3(0, 4, 0)));
+      if (s.vis) { mobbar.style.display = mobname.style.display = "block"; mobbar.style.left = mobname.style.left = s.x + "px"; mobbar.style.top = s.y + "px"; mobname.style.top = (s.y - 14) + "px"; mobfill.style.width = Math.max(0, mob.hp / mob.maxHp * 100) + "%"; }
+    }
+  }
+  if (!mob || mob.dead) { mobbar.style.display = mobname.style.display = "none"; }
+
+  // damage floaters
+  for (const f of dmgFloat) f.life -= dt;
+  dmgFloat = dmgFloat.filter(f => f.life > 0);
+
+  // camera follow
+  camState.tx += (hero.g.position.x - camState.tx) * 0.1; camState.tz += (hero.g.position.z - camState.tz) * 0.1;
+  const cx = camState.tx + Math.cos(camState.az) * Math.cos(camState.el) * camState.dist, cy = Math.sin(camState.el) * camState.dist, cz = camState.tz + Math.sin(camState.az) * Math.cos(camState.el) * camState.dist;
+  camera.position.set(cx, cy + 3, cz); camera.lookAt(camState.tx, 2, camState.tz);
+  sun.position.set(camState.tx + 24, 42, camState.tz + 18); sun.target.position.set(camState.tx, 0, camState.tz); sun.target.updateMatrixWorld();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
