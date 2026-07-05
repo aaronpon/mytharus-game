@@ -133,11 +133,11 @@ function mergeMutations(mut, { live = false, shrink = false } = {}) {
   for (const o of dbTiles) {
     const ex = TILE_OVERRIDES.find((t) => t.x === o.x && t.y === o.y);
     if (ex) {
+      if (!((o._t || 0) > (ex._t || 0))) continue; // last-write-wins: a stale DB copy must NEVER revert a fresher local paint (repainting an existing cell self-reverted via its own persist's pre-save merge)
       const gDiff = o.g !== undefined && ex.g !== o.g;
       const pDiff = o.p !== undefined && JSON.stringify(ex.p ?? null) !== JSON.stringify(o.p ?? null);
-      if (!gDiff && !pDiff) continue;
       Object.assign(ex, o);
-      if (live) { applyOverride(ex); ev.push(["tileedit", ex]); }
+      if (live && (gDiff || pDiff)) { applyOverride(ex); ev.push(["tileedit", ex]); }
     } else {
       const t = { ...o };
       TILE_OVERRIDES.push(t);
@@ -1176,7 +1176,7 @@ class MytharusRoom extends Room {
       if (o.g === undefined && o.p === undefined) return;
       if (!applyOverride(o)) return;
       const ex = TILE_OVERRIDES.find((t) => t.x === x && t.y === y);             // one merged entry per cell
-      if (ex) { if (o.g !== undefined) ex.g = o.g; if (o.p !== undefined) ex.p = o.p; } else TILE_OVERRIDES.push(o);
+      if (ex) { if (o.g !== undefined) ex.g = o.g; if (o.p !== undefined) ex.p = o.p; ex._t = Date.now(); } else { o._t = Date.now(); TILE_OVERRIDES.push(o); } // _t: paint time — merges are last-write-wins per cell
       persistOverrides();
       this.broadcast("tileedit", o);                                            // live to everyone in this surface room
     });
