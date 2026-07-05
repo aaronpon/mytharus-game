@@ -1663,6 +1663,9 @@ export class Renderer {
   // so it occludes a character standing on the door-front tile (under the overhang). Walls/door stay in
   // _quadHouse (drawn before entities) so the same character still draws in front of the wall. (msg 1556)
   _houseAwning(cam, z, b) {
+    // sprite buildings bake their own storefront/entrance — skip the procedural awning
+    const sspr = BUILDING_SPRITES[b.model] && BUILDING_SPRITES[b.model][b.face === "se" ? "se" : "sw"];
+    if (sspr && sspr.ready && !b.enterable) return;
     const th = HOUSE_THEME[b.model] || HOUSE_THEME.cottage; if (!th.awning) return;
     const ctx = this.ctx, w = b.w || b.foot || 3, h = b.h || b.foot || 3;
     const x1 = b.x + w - 1, y1 = b.y + h - 1, se = b.face === "se";
