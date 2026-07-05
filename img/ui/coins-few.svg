@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- 100-999: a few coins -->
+  <g>
+    <ellipse cx="17" cy="34" rx="11" ry="4.2" fill="#7c5a1c"/>
+    <ellipse cx="17" cy="32" rx="11" ry="4.2" fill="#e0b13c"/>
+    <ellipse cx="17" cy="31" rx="7" ry="2.4" fill="#f0cf6a"/>
+    <ellipse cx="31" cy="30" rx="11" ry="4.2" fill="#7c5a1c"/>
+    <ellipse cx="31" cy="28" rx="11" ry="4.2" fill="#e0b13c"/>
+    <ellipse cx="31" cy="27" rx="7" ry="2.4" fill="#f0cf6a"/>
+    <ellipse cx="24" cy="22" rx="11" ry="4.2" fill="#7c5a1c"/>
+    <ellipse cx="24" cy="20" rx="11" ry="4.2" fill="#e6bd4e"/>
+    <ellipse cx="24" cy="19" rx="7" ry="2.4" fill="#f6dc86"/>
+  </g>
+</svg>

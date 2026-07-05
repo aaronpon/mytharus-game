@@ -1932,7 +1932,7 @@ function updateHud() {
   const hh = Math.floor(env.timeMin / 60), mm = Math.floor(env.timeMin % 60);
   elTime.textContent = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
   elSeason.textContent = env.season;
-  elCash.textContent = `$${inv.money}`;
+  elCash.innerHTML = `<img class="coin-ico" src="${coinGraphic(inv.money)}" alt="">${fmtGold(inv.money)}`;
   if (player.badges && !player.badges.tycoon && inv.money >= 5000) checkBadges(); // wealth milestone
 }
 
@@ -2834,7 +2834,7 @@ function renderInventory() {
   for (const st of overflow) { let f = slots.indexOf(null); if (f < 0) { f = slots.length; slots.push(null); } slots[f] = st; }
   invSlots = slots.map((st) => st ? st.key : null);
   const grid = slots.map((st, i) => st ? st.html.replace('class="inv-item', `data-slot="${i}" class="inv-item`) : `<div class="inv-item bag empty-cell" data-slot="${i}"></div>`).join("");
-  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${COIN} ${(inv.money || 0).toLocaleString()}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${inv.bankCoins.toLocaleString()}</span>` : ""}</div>`;
+  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${COIN} ${fmtGold(inv.money || 0)}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${fmtGold(inv.bankCoins)}</span>` : ""}</div>`;
   invBody.innerHTML = coinHdr + equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
@@ -2994,7 +2994,21 @@ const GE_CATS = [
   { id: "fish",       label: "Fish",       ico: "🐟", type: "Fish",     match: (it) => it.startsWith("f_") },
 ];
 const geCatOf = (it) => (GE_CATS.find((c) => c.match(it)) || GE_CATS[0]); // which category an item belongs to
-const geFmt = (n) => { n = Math.round(n || 0); if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M"; if (n >= 1e4) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K"; return n.toLocaleString(); };
+function coinGraphic(n) { // RS-style: the pile grows with the amount
+  n = Number(n) || 0;
+  if (n >= 1e6) return "img/ui/coins-heap.svg?v=1";
+  if (n >= 1e5) return "img/ui/coins-stack.svg?v=1";
+  if (n >= 1000) return "img/ui/coins-pile.svg?v=1";
+  if (n >= 100) return "img/ui/coins-few.svg?v=1";
+  return "img/ui/coin.svg?v=1";
+}
+function fmtGold(n) { // 999 -> "999", 1500 -> "1.5k", 1_100_000 -> "1.1m"
+  n = Math.round(Number(n) || 0);
+  if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "m";
+  if (n >= 1000) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k";
+  return String(n);
+}
+const geFmt = fmtGold; // GE prices share the same k/m formatting
 function refreshMarketCoins() {
   const c = net.selfCoins();
   marketCoinsEl.innerHTML = COIN + " " + (typeof c === "number" ? c : 0);

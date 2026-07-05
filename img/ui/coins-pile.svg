@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- 1k-99k: small pile -->
+  <ellipse cx="24" cy="40" rx="21" ry="6" fill="#5a4214" opacity=".5"/>
+  <g>
+    <ellipse cx="12" cy="36" rx="10" ry="3.8" fill="#7c5a1c"/><ellipse cx="12" cy="34.5" rx="10" ry="3.8" fill="#dca832"/>
+    <ellipse cx="36" cy="36" rx="10" ry="3.8" fill="#7c5a1c"/><ellipse cx="36" cy="34.5" rx="10" ry="3.8" fill="#dca832"/>
+    <ellipse cx="24" cy="34" rx="11" ry="4.2" fill="#7c5a1c"/><ellipse cx="24" cy="32" rx="11" ry="4.2" fill="#e0b13c"/><ellipse cx="24" cy="31" rx="7" ry="2.4" fill="#f0cf6a"/>
+    <ellipse cx="18" cy="28" rx="10" ry="3.8" fill="#7c5a1c"/><ellipse cx="18" cy="26.5" rx="10" ry="3.8" fill="#e6bd4e"/>
+    <ellipse cx="30" cy="27" rx="10" ry="3.8" fill="#7c5a1c"/><ellipse cx="30" cy="25.5" rx="10" ry="3.8" fill="#e6bd4e"/>
+    <ellipse cx="24" cy="21" rx="10" ry="3.8" fill="#7c5a1c"/><ellipse cx="24" cy="19.5" rx="10" ry="3.8" fill="#f0cf6a"/><ellipse cx="24" cy="18.5" rx="6" ry="2" fill="#f8e59a"/>
+  </g>
+</svg>

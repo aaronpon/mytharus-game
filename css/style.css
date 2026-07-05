@@ -749,3 +749,6 @@ body:has(#title:not(.hidden)) :is(#hud, #hotbar, #chat, #minimap, #map-name, #to
 #maplinks .ml-id { color: #9fb08a; font-size: 10px; margin-top: 2px; pointer-events: none; }
 #maplinks .ml-arrow { position: absolute; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 1; display: flex; align-items: center; justify-content: center; background: #e8c860; color: #2a2010; border: none; border-radius: 5px; cursor: pointer; z-index: 4; box-shadow: 0 1px 3px #000a; }
 #maplinks .ml-arrow:hover { background: #f3dc86; }
+/* HUD cash: amount-scaled coin pile graphic beside the k/m amount */
+#cash { display: inline-flex; align-items: center; gap: 5px; }
+#cash .coin-ico { width: 22px; height: 22px; vertical-align: middle; filter: drop-shadow(0 1px 1px #0008); }
