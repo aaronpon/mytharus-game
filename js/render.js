@@ -17,9 +17,32 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
   for (const face of ["sw", "se"]) {
     const rec = { img: new Image(), ready: false };
     rec.img.onload = () => { rec.ready = true; };
-    rec.img.src = `img/buildings/${model}_${face}.png?v=1`;
+    rec.img.src = `img/buildings/${model}_${face}.png?v=2`;
     BUILDING_SPRITES[model][face] = rec;
   }
+}
+
+// AI-generated furniture sprites for interiors — drawn at a prop's tile in place of the
+// procedural furniture. Each { img, ready, scale, yoff }: scale sizes the sprite to the tile
+// (width = TILE_W * z * scale), yoff nudges the base down onto the floor. Falls back to the
+// procedural prop until the PNG decodes.
+const FURNITURE_SPRITES = {};
+const FURN_DEF = { // scale = tile-widths across; yoff = base drop in tile-half-heights
+  table: { scale: 1.5, yoff: 0.35 }, stove: { scale: 1.5, yoff: 0.35 }, bed: { scale: 1.7, yoff: 0.4 },
+  chair: { scale: 1.0, yoff: 0.3 }, armchair: { scale: 1.2, yoff: 0.32 }, shelf: { scale: 1.35, yoff: 0.3 },
+  barrel: { scale: 0.85, yoff: 0.28 }, plant: { scale: 0.8, yoff: 0.28 },
+};
+for (const type of Object.keys(FURN_DEF)) {
+  const rec = { img: new Image(), ready: false, ...FURN_DEF[type] };
+  rec.img.onload = () => { rec.ready = true; };
+  rec.img.src = `img/furniture/${type}.png?v=1`;
+  FURNITURE_SPRITES[type] = rec;
+}
+// draw a furniture sprite grid-aligned: bottom-centre anchored at the tile centre (cx,cy)
+function drawFurniture(ctx, rec, cx, cy, z) {
+  const w = TILE_W * z * rec.scale, h = w * (rec.img.height / rec.img.width);
+  const baseY = cy + (TILE_H / 2) * z * rec.yoff;
+  ctx.drawImage(rec.img, cx - w / 2, baseY - h, w, h);
 }
 
 // per-building palette + accents for the hand-drawn ("old way") house renderer
@@ -609,7 +632,7 @@ export class Renderer {
         this._prop(cx, cy, z, e.data, e.gx, e.gy);
       }
       else if (e.kind === "crop") this._crop(cx, cy, z, e.data, e.gx, e.gy);
-      else if (e.kind === "bed") this._bed(cx, cy, z);
+      else if (e.kind === "bed") { const bs = FURNITURE_SPRITES.bed; if (bs && bs.ready) { this._shadow(cx, cy, z, 9); drawFurniture(this.ctx, bs, cx, cy, z); } else this._bed(cx, cy, z); }
       else if (e.kind === "bin") this._bin(cx, cy, z);
       else if (e.kind === "trader") this._trader(cx, cy, z);
       else if (e.kind === "bank") this._bank(cx, cy, z);
@@ -956,6 +979,8 @@ export class Renderer {
   }
 
   _prop(cx, cy, z, p, gx, gy) {
+    const fspr = FURNITURE_SPRITES[p.type];
+    if (fspr && fspr.ready) { this._shadow(cx, cy, z, 8); drawFurniture(this.ctx, fspr, cx, cy, z); return; }
     if (p.type === "campfire") {
       const ctx = this.ctx;
       this._shadow(cx, cy, z, 9);
