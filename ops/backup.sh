@@ -15,3 +15,24 @@ ls -1t "$DIR/hourly"/mytharus-*.dump 2>/dev/null | tail -n +49 | xargs -r rm -f 
 ls -1t "$DIR/hourly"/etc-*.tgz     2>/dev/null | tail -n +49 | xargs -r rm -f || true
 ls -1t "$DIR/daily"/mytharus-*.dump 2>/dev/null | tail -n +31 | xargs -r rm -f || true
 ls -1t "$DIR/daily"/etc-*.tgz      2>/dev/null | tail -n +31 | xargs -r rm -f || true
+
+# ---- OFFSITE copy to Google Cloud Storage (disaster recovery: survives this VM/disk dying) ----
+# Inert until ops/gcs-backup.conf exists (git-ignored). That file sets BUCKET + KEYFILE (a service-
+# account JSON with Storage Object Admin on the bucket). Bucket-side lifecycle handles GCS retention,
+# so we just upload. Never fails the local backup — a GCS outage must not break the whole run.
+CONF=/home/james/mytharus-game/ops/gcs-backup.conf
+if [ -f "$CONF" ]; then
+  # shellcheck disable=SC1090
+  . "$CONF"
+  if [ -n "${BUCKET:-}" ] && [ -n "${KEYFILE:-}" ] && [ -f "$KEYFILE" ]; then
+    ( CLOUDSDK_CORE_DISABLE_PROMPTS=1
+      gcloud auth activate-service-account --key-file="$KEYFILE" --quiet
+      gcloud storage cp "$DIR/hourly/mytharus-$TS.dump" "gs://$BUCKET/hourly/mytharus-$TS.dump" --quiet
+      [ -f "$DIR/hourly/etc-$TS.tgz" ] && gcloud storage cp "$DIR/hourly/etc-$TS.tgz" "gs://$BUCKET/hourly/etc-$TS.tgz" --quiet
+      if [ "$(date -u +%H)" = "00" ]; then
+        gcloud storage cp "$DIR/hourly/mytharus-$TS.dump" "gs://$BUCKET/daily/mytharus-$TS.dump" --quiet
+        [ -f "$DIR/hourly/etc-$TS.tgz" ] && gcloud storage cp "$DIR/hourly/etc-$TS.tgz" "gs://$BUCKET/daily/etc-$TS.tgz" --quiet
+      fi
+    ) >> "$DIR/gcs-upload.log" 2>&1 || echo "$(date -u +%FT%TZ) GCS upload FAILED (local backup still OK)" >> "$DIR/gcs-upload.log"
+  fi
+fi

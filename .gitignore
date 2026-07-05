@@ -6,3 +6,7 @@ server/data/
 .env
 .env.local
 server/worlds/*.env
+
+# offsite backup credentials (never commit)
+ops/gcs-backup.conf
+ops/gcs-sa-key.json

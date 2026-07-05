@@ -1,0 +1,4 @@
+# Offsite-backup config for ops/backup.sh — copy to gcs-backup.conf and fill in.
+# gcs-backup.conf is git-ignored (it names the credential file). No secrets live in THIS example.
+BUCKET=mytharus-backups-coastal-height-498618       # the GCS bucket to upload dumps into
+KEYFILE=/home/james/mytharus-game/ops/gcs-sa-key.json  # service-account JSON key (Storage Object Admin on the bucket), 0600
