@@ -20,12 +20,13 @@
   #joyk{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(232,200,96,.55);border:2px solid #fff6}
   #atk{position:fixed;bottom:calc(40px + env(safe-area-inset-bottom));right:30px;width:88px;height:88px;border-radius:50%;background:radial-gradient(#c0432c,#8a2a1c);border:3px solid #e8c860;color:#ffe9b0;font:700 15px Georgia,serif;display:none;align-items:center;justify-content:center;box-shadow:0 4px 14px #000a}
   #atk:active{transform:scale(.94)}
-  @media (pointer:coarse){#joy,#atk{display:block}#atk{display:flex}#hud{font-size:11px}}
+  #joy{display:none!important}
+  @media (pointer:coarse){#atk{display:flex}#hud{font-size:11px}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><b>MYTHARUS 3D</b><br><span id="hint">WASD / arrows walk · drag orbit · scroll zoom · click a mob to attack</span></div>
+<div id="hud"><b>MYTHARUS 3D</b><br><span id="hint">Tap to move · tap a mob to attack · pinch / scroll to zoom</span></div>
 <div id="tag">3D prototype — flat world, attackable mob, mobile controls</div>
 <div id="mobname">Goblin</div>
 <div id="mobbar"><i style="width:100%"></i></div>
@@ -110,22 +111,23 @@ for (const [x, z] of [[16, 12], [-18, 8], [20, -6], [-14, -16], [10, 18], [-22, 
 for (const [x, z] of [[12, 8], [-10, 12], [16, -12]]) rock(x, z);
 
 // --- humanoid builder (hero + goblin share the shape) ---
+function limb(w, h, d, color, jx, jy, jz) { const m = box(w, h, d, color); m.geometry.translate(0, -h / 2, 0); m.position.set(jx, jy, jz); return m; } // origin at the TOP (joint) so it swings from the shoulder/hip
 function humanoid(cols) {
   const g = new THREE.Group();
   const head = box(1.1, 1.1, 1.1, cols.skin); head.position.y = 2.5; g.add(head);
   if (cols.hair) { const h = box(1.16, 0.4, 1.16, cols.hair); h.position.y = 3.05; g.add(h); }
   const torso = box(1.2, 1.3, 0.8, cols.shirt); torso.position.y = 1.5; g.add(torso);
-  const aL = box(0.36, 1.2, 0.36, cols.skin); aL.position.set(-0.82, 1.5, 0); g.add(aL);
-  const aR = box(0.36, 1.2, 0.36, cols.skin); aR.position.set(0.82, 1.5, 0); g.add(aR);
-  const lL = box(0.44, 1.1, 0.44, cols.pants); lL.position.set(-0.3, 0.55, 0); g.add(lL);
-  const lR = box(0.44, 1.1, 0.44, cols.pants); lR.position.set(0.3, 0.55, 0); g.add(lR);
+  const aL = limb(0.34, 1.2, 0.34, cols.skin, -0.78, 2.05, 0); g.add(aL);   // shoulders at y~2.05
+  const aR = limb(0.34, 1.2, 0.34, cols.skin, 0.78, 2.05, 0); g.add(aR);
+  const lL = limb(0.42, 1.15, 0.42, cols.pants, -0.3, 1.05, 0); g.add(lL);  // hips at y~1.05
+  const lR = limb(0.42, 1.15, 0.42, cols.pants, 0.3, 1.05, 0); g.add(lR);
   shadowize(g); scene.add(g);
   return { g, aL, aR, lL, lR, walkT: 0 };
 }
 const hero = humanoid({ skin: 0xcaa07a, hair: 0xe8c84a, shirt: 0x3a6ea5, pants: 0x33405a });
 hero.g.position.set(0, 0, 10);
 // sword in the hero's right hand
-const sword = box(0.16, 2, 0.16, 0xd8dce0); sword.position.set(0, -0.7, 0); const swordGuard = box(0.6, 0.16, 0.16, 0xc9a13a); swordGuard.position.set(0, 0.2, 0); const swordGrp = new THREE.Group(); swordGrp.add(sword, swordGuard); swordGrp.position.set(0.82, 1.0, 0.2); hero.g.add(swordGrp);
+const sword = box(0.16, 2, 0.16, 0xd8dce0); sword.position.set(0, -1.5, 0.2); const swordGuard = box(0.6, 0.16, 0.16, 0xc9a13a); swordGuard.position.set(0, -0.7, 0.2); hero.aR.add(sword, swordGuard); const swordGrp = hero.aR; // sword is parented to the right arm so it swings with it
 
 // --- the attackable mob ---
 let mob = null;
@@ -139,37 +141,34 @@ function spawnMob() {
 }
 spawnMob();
 
-// --- input ---
+// --- input: TAP-TO-MOVE on a grid + FIXED iso camera (Mytharus-style) + pinch/wheel zoom ---
 const keys = {}, mobbar = document.getElementById("mobbar"), mobfill = mobbar.firstElementChild, mobname = document.getElementById("mobname");
-addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
-addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
-let drag = null, moveTo = null, attackReq = false, joyVec = { x: 0, z: 0 };
+const GRID = 2, snap = v => Math.round(v / GRID) * GRID;                     // grid-snapped movement targets
+let moveTo = null, attackReq = false, targetMob = false, targetDist = camState.dist;
 const ndc = new THREE.Vector2(), ray = new THREE.Raycaster();
+// tile grid on the floor + a tap-target marker (like the in-game click marker)
+const grid = new THREE.GridHelper(GS, GS / GRID, 0x3f7a34, 0x3f7a34); grid.material.transparent = true; grid.material.opacity = 0.22; grid.position.y = 0.05; scene.add(grid);
+const marker = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.95, 24), new THREE.MeshBasicMaterial({ color: 0xffe878, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+marker.rotation.x = -Math.PI / 2; marker.position.y = 0.07; marker.visible = false; scene.add(marker);
+const showMarker = (x, z, c) => { marker.material.color.setHex(c); marker.position.set(x, 0.07, z); marker.visible = true; };
+// pointers (for pinch); single tap = move/attack
+const pointers = new Map(); let pinchD0 = 0, pinchZ0 = 0;
 canvas.addEventListener("pointerdown", e => {
-  // pick: did we tap the mob? (attack) else start camera-orbit
-  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
-  if (mob && !mob.dead && ray.intersectObject(mob.g, true).length) { moveTo = mob.g.position.clone(); attackReq = true; return; }
-  drag = { x: e.clientX, y: e.clientY, moved: false };
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchD0 = Math.hypot(a.x - b.x, a.y - b.y); pinchZ0 = targetDist; return; }
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  if (mob && !mob.dead && ray.intersectObject(mob.g, true).length) { moveTo = mob.g.position.clone(); attackReq = true; targetMob = true; showMarker(mob.g.position.x, mob.g.position.z, 0xff6a4a); return; }
+  const hit = ray.intersectObject(floor)[0];
+  if (hit) { const gx = snap(hit.point.x), gz = snap(hit.point.z); moveTo = new THREE.Vector3(gx, 0, gz); attackReq = false; targetMob = false; showMarker(gx, gz, 0xffe878); }
 });
-addEventListener("pointerup", () => drag = null);
-addEventListener("pointermove", e => { if (!drag) return; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true; camState.az -= (e.clientX - drag.x) * 0.006; camState.el = Math.max(0.28, Math.min(1.15, camState.el + (e.clientY - drag.y) * 0.004)); drag.x = e.clientX; drag.y = e.clientY; });
-addEventListener("wheel", e => { camState.dist = Math.max(12, Math.min(55, camState.dist * (e.deltaY > 0 ? 1.08 : 0.93))); resize(); }, { passive: true });
-
-// mobile joystick
-const joy = document.getElementById("joy"), joyk = document.getElementById("joyk");
-let joyId = null;
-joy.addEventListener("pointerdown", e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); });
-joy.addEventListener("pointermove", e => {
-  if (e.pointerId !== joyId) return;
-  const r = joy.getBoundingClientRect(), dx = e.clientX - (r.left + 60), dy = e.clientY - (r.top + 60);
-  const d = Math.min(46, Math.hypot(dx, dy)) || 1, ux = dx / (Math.hypot(dx, dy) || 1), uy = dy / (Math.hypot(dx, dy) || 1);
-  joyk.style.transform = `translate(${ux * d}px,${uy * d}px)`;
-  const mag = Math.min(1, Math.hypot(dx, dy) / 46); joyVec = { x: ux * mag, z: uy * mag };
+canvas.addEventListener("pointermove", e => {
+  if (!pointers.has(e.pointerId)) return; pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2 && pinchD0) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y) || 1; targetDist = Math.max(12, Math.min(46, pinchZ0 * pinchD0 / d)); }
 });
-const joyEnd = e => { if (e.pointerId === joyId) { joyId = null; joyVec = { x: 0, z: 0 }; joyk.style.transform = "translate(0,0)"; } };
-joy.addEventListener("pointerup", joyEnd); joy.addEventListener("pointercancel", joyEnd);
-document.getElementById("atk").addEventListener("pointerdown", e => { e.preventDefault(); attackReq = true; if (mob && !mob.dead) moveTo = mob.g.position.clone(); });
+const ptrUp = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinchD0 = 0; };
+addEventListener("pointerup", ptrUp); addEventListener("pointercancel", ptrUp);
+addEventListener("wheel", e => { targetDist = Math.max(12, Math.min(46, targetDist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: true });
+document.getElementById("atk").addEventListener("pointerdown", e => { e.preventDefault(); if (mob && !mob.dead) { moveTo = mob.g.position.clone(); attackReq = true; targetMob = true; showMarker(mob.g.position.x, mob.g.position.z, 0xff6a4a); } });
 
 // --- combat / loop ---
 let attackCd = 0, swing = 0, dmgFloat = [];
@@ -177,18 +176,18 @@ function projectToScreen(v) { const p = v.clone().project(camera); return { x: (
 const clock = new THREE.Clock();
 function tick() {
   const dt = Math.min(0.05, clock.getDelta());
-  // movement input: keys, joystick, or tap-to-walk
+  // movement: tap-to-walk toward the grid target (optional WASD too)
   let mx = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
   let mz = (keys["s"] || keys["arrowdown"] ? 1 : 0) - (keys["w"] || keys["arrowup"] ? 1 : 0);
-  if (joyVec.x || joyVec.z) { mx = joyVec.x; mz = joyVec.z; moveTo = null; }
   let moving = false, faceAng = hero.g.rotation.y;
   if (mx || mz) {
     const ang = Math.atan2(mx, mz) + camState.az; faceAng = ang; moving = true;
-    hero.g.position.x += Math.sin(ang) * 8 * dt; hero.g.position.z += Math.cos(ang) * 8 * dt;
+    hero.g.position.x += Math.sin(ang) * 8 * dt; hero.g.position.z += Math.cos(ang) * 8 * dt; moveTo = null; marker.visible = false;
   } else if (moveTo) {
+    if (targetMob && mob && !mob.dead) { moveTo.copy(mob.g.position); showMarker(mob.g.position.x, mob.g.position.z, 0xff6a4a); } // chase a moving mob
     const dx = moveTo.x - hero.g.position.x, dz = moveTo.z - hero.g.position.z, d = Math.hypot(dx, dz);
-    if (d > (attackReq ? 2.6 : 0.3)) { const ang = Math.atan2(dx, dz); faceAng = ang; moving = true; hero.g.position.x += Math.sin(ang) * 8 * dt; hero.g.position.z += Math.cos(ang) * 8 * dt; }
-    else moveTo = null;
+    if (d > (targetMob ? 2.4 : 0.25)) { const ang = Math.atan2(dx, dz); faceAng = ang; moving = true; hero.g.position.x += Math.sin(ang) * 8 * dt; hero.g.position.z += Math.cos(ang) * 8 * dt; }
+    else { moveTo = null; if (!targetMob) marker.visible = false; }
   }
   hero.g.position.x = Math.max(-42, Math.min(42, hero.g.position.x)); hero.g.position.z = Math.max(-42, Math.min(42, hero.g.position.z));
   hero.g.rotation.y = faceAng;
@@ -211,7 +210,7 @@ function tick() {
     houseParts.wallMat.opacity += (tgt - houseParts.wallMat.opacity) * 0.15;
     houseParts.gable.material.opacity += (tgt - houseParts.gable.material.opacity) * 0.15;
     houseParts.gable.visible = houseParts.gable.material.opacity > 0.16;
-    document.getElementById("hint").textContent = insideHouse ? "You're inside the cottage — walk out through the door" : (matchMedia("(pointer:coarse)").matches ? "joystick to walk · ⚔ to attack · walk into the house" : "WASD walk · drag orbit · click a mob to attack · walk into the house");
+    document.getElementById("hint").textContent = insideHouse ? "You're inside the cottage — walk out through the door" : ("Tap to move · tap the Goblin to attack · walk into the house · pinch to zoom");
   }
 
   // attack
@@ -248,8 +247,10 @@ function tick() {
   for (const f of dmgFloat) f.life -= dt;
   dmgFloat = dmgFloat.filter(f => f.life > 0);
 
-  // camera follow
-  camState.tx += (hero.g.position.x - camState.tx) * 0.1; camState.tz += (hero.g.position.z - camState.tz) * 0.1;
+  // smooth zoom (pinch/wheel) -> recompute the ortho frustum
+  if (Math.abs(camState.dist - targetDist) > 0.01) { camState.dist += (targetDist - camState.dist) * 0.18; const asp = innerWidth / innerHeight; camera.left = -camState.dist * asp; camera.right = camState.dist * asp; camera.top = camState.dist; camera.bottom = -camState.dist; camera.updateProjectionMatrix(); }
+  // FIXED iso camera (no orbit) that follows the hero but STICKS to the play area (clamped)
+  const CLAMP = 20; camState.tx += (Math.max(-CLAMP, Math.min(CLAMP, hero.g.position.x)) - camState.tx) * 0.09; camState.tz += (Math.max(-CLAMP, Math.min(CLAMP, hero.g.position.z)) - camState.tz) * 0.09;
   const cx = camState.tx + Math.cos(camState.az) * Math.cos(camState.el) * camState.dist, cy = Math.sin(camState.el) * camState.dist, cz = camState.tz + Math.sin(camState.az) * Math.cos(camState.el) * camState.dist;
   camera.position.set(cx, cy + 3, cz); camera.lookAt(camState.tx, 2, camState.tz);
   sun.position.set(camState.tx + 24, 42, camState.tz + 18); sun.target.position.set(camState.tx, 0, camState.tz); sun.target.updateMatrixWorld();
