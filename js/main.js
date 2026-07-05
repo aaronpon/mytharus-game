@@ -3013,11 +3013,11 @@ const GE_CATS = [
 const geCatOf = (it) => (GE_CATS.find((c) => c.match(it)) || GE_CATS[0]); // which category an item belongs to
 function coinGraphic(n) { // RS-style: the pile grows with the amount (low-poly Imagen renders)
   n = Number(n) || 0;
-  if (n >= 1e6) return "img/ui/coins-heap.png?v=2";
-  if (n >= 1e5) return "img/ui/coins-stack.png?v=2";
-  if (n >= 1000) return "img/ui/coins-pile.png?v=2";
-  if (n >= 100) return "img/ui/coins-few.png?v=2";
-  return "img/ui/coin.png?v=2";
+  if (n >= 1e6) return "img/ui/coins-heap.png?v=3";
+  if (n >= 1e5) return "img/ui/coins-stack.png?v=3";
+  if (n >= 1000) return "img/ui/coins-pile.png?v=3";
+  if (n >= 100) return "img/ui/coins-few.png?v=3";
+  return "img/ui/coin.png?v=3";
 }
 function fmtGold(n) { // 999 -> "999", 1500 -> "1.5k", 1_100_000 -> "1.1m"
   n = Math.round(Number(n) || 0);
