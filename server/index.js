@@ -500,7 +500,14 @@ filterChildren(function (client, key, value, root) {
 filterChildren(function (client, key, value, root) {
   const me = root.players.get(client.sessionId);
   if (!me) return true;
-  return Math.abs(value.ax - me.x) <= VIEW_RADIUS && Math.abs(value.ay - me.y) <= VIEW_RADIUS; // mobs sync ax/ay anchors
+  // HYSTERESIS: enter the view at VIEW_RADIUS, leave at +8 — without it, mobs wandering across the
+  // boundary flap ADD/REMOVE and each re-ADD ships the full entity (measured: churn cost MORE than
+  // the culling saved). __vis is server-only per-viewer memory on the mob (not a schema field).
+  const vis = value.__vis || (value.__vis = {});
+  const d = Math.max(Math.abs(value.ax - me.x), Math.abs(value.ay - me.y)); // mobs sync ax/ay anchors
+  const now = d <= (vis[client.sessionId] ? VIEW_RADIUS + 8 : VIEW_RADIUS);
+  vis[client.sessionId] = now;
+  return now;
 })(State.prototype, "mobs");
 // (tombstones stay unfiltered: rare, tiny, and you want to run TO one from across the map)
 
