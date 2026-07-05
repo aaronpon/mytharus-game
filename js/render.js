@@ -1136,15 +1136,24 @@ export class Renderer {
       this.box(cx - 1.6 * z, cy - 14.4 * z, z, 3.2, "#2a2a2e", 0.5, true);  // iron pot on top
       this.box(cx - 1.6 * z, cy - 17.6 * z, z, 0.6, "#454549", 0.7, true);  // pot rim
       ctx.fillStyle = "rgba(220,235,255,0.16)"; ctx.beginPath(); ctx.ellipse(cx - 1.6 * z, cy - 18.2 * z, 3 * z, 1.2 * z, 0, 0, 7); ctx.fill(); // steam
-      const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 7 + gx);           // arched fire mouth low on the front
-      const mx = cx, my = cy - 3.4 * z, mr = 3.6 * z;
-      const glow = ctx.createRadialGradient(mx, my, 0, mx, my, 12 * z);
-      glow.addColorStop(0, `rgba(255,140,40,${0.6 * fl})`); glow.addColorStop(1, "rgba(255,140,40,0)");
-      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(mx, my, 12 * z, 0, 7); ctx.fill();
-      ctx.fillStyle = "#1a1410"; ctx.beginPath(); ctx.arc(mx, my - mr * 0.3, mr, Math.PI, 0); ctx.lineTo(mx + mr, my + mr); ctx.lineTo(mx - mr, my + mr); ctx.closePath(); ctx.fill(); // dark arched mouth
-      const flame = (h, w, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(mx, my - h * z * fl); ctx.lineTo(mx - w * z, my + mr * 0.8); ctx.lineTo(mx + w * z, my + mr * 0.8); ctx.closePath(); ctx.fill(); };
-      flame(7, 2.7, "#e0531f"); flame(4.8, 1.8, "#f0a02a"); flame(2.8, 0.95, "#f6d84a");   // layered flames
-      ctx.fillStyle = "#5a3a1c"; ctx.fillRect(mx - 2.5 * z, my + mr * 0.7, 5 * z, 1.1 * z); // burning logs
+      // arched fire mouth low on the front — the fire is CLIPPED inside it so flames never poke out
+      const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 7 + gx);
+      const mx = cx, my = cy - 4 * z, mw = 3.3 * z, mh = 5 * z;
+      const glow = ctx.createRadialGradient(mx, my, 0, mx, my, 11 * z);          // soft warm room glow
+      glow.addColorStop(0, `rgba(255,140,40,${0.5 * fl})`); glow.addColorStop(1, "rgba(255,140,40,0)");
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(mx, my, 11 * z, 0, 7); ctx.fill();
+      ctx.beginPath();                                                            // mouth outline (rounded top, flat bottom)
+      ctx.moveTo(mx - mw, my + mh * 0.55); ctx.lineTo(mx - mw, my);
+      ctx.arc(mx, my, mw, Math.PI, 0); ctx.lineTo(mx + mw, my + mh * 0.55); ctx.closePath();
+      ctx.fillStyle = "#160f0a"; ctx.fill();
+      ctx.save(); ctx.clip();                                                     // everything below stays inside the mouth
+      const grad = ctx.createLinearGradient(0, my + mh * 0.55, 0, my - mh * 0.6);
+      grad.addColorStop(0, "rgba(224,83,31,0.95)"); grad.addColorStop(1, "rgba(246,216,74,0.15)");
+      ctx.fillStyle = grad; ctx.fillRect(mx - mw, my - mh, mw * 2, mh * 1.7);     // fire bed
+      const tongue = (ox, h, w, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(mx + ox, my + mh * 0.4); ctx.quadraticCurveTo(mx + ox - w, my, mx + ox, my - h * fl); ctx.quadraticCurveTo(mx + ox + w, my, mx + ox, my + mh * 0.4); ctx.fill(); };
+      tongue(0, 4.4 * z, 1.7 * z, "#f0a02a"); tongue(-1.4 * z, 3 * z, 1.1 * z, "#f6d84a"); tongue(1.4 * z, 2.7 * z, 1 * z, "#f6d84a"); // rounded flame tongues
+      ctx.fillStyle = "#3a2410"; ctx.fillRect(mx - mw, my + mh * 0.36, mw * 2, 1.3 * z); // charred log at the base
+      ctx.restore();
       this.box(cx + 3 * z, cy - 15 * z, z, 9, "#7c5238", 0.7, true);        // brick chimney rising at the back
       this.box(cx + 3 * z, cy - 24 * z, z, 1, "#5a3a24", 0.85, true);       // chimney cap
       return;

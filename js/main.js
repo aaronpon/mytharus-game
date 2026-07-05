@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=131";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=131";
+import { Renderer } from "./render.js?v=132";
 import { Net } from "./net.js?v=127";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -2251,6 +2251,7 @@ async function connectAndPlay(detail) {
 }
 function renderWalletPicker() {
   if (!walletListEl) return;
+  if (isMobileClient()) { walletListEl.innerHTML = ""; return; } // mobile connects via the modal, not the inline list
   const list = [...eipWallets.values()];
   if (list.length <= 1) { walletListEl.innerHTML = ""; return; } // one wallet -> the button connects it directly
   const clean = (s) => String(s || "").replace(/[<>"]/g, "");
@@ -2282,6 +2283,7 @@ function deepLinkHtml() { // plain same-tab anchors: universal links must naviga
 // Connect button (instead of a dead end). Cleared again if a provider shows up late.
 function renderMobileWalletHelp() {
   if (!walletListEl) return;
+  if (isMobileClient()) { walletListEl.innerHTML = ""; return; } // mobile: the Connect-Wallet button opens the wallet modal (with deep-links); no inline list on the home page
   if (eipWallets.size || window.ethereum || !isMobileClient()) {
     if (walletListEl.dataset.mw) { delete walletListEl.dataset.mw; walletListEl.innerHTML = ""; }
     return;
@@ -3073,7 +3075,7 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
   const sideBtn = (s, lbl, bg) => `<button class="mk-act" data-side="${s}" style="flex:1;${geSide === s ? "background:" + bg : "opacity:.5"}">${lbl}</button>`;
   const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}" style="padding:5px 8px;font-size:12px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:4px;cursor:pointer">${lbl}</button>`;
   const obRow = (label, list, col) => (list && list.length)
-    ? `<div class="mk-sub" style="margin:1px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="use 🪙${o.price}" style="padding:3px 6px;font-size:11px;margin:1px 1px 0 0">${COIN}${geFmt(o.price)}<span style="opacity:.55"> ×${o.qty}</span></button>`).join("")}</div>`
+    ? `<div class="mk-sub" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:2px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="Match at ${fmtGold(o.price)} each — ${geFmt(o.qty)} available" style="display:inline-flex;align-items:center;gap:3px;padding:4px 8px;font-size:11px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:6px;cursor:pointer">${COIN}<b>${fmtGold(o.price)}</b><span style="opacity:.55">×${geFmt(o.qty)}</span></button>`).join("")}</div>`
     : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
   const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => COIN + geFmt(t.price)).join(", ")}</div>` : "";
   const bookHtml = `<div style="background:rgba(20,18,10,.5);border:1px solid #4a4026;border-radius:6px;padding:6px 7px;margin:8px 0"><div class="mk-sub" style="color:#f3c63a;margin-bottom:2px">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
