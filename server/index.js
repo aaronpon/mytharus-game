@@ -146,19 +146,26 @@ function mergeMutations(mut, { live = false, shrink = false } = {}) {
   }
   if (mut && !Array.isArray(mut)) {
     if (Array.isArray(mut.connections)) MAP_CONN = mut.connections; // restore the admin-defined map graph
+    // tombstones merge FIRST so the building/npc add-branches below can respect them
+    for (const r of (mut.removed || [])) {
+      const ex = REMOVED.find((x) => x.t === r.t && x.x === r.x && x.y === r.y);
+      if (ex) { if ((r.at || 0) > (ex.at || 0)) ex.at = r.at; continue; } // keep the NEWEST tombstone time
+      REMOVED.push({ ...r });
+      if (live) {
+        if (r.t === "npc" || r.t === "anpc") { WORLD.removeNpc(r.x, r.y); ev.push(["npcedit", { remove: true, x: r.x, y: r.y }]); }
+        else { WORLD.removeBuilding(r.x, r.y); ev.push(["buildingedit", { remove: true, x: r.x, y: r.y }]); }
+        if (r.t === "abld") BUILD_OVERRIDES = BUILD_OVERRIDES.filter((b) => !(b.x === r.x && b.y === r.y && !(b._at > (r.at || 0))));
+        if (r.t === "anpc") NPC_ADDED = NPC_ADDED.filter((n) => !(n.x === r.x && n.y === r.y && !(n._at > (r.at || 0))));
+      }
+    }
     for (const b0 of (mut.buildings || [])) if (!BUILD_OVERRIDES.some((x) => x.x === b0.x && x.y === b0.y)) {
+      if (!((b0._at || 0) > tombAt("abld", b0.x, b0.y))) continue; // tombstoned: this copy was REMOVED after it was placed — never resurrect it
       const b = normBld(b0);
       BUILD_OVERRIDES.push({ ...b });
       if (live && !WORLD.houses.some((h) => h.x === b.x && h.y === b.y)) { WORLD.addBuilding(b); ev.push(["buildingedit", b]); } // houses guard: never stack a duplicate at the same anchor
     }
-    for (const r of (mut.removed || [])) if (!REMOVED.some((x) => x.t === r.t && x.x === r.x && x.y === r.y)) {
-      REMOVED.push({ ...r });
-      if (live) {
-        if (r.t === "npc") { WORLD.removeNpc(r.x, r.y); ev.push(["npcedit", { remove: true, x: r.x, y: r.y }]); }
-        else { WORLD.removeBuilding(r.x, r.y); ev.push(["buildingedit", { remove: true, x: r.x, y: r.y }]); }
-      }
-    }
     for (const n of (mut.npcs || [])) if (!NPC_ADDED.some((x) => x.x === n.x && x.y === n.y)) {
+      if (!((n._at || 0) > tombAt("anpc", n.x, n.y))) continue; // tombstoned admin NPC stays removed
       NPC_ADDED.push({ ...n });
       if (live) { WORLD.addNpc(n.x, n.y, n.key); ev.push(["npcedit", { add: true, x: n.x, y: n.y, key: n.key }]); }
     }
@@ -182,15 +189,27 @@ TILE_OVERRIDES = BAKED.tiles.map((o) => ({ ...o }));
 BUILD_OVERRIDES = BAKED.buildings.map((o) => ({ ...o }));
 REMOVED = BAKED.removed.map((o) => ({ ...o }));
 NPC_ADDED = BAKED.npcs.map((o) => ({ ...o }));
-function reconcileNpcs() { // removals win over same-tile additions (heals stale add+remove conflicts)
-  NPC_ADDED = NPC_ADDED.filter((n) => !REMOVED.some((r) => r.t === "npc" && r.x === n.x && r.y === n.y));
+function reconcileNpcs() { // removals win over same-tile additions (heals stale add+remove conflicts); anpc tombstones respect a NEWER re-placement
+  NPC_ADDED = NPC_ADDED.filter((n) => !REMOVED.some((r) => (r.t === "npc" || (r.t === "anpc" && !(n._at > (r.at || 0)))) && r.x === n.x && r.y === n.y));
 }
+// Tombstones for ADMIN-placed buildings/NPCs (t:"abld"/"anpc" with a timestamp). Removing an
+// admin building used to be encoded only as ABSENCE from the arrays — so the removal's own
+// persistOverrides pre-save merge saw the building still in the DB copy and re-added it (the
+// server log showed the same apothecary "removed" 12 times). A tombstone survives every merge;
+// re-placing at the same spot later wins because the new entry's _at is newer than the tombstone.
+const tombAt = (t, x, y) => { const r = REMOVED.find((k) => k.t === t && k.x === x && k.y === y); return r ? (r.at || 0) : -1; };
+const setTomb = (t, x, y) => { const r = REMOVED.find((k) => k.t === t && k.x === x && k.y === y); if (r) r.at = Date.now(); else REMOVED.push({ t, x, y, at: Date.now() }); };
 const normBld = (b) => ({ ...b, foot: BUILD_FOOT[b.model] || b.foot || 3 }); // footprint follows the MODEL — stored entries keep whatever foot was current when placed (a moved temple carried foot=4 after the 5x5 redesign)
 function applyWorldOverrides() {
   reconcileNpcs(); // a baked add+remove at the same tile must resolve to REMOVED (was re-adding Doran in the Wilderness)
   BUILD_OVERRIDES = BUILD_OVERRIDES.map(normBld).filter((b, i, a) => a.findIndex((o) => o.x === b.x && o.y === b.y) === i); // normalise + dedupe by anchor
   for (const b of BUILD_OVERRIDES) WORLD.addBuilding(b);
-  for (const r of REMOVED) { if (r.t === "npc") WORLD.removeNpc(r.x, r.y); else WORLD.removeBuilding(r.x, r.y); } // re-apply core deletions
+  for (const r of REMOVED) {
+    if (r.t === "npc") WORLD.removeNpc(r.x, r.y);
+    else if (r.t === "anpc") { if (!NPC_ADDED.some((n) => n.x === r.x && n.y === r.y && n._at > (r.at || 0))) WORLD.removeNpc(r.x, r.y); }
+    else if (r.t === "abld") { if (!BUILD_OVERRIDES.some((b) => b.x === r.x && b.y === r.y && b._at > (r.at || 0))) WORLD.removeBuilding(r.x, r.y); }
+    else WORLD.removeBuilding(r.x, r.y);
+  } // re-apply deletions (core unconditional; admin tombstones lose to a NEWER re-placement)
   for (const n of NPC_ADDED) WORLD.addNpc(n.x, n.y, n.key); // re-place admin NPCs
   for (const o of TILE_OVERRIDES) applyOverride(o); // tile paints LAST so they win over building aprons / door-path dirt
   console.log(`world: baked ${BAKED.tiles.length} tiles + DB-merged -> ${TILE_OVERRIDES.length}t/${BUILD_OVERRIDES.length}b/${REMOVED.length}r/${NPC_ADDED.length}n`);
@@ -1172,7 +1191,7 @@ class MytharusRoom extends Room {
       if (m.remove) {
         const rb = WORLD.removeBuilding(x, y); // ANY building — core town buildings included
         if (!rb) return rej("remove-miss");
-        if (rb.admin) BUILD_OVERRIDES = BUILD_OVERRIDES.filter((b) => !(rb.x === b.x && rb.y === b.y)); // just un-place it
+        if (rb.admin) { BUILD_OVERRIDES = BUILD_OVERRIDES.filter((b) => !(rb.x === b.x && rb.y === b.y)); setTomb("abld", rb.x, rb.y); } // un-place + TOMBSTONE (absence alone gets resurrected by merges)
         else REMOVED.push({ t: "bld", x: rb.x, y: rb.y });                       // record core-building deletion so it stays gone across restarts
         persistOverrides();
         this.broadcast("buildingedit", { remove: true, x, y });
@@ -1204,6 +1223,7 @@ class MytharusRoom extends Room {
         const before = NPC_ADDED.length;
         NPC_ADDED = NPC_ADDED.filter((a) => a.x !== n.x || a.y !== n.y);
         if (NPC_ADDED.length === before) REMOVED.push({ t: "npc", x: n.x, y: n.y });
+        else setTomb("anpc", n.x, n.y); // admin-placed: tombstone so a merge can't resurrect it
         persistOverrides();
         this.broadcast("npcedit", { remove: true, x: n.x, y: n.y });
         return;
