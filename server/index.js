@@ -1386,7 +1386,19 @@ class MytharusRoom extends Room {
         const nx = x !== null ? x : p.x, ny = y !== null ? y : p.y;
         const now = Date.now(), last = this.lastMove.get(client.sessionId);
         let fx = nx, fy = ny;
-        if (last) {
+        // Interiors report interior-LOCAL coords, so entering/leaving a building is a legitimate
+        // coordinate DISCONTINUITY the anti-teleport clamp must not fight — it used to drag the
+        // server position toward (4,1) at 12 tiles/s, so standing at the nave altar the server
+        // still thought you were outside and pray_altar/stove proximity silently failed forever.
+        // Entry jump is only accepted INTO the small interior box (≤16), and the exit jump only
+        // lands within 4 tiles of the remembered door — neither is a free teleport.
+        const insideFlag = typeof m.inside === "boolean" ? m.inside : p.inside;
+        let doorJump = false;
+        if (insideFlag !== p.inside) {
+          if (insideFlag && nx >= 0 && nx <= 16 && ny >= 0 && ny <= 16) { p._doorX = p.x; p._doorY = p.y; doorJump = true; }
+          else if (!insideFlag) { const dx0 = typeof p._doorX === "number" ? p._doorX : nx, dy0 = typeof p._doorY === "number" ? p._doorY : ny; fx = Math.max(dx0 - 4, Math.min(dx0 + 4, nx)); fy = Math.max(dy0 - 4, Math.min(dy0 + 4, ny)); doorJump = true; }
+        }
+        if (last && !doorJump) {
           const dt = Math.min(1, Math.max(0.02, (now - last.t) / 1000));
           const maxD = 12 * dt + 2; // ~12 tiles/s (generous vs. mounted walking) + slack
           const dist = Math.hypot(nx - last.x, ny - last.y);
@@ -1397,7 +1409,8 @@ class MytharusRoom extends Room {
         // packet flood can't stack the slack — this is the real per-second speed limit.
         let wt = (last && last.wt) || now, wd = (last && last.wd) || 0;
         if (now - wt >= 1000) { wt = now; wd = 0; } // roll the window
-        if (last) {
+        if (doorJump) { wt = now; wd = 0; } // a door transition resets the speed window (the jump isn't running)
+        if (last && !doorJump) {
           const step0 = Math.hypot(fx - last.x, fy - last.y);
           if (wd + step0 > MOVE_MAX_PER_SEC) { const rem = Math.max(0, MOVE_MAX_PER_SEC - wd), s2 = step0 > 0 ? rem / step0 : 0; fx = last.x + (fx - last.x) * s2; fy = last.y + (fy - last.y) * s2; }
         }
