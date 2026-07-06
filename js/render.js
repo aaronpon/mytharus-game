@@ -2651,7 +2651,7 @@ export class Renderer {
   // tutorial guide NPC — robed elder with a staff, name label + a quest "!" bubble
   _npc(cx, cy, z, npc, env) {
     const ctx = this.ctx;
-    const by = cy - Math.sin((this._now || 0) * 1.6 + cx * 0.1) * 0.8 * z; // faint idle sway (alive, not a statue)
+    const by = cy - Math.sin((this._now || 0) * 1.6 + (npc.x + npc.y) * 0.7) * 0.8 * z; // faint idle sway; phase from WORLD pos (not screen cx) so it doesn't jump as the camera scrolls
     // render EXACTLY like a player (same body/limbs), in this NPC's colours
     const look = npc.look || { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" };
     const pl = {
