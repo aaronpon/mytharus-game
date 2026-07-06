@@ -25,7 +25,7 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
 // on the door-front tile passes UNDER the awning instead of over it. Buildings with one use the
 // no-awning building sprite + this overlay.
 const CANOPY_SPR = {};
-for (const model of ["store", "apothecary"]) {
+for (const model of ["apothecary"]) { // store canopy removed per user; apothecary keeps its awning
   const rec = { img: new Image(), ready: false };
   rec.img.onload = () => { rec.ready = true; };
   rec.img.src = `img/buildings/canopy-${model}.png?v=1`;
