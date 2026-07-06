@@ -98,6 +98,52 @@ the right wall while keeping everything else identical.
   stays procedural — it needs the dollhouse cutaway to reveal the interior. Shops
   open a separate interior scene, so flat exteriors are fine for them.
 
+## Character armour as textured cubes (helmet method — reproducible)
+
+The player is an **animated per-facing procedural voxel**, so you can NOT paste flat
+AI images on it (they morph as it turns). Per-direction Gemini calls AND one-shot
+turnaround sheets both fail to give clean cube geometry at the game's exact iso angles
+(front≠right, a side protrudes). **Solution that works: keep the geometry procedural
+(a real cube) and use Gemini only for the flat FACE TILES, then texture-map them.**
+This is geometrically perfect from every facing, tier-recolourable, and cheap.
+
+Step by step (as done for the helmet, `js/render.js`):
+
+1. **Reference (optional):** render the existing procedural part isolated to see the
+   angle/size — `r._player(cx,cy,z,pl)` with `pl={appearance:DEFAULT_LOOK, helmetTier,
+   bodyTier, legsTier, facing, moving:false, animT:0}` on a transparent canvas.
+2. **Generate flat FACE TILES with Gemini** (text-to-image, one per cube face):
+   front / side / top / back. Prompt each as a *flat straight-on square tile*: "Flat
+   STRAIGHT-ON square game texture tile (NO perspective, viewed dead-on), fills the
+   entire frame edge to edge, low-poly stylized RPG. Brushed steel with a thin GOLD
+   border frame and gold corner rivets." + the per-face bit (front = "a large bold
+   dark T-shaped visor slit + a small blue gem"; top = "a small engraved sun emblem";
+   back = "a central seam ridge + emblem"; side = "plain steel + a couple of rivets").
+   Center-crop to square, resize 128², save `img/char/helm-t{tier}-{face}.png`.
+3. **Tier variants** = Gemini image-to-image RECOLOUR of the steel tiles: feed a tile +
+   "Recolour the METAL to warm reddish-brown BRONZE / plain dark grey IRON — keep the
+   EXACT design, gold trim, rivets, visor and gem, only change the base metal." Gives
+   identical design across tiers. (tier 1 bronze, 2 iron, 3 steel.) Script pattern is
+   in the git history of `img/char/` (gen-tiers.py in /tmp at the time).
+4. **Map onto a real cube** in `_helmetCube(cx,by,z,facing,tier)`:
+   - compute the iso cube corners exactly like `box()` (Tt/Rt/Bt/Lt top, B_/R_/L_ base)
+     with `s`=footprint scale, `H`=height, `cy=by-15z`. Helmet is tuned to `s=0.36,
+     H=10.4` (small + tall, head-sized).
+   - `_texQuad(img, tl,tr,br,bl)` affine-maps a square tile onto a face parallelogram
+     (image (0,0)→tl, (w,0)→tr, (0,h)→bl; clip to the quad). Texture TOP + the two
+     visible side faces.
+   - facing 0/2 turn the **front** (visored) tile toward the camera; 1/3 show the
+     **back** tile. `HELM_TEX[tier][face]`, gated on `helmTexReady(tier)`.
+5. **Gate in `_player`:** `if (helmetTier>0 && helmTexReady(tier)) _helmetCube(...); else`
+   fall back to the old procedural head+`_helmet`. So it degrades gracefully while tiles
+   load and for tiers without art.
+6. Deploy: bump the `?v=` on the tile URLs + render.js/main.js cache-busts, `cp` tiles to
+   `mytharus-web/img/char/`, verify, commit.
+
+Reuse for **body/legs**: same recipe — generate face tiles, add a `_bodyCube`/`_legsCube`
+that boxes the torso/legs and `_texQuad`s the tiles, gate per tier. Keep the metal +
+gold-trim palette identical to the helmet so the suit matches.
+
 ## Interiors & furniture (research)
 
 Interiors (`makeInterior` in `world.js`) are **walk-in scenes**, not billboards: the
