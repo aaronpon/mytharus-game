@@ -41,11 +41,15 @@ for (const type of Object.keys(FURN_DEF)) {
 }
 // AI helmet FACE textures — mapped onto a real procedural cube so the helmet is a genuine
 // cube (clean, geometrically consistent from every facing), with Gemini-quality face art.
-const HELM_TEX = {}; let helmTexN = 0;
-for (const f of ["front", "side", "top", "back"]) {
-  const img = new Image(); img.onload = () => { helmTexN++; }; img.src = `img/char/helm-${f}.png?v=2`; HELM_TEX[f] = img;
+// per tier: 1 bronze, 2 iron, 3 steel — each { front, side, top, back }
+const HELM_TEX = {}; const helmTexN = { 1: 0, 2: 0, 3: 0 };
+for (const tier of [1, 2, 3]) {
+  HELM_TEX[tier] = {};
+  for (const f of ["front", "side", "top", "back"]) {
+    const img = new Image(); img.onload = () => { helmTexN[tier]++; }; img.src = `img/char/helm-t${tier}-${f}.png?v=1`; HELM_TEX[tier][f] = img;
+  }
 }
-const helmTexReady = () => helmTexN >= 4;
+const helmTexReady = (tier) => (helmTexN[tier] || 0) >= 4;
 
 // AI interior surface textures (floor planks + plaster/timber walls), replace the procedural
 // texel floor + flat wall face when inside.
@@ -984,16 +988,16 @@ export class Renderer {
   }
   // helmet drawn as a REAL cube with AI face textures — a genuine cube, identical from every
   // facing (no morphing). facing 0/2 turn the visored FRONT toward the camera; 1/3 show the BACK.
-  _helmetCube(cx, by, z, facing) {
-    const ctx = this.ctx, s = 0.36, H = 10.4;
+  _helmetCube(cx, by, z, facing, tier) {
+    const ctx = this.ctx, s = 0.36, H = 10.4, T = HELM_TEX[tier] || HELM_TEX[3];
     const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z, cy = by - 15 * z;
     const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
     const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
     const frontOnRight = facing === 2 || facing === 1;
-    const faceCam = (facing === 0 || facing === 2) ? HELM_TEX.front : HELM_TEX.back;
-    this._texQuad(HELM_TEX.top, Lt, Tt, Rt, Bt);                        // top face (diamond)
-    if (frontOnRight) { this._texQuad(HELM_TEX.side, Lt, Bt, B_, L_); this._texQuad(faceCam, Bt, Rt, R_, B_); }
-    else              { this._texQuad(faceCam, Lt, Bt, B_, L_); this._texQuad(HELM_TEX.side, Bt, Rt, R_, B_); }
+    const faceCam = (facing === 0 || facing === 2) ? T.front : T.back;
+    this._texQuad(T.top, Lt, Tt, Rt, Bt);                              // top face (diamond)
+    if (frontOnRight) { this._texQuad(T.side, Lt, Bt, B_, L_); this._texQuad(faceCam, Bt, Rt, R_, B_); }
+    else              { this._texQuad(faceCam, Lt, Bt, B_, L_); this._texQuad(T.side, Bt, Rt, R_, B_); }
     ctx.strokeStyle = "rgba(18,20,26,0.45)"; ctx.lineWidth = Math.max(1, z * 0.4);            // crisp edges
     ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.closePath(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(Bt[0], Bt[1]); ctx.lineTo(B_[0], B_[1]); ctx.stroke();
@@ -2040,8 +2044,8 @@ export class Renderer {
     this.box(cx + ax + fx, by - 2 * z + rightBob, z, 10, armCol, 0.12, true);                          // right sleeve
     if (pl.bodyTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
-    if (pl.helmetTier > 0 && helmTexReady()) {
-      this._helmetCube(cx, by, z, pl.facing);                 // AI-textured CUBE helmet (a real cube; covers head/face/hair)
+    if (pl.helmetTier > 0 && helmTexReady(pl.helmetTier)) {
+      this._helmetCube(cx, by, z, pl.facing, pl.helmetTier);  // AI-textured CUBE helmet (a real cube; covers head/face/hair)
     } else {
       this.box(cx, by - 16 * z, z, 7, pl.helmetTier > 0 ? (GEAR_PAL[pl.helmetTier] || GEAR_PAL[2])[0] : skin, 0.34, true); // head — metal under a helmet so no skin shows around the dome
       if (!(pl.helmetTier > 0)) this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair); // a helmet covers the hair
