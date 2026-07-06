@@ -1791,9 +1791,7 @@ function update(dt) {
   env.inside = inside;
   env.now = performance.now() / 1000;
   if (inside) env.ambient = { r: 0, g: 0, b: 0, a: 0 }; // no day/night tint indoors
-  // Blood Moon surge (server event): red scene tint while live, cleared at `until` (fades out over the last 2s)
-  if (bloodMoonUntil > 0 && Date.now() >= bloodMoonUntil) { bloodMoonUntil = 0; flash("🌙 The Blood Moon wanes…"); }
-  env.bloodMoon = bloodMoonUntil > Date.now() ? Math.min(1, (bloodMoonUntil - Date.now()) / 2000) : 0;
+  env.bloodMoon = 0; // Blood Moon feature removed (renderer tint path kept inert)
 
   // multiplayer: DEAD-RECKONING. Instead of streaming our position ~10x/sec, we send our movement
   // INTENT (position + velocity) only when it changes (start/turn/stop) + a slow keepalive WHILE
@@ -3305,15 +3303,8 @@ net.onMobKill = (m) => { // server confirmed a kill -> feedback only (loot + XP 
   if (questHook) questHook("kill", { mob: m.type });
   updateHud();
 };
-// room-wide world events (server broadcast "event"): currently {kind:"bloodmoon", until:<ms epoch>}.
-// PURE presentation — the server owns the surge spawns/XP/drops; we only tint the scene + banner it.
-let bloodMoonUntil = 0;
-net.onEvent = (m) => {
-  if (!m || m.kind !== "bloodmoon") return; // unknown kinds: ignore (forward-compatible)
-  const until = +m.until || 0;
-  if (until > Date.now()) { if (!(bloodMoonUntil > Date.now())) toast("🌙 Blood Moon — the horde surges!"); bloodMoonUntil = until; }
-  else bloodMoonUntil = 0; // a past/zero `until` clears an active surge (server can cancel early)
-};
+// room-wide world events (server broadcast "event"): none currently (Blood Moon removed); ignore unknown kinds
+net.onEvent = () => {};
 net.onLeaderboard = (rows) => renderLeaderboard(rows);
 net.onSpin = (m) => { if (!m) return; if (m.ok) { playSfx("levelup"); toast(`🎰 You won $${m.prize}!`); } else flash(m.msg || "No spin available"); };
 net.onGathered = (m) => { // server confirmed a gather -> show the real yield as floats

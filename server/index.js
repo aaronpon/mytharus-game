@@ -42,10 +42,7 @@ const FIRE_MOBS = new Set(["demon", "dragon", "imp", "obsidian"]);
 // Elite variants (feature A): chance a non-boss, non-passive spawn rolls elite (hp x2.5, dmg x1.5,
 // XP x3, drops rolled x2). MYTHARUS_ELITE_RATE overrides for tests (=1 forces every eligible spawn).
 const ELITE_RATE_ENV = process.env.MYTHARUS_ELITE_RATE !== undefined ? Number(process.env.MYTHARUS_ELITE_RATE) : null;
-const ELITE_RATE = 0.05, ELITE_RATE_SURGE = 0.15; // base roll; Blood Moon surges roll hotter
-// Blood Moon surge (feature C): per dangerous room, every 25-35min a 120s surge. Env knobs for tests.
-const SURGE_EVERY_MS = Number(process.env.MYTHARUS_SURGE_MS) || 0;          // 0 = live schedule (25-35min random)
-const SURGE_LEN_MS = Number(process.env.MYTHARUS_SURGE_DURATION_MS) || 120000; // surge duration (tests shrink it)
+const ELITE_RATE = 0.05; // elite spawn roll
 
 const WORLD_SEED = 1337;
 // Test-only server hooks (e.g. the `mobhit` self-damage hook used to force a death in the suite).
@@ -816,15 +813,14 @@ class MytharusRoom extends Room {
         const def = MOB_TYPES[mob.type] || MOB_TYPES.wolf;
         const type = mob.type;
         const wasElite = !!mob.elite; // capture BEFORE the delete (feature A: XP x3, drops rolled x2)
-        const ai = this.mobAI.get(key); // server-only AI entry: noRespawn (summons/surge mobs), owner
-        const surging = this.surgeUntil > Date.now(); // Blood Moon (feature C): +50% XP + 1 extra drop roll
+        const ai = this.mobAI.get(key); // server-only AI entry: noRespawn (summons), owner
         this.state.mobs.delete(key);
         this.mobAI.delete(key);
         const acct = this.accts.get(client.sessionId);
         const meatN = def.meat > 0 ? (Math.random() < 0.3 ? 2 : 1) : 0; // 1-2 meat per kill (70/30)
         const drops = []; // per-mob loot table (server-rolled: js/mobtypes.js drops[{id,n:[min,max],p}])
         // elites roll the whole table TWICE; a Blood Moon kill is guaranteed one EXTRA roll of it
-        const dropRolls = (wasElite ? 2 : 1) + (surging ? 1 : 0);
+        const dropRolls = wasElite ? 2 : 1;
         if (Array.isArray(def.drops)) for (let roll = 0; roll < dropRolls; roll++) for (const d of def.drops) {
           if (!d || !Array.isArray(d.n) || Math.random() >= d.p) continue;
           const n = (d.n[0] | 0) + Math.floor(Math.random() * ((d.n[1] | 0) - (d.n[0] | 0) + 1));
@@ -836,7 +832,6 @@ class MytharusRoom extends Room {
           for (const d of drops) econ.give(acct, d.id, d.n); // rolled loot-table drops
           let xp = mobKillXp(type, def.hp); // XP per kill from server/balance.js (xpPerHp rate, or a per-mob override)
           if (wasElite) xp *= 3;                       // Elite variant: x3 Combat XP
-          if (surging) xp = Math.round(xp * 1.5);      // Blood Moon: +50% Combat XP
           econ.grantXp(acct, "combat", xp);
           // Bestiary (feature B): count the kill; newly crossed milestones pay coins+XP exactly once
           const best = econ.bestiaryKill(acct, type, !!def.boss);
@@ -849,7 +844,7 @@ class MytharusRoom extends Room {
         }
         client.send("mobkill", { type, elite: wasElite, meat: meatN, bones: 1, drops });
         // keep the population stable (bosses respawn on their own slow clock) — but NEVER respawn a
-        // necromancer's summon or a Blood Moon surge mob (they're extras, not part of the base table)
+        // necromancer's summon (an extra, not part of the base table)
         const hb = ai && ai.hb; // respawn INSIDE the dead mob's home arm on the surface room
         if (!(ai && ai.noRespawn)) this.clock.setTimeout(() => this.spawnServerMob(type, hb ? hb.y0 + 1 : null, hb ? hb.y1 - 1 : null, hb ? hb.x0 + 1 : null, hb ? hb.x1 - 1 : null), def.respawnMs || 8000);
       }
@@ -1488,23 +1483,18 @@ class MytharusRoom extends Room {
 
     // ---- spawn THIS piece's biome mobs + run its AI loop ----
     // (MYTHARUS_NO_MOBS lets the deterministic player/economy tests opt out)
-    this.surgeUntil = 0;          // Blood Moon (feature C): >now while a surge is live (XP/drop/elite bonuses key off it)
-    this.baseSpawnTable = null;   // this room's base spawn table (the surge spawns +50% of it)
     if (!process.env.MYTHARUS_NO_MOBS) {
       if (this.mapId === "cave") {                               // the mine: bats + slimes in the dark (spawned away from the entrance pocket)
         const table = BIOME_SPAWN.cave || {};
-        this.baseSpawnTable = table;
         for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
       } else if (this.mapId === "volcano") {                     // dedicated combat arena: demons/giants/golems + a dragon
         const lava = BIOME_SPAWN.lava || {};
-        this.baseSpawnTable = { ...lava, dragon: 1, imp: 2 };    // (obsidian is a boss — surges never duplicate bosses)
         for (const type in lava) for (let i = 0; i < lava[type]; i++) this.spawnServerMob(type);
         this.spawnServerMob("dragon");
         for (let i = 0; i < 2; i++) this.spawnServerMob("imp");  // expansion: skittering imps ...
         this.spawnServerMob("obsidian");                         // ... + the Obsidian Golem boss
       } else if (this.world.isDeep) {                            // deeper chained maps: escalating tier table
         const table = BIOME_SPAWN[this.world.deepKind + this.world.deepLevel] || {};
-        this.baseSpawnTable = table;
         for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
       } else if (this.mapId === "surface") {
         // ONE room, five arms: seed each arm's biome table INSIDE its own band (spawnServerMob
@@ -1515,8 +1505,6 @@ class MytharusRoom extends Room {
           const t = BIOME_SPAWN[pieceBiome(cell)] || {}, b = mapBounds(cell);
           for (const type in t) for (let i = 0; i < t[type]; i++) this.spawnServerMob(type, b.y0 + 1, b.y1 - 1, b.x0 + 1, b.x1 - 1);
         }
-        this.baseSpawnTable = BIOME_SPAWN.wilderness || {}; // Blood Moon surges only raid the wilderness arm
-        this.surgeBounds = mapBounds("1_0");
         if (this.world.farm) { const fm = this.world.farm;
           for (let i = 0; i < 2; i++) this.spawnServerMob("cow", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
           for (let i = 0; i < 4; i++) this.spawnServerMob("chicken", fm.y0 + 1, fm.y1 - 1, fm.x0 + 1, fm.x1 - 1);
@@ -1524,7 +1512,6 @@ class MytharusRoom extends Room {
       } else {
         const biome = pieceBiome(this.mapId);
         const table = BIOME_SPAWN[biome] || {};
-        this.baseSpawnTable = table;
         for (const type in table) for (let i = 0; i < table[type]; i++) this.spawnServerMob(type);
         if (this.mapId === "1_1" && this.world.farm) { // pen a few animals INSIDE Maren's fenced farm (the fence keeps them in)
           const fm = this.world.farm;
@@ -1538,45 +1525,13 @@ class MytharusRoom extends Room {
       this.mobCap = Math.max(24, this.state.mobs.size * 2 + 12);
       this.setSimulationInterval((deltaMs) => this.updateMobs(deltaMs / 1000), 66); // ~15 Hz
 
-      // ---- Blood Moon surge (feature C) — dangerous rooms only: the Wilderness surface arm, the
-      // deep wild/desert/snow/grass chains, and the volcano. Every 25-35min (MYTHARUS_SURGE_MS overrides for
-      // tests) a SURGE_LEN_MS surge spawns +50% of the base table (tagged surge: removed on death or
-      // when it ends, never respawned), elites roll 15%, kills pay +50% XP + one extra drop roll.
-      const surgeEligible = this.mapId === "volcano" || this.mapId === "surface"
-        || (this.world.isDeep && /^(wild|desert|snow|grass)$/.test(this.world.deepKind || ""))
-        || (!this.world.isDeep && this.mapId !== "cave" && pieceBiome(this.mapId) === "wilderness");
-      if (surgeEligible && this.baseSpawnTable) {
-        const nextDelay = () => SURGE_EVERY_MS > 0 ? SURGE_EVERY_MS : (25 + Math.random() * 10) * 60000;
-        const startSurge = () => {
-          if (this.state.players.size === 0) { this.clock.setTimeout(startSurge, nextDelay()); return; } // no-op in an empty room — reschedule
-          const until = Date.now() + SURGE_LEN_MS;
-          this.surgeUntil = until;
-          for (const type in this.baseSpawnTable) {
-            const def = MOB_TYPES[type];
-            if (!def || def.boss) continue;                                  // never conjure a second boss
-            const extra = Math.round(this.baseSpawnTable[type] * 0.5);       // +50% of the base population
-            const sb = this.surgeBounds; // surface room: surge mobs stay in the wilderness band
-            for (let i = 0; i < extra; i++) this.spawnServerMob(type, sb ? sb.y0 + 1 : null, sb ? sb.y1 - 1 : null, sb ? sb.x0 + 1 : null, sb ? sb.x1 - 1 : null, { surge: true, noRespawn: true });
-          }
-          this.broadcast("event", { kind: "bloodmoon", until });             // client: red sky tint + banner until `until`
-          this.clock.setTimeout(() => {                                      // surge over: sweep the tagged extras
-            this.surgeUntil = 0;
-            const sweep = [];
-            this.mobAI.forEach((a, k) => { if (a.surge) sweep.push(k); });
-            for (const k of sweep) { this.state.mobs.delete(k); this.mobAI.delete(k); }
-            this.broadcast("event", { kind: "bloodmoon", until: 0 });        // explicit all-clear (population is back to baseline)
-            this.clock.setTimeout(startSurge, nextDelay());
-          }, SURGE_LEN_MS);
-        };
-        this.clock.setTimeout(startSurge, nextDelay());
-      }
     }
   }
 
   // place one mob on a free, non-solid tile inside THIS room's piece (optionally within a
   // y sub-range, e.g. the lava pit), away from the town spawn. Returns the mob id (or null).
   // opts (server-only, tracked on the mobAI entry): owner (the summoner's mob id — necromancer
-  // summons), noRespawn (summons + Blood Moon extras die for good), surge (swept when the surge ends).
+  // summons), noRespawn (summons die for good).
   spawnServerMob(type, yMin, yMax, xMin, xMax, opts) {
     const def = MOB_TYPES[type];
     if (!def) return null;
@@ -1596,15 +1551,15 @@ class MytharusRoom extends Room {
       mob.type = type; mob.x = x; mob.y = y; mob.ax = x; mob.ay = y; mob.vx = 0; mob.vy = 0; mob.facing = 0; mob.hp = def.hp; mob.maxHp = def.hp; mob.moving = false;
       mob.elite = false;
       // Elite variant roll (feature A): non-boss, non-passive spawns only. hp x2.5 here; dmg x1.5 /
-      // XP x3 / double drop rolls are applied at runtime off the flag. Blood Moon surges roll hotter.
+      // XP x3 / double drop rolls are applied at runtime off the flag..
       if (!def.boss && !def.passive) {
-        const rate = ELITE_RATE_ENV != null ? ELITE_RATE_ENV : (this.surgeUntil > Date.now() ? ELITE_RATE_SURGE : ELITE_RATE);
+        const rate = ELITE_RATE_ENV != null ? ELITE_RATE_ENV : ELITE_RATE;
         if (Math.random() < rate) { mob.elite = true; mob.hp = mob.maxHp = Math.round(def.hp * 2.5); }
       }
       const id = String(this.mobSeq++);
       this.state.mobs.set(id, mob);
       const hb = this.mapId === "surface" ? mapBounds(mapIdAt(x, y)) : null; // surface room: the mob's HOME arm — it wanders/chases/respawns only inside it
-      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0.8 + Math.random() * 0.7, owner: o.owner || null, noRespawn: !!o.noRespawn, surge: !!o.surge, hb }); // brief initial bite cooldown so a just-spawned mob can't insta-hit
+      this.mobAI.set(id, { wt: Math.random() * 3, wd: Math.random() * Math.PI * 2, at: 0.8 + Math.random() * 0.7, owner: o.owner || null, noRespawn: !!o.noRespawn, hb }); // brief initial bite cooldown so a just-spawned mob can't insta-hit
       return id;
     }
     return null;
@@ -1672,7 +1627,7 @@ class MytharusRoom extends Room {
               const sid = this.spawnServerMob(def.summons,
                 Math.max(this.by0, sy - 2), Math.min(this.by1 - 1, sy + 2),
                 Math.max(this.bx0, sx - 2), Math.min(this.bx1 - 1, sx + 2),
-                { owner: key, noRespawn: true, surge: ai.surge }); // a surge-necro's summons sweep with the surge too
+                { owner: key, noRespawn: true }); // summons never respawn on their own
               if (sid != null) {
                 summoned = true;
                 this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: "", blood: def.blood, dmg: 0, ranged: true, summon: true }); // cast flash, no damage
@@ -1828,7 +1783,6 @@ class MytharusRoom extends Room {
     p._mobGraceUntil = Date.now() + MOB_ENTRY_GRACE; // mobs ignore you for a moment so they don't pounce the instant you arrive on a map
     this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); // seed anti-teleport tracker
     client.send("market", { listings: viewListings(MARKET) }); // current (global) marketplace
-    if (this.surgeUntil > Date.now()) client.send("event", { kind: "bloodmoon", until: this.surgeUntil }); // joined mid-surge -> tint the sky now
   }
 
   async onLeave(client, consented) {
