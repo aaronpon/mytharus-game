@@ -108,8 +108,12 @@ let WORLD_EDIT_V = Date.now(); // boot-unique base (not 1): a client from a PREV
 function persistOverrides() {
   WORLD_EDIT_V++;
   lastLocalEditAt = Date.now();
+  const pendingConn = MAP_CONN; // capture the just-edited map-link graph NOW: the pre-save merge below
+                                // reloads the DB and (mergeMutations line ~148) reverts MAP_CONN to the
+                                // stale DB copy, which was silently dropping map-link edits before the save.
   persistChain = persistChain.then(async () => {
     try { const w = await store.loadWorld(WORLD_SEED); const ev = mergeMutations(w && w.mutations, { live: true, shrink: true }); for (const r of ROOMS) if (r.world === WORLD) for (const [t, o] of ev) r.broadcast(t, o); } catch {} // shrink here too: NEVER save a stale copy that resurrects a building removed on the other world
+    MAP_CONN = pendingConn; // connections have no last-write-wins merge; keep OUR fresh edit so it persists
     await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN, interiors: INT_EDITS }, 1);
   }).catch(() => {});
 }
