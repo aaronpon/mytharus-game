@@ -499,9 +499,8 @@ export class Renderer {
     const z = cam.zoom;
     this.world = world; // expose for _prop neighbour lookups (e.g. connecting fence rails)
     this.env = env;     // expose for hover-gated UI (crop timers only show on the aimed/hovered tile)
-    // interior floor texture anchor: the screen point of world-origin, so the plank pattern is
-    // world-locked (doesn't swim as the camera follows the player indoors)
-    this._useFloorTex = !!env.inside && floorTexReady;
+    // interior floor reverted to the original procedural texel tiles (AI plank texture disabled)
+    this._useFloorTex = false;
     if (this._useFloorTex) { const o = cam.worldToScreen(0, 0); this._floorOX = o.x; this._floorOY = o.y; }
     const wave = env.now || (env.timeMin || 0) * 0.05; // real-time seconds for water animation
     this._now = env.now || 0;
