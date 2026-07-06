@@ -1836,12 +1836,16 @@ export class Renderer {
     // passes UNDER it (this pass sorts after the player). Buildings using this have no baked awning.
     const csp = CANOPY_SPR[b.model];
     if (csp && csp.ready) {
-      const w = b.w || b.foot || 3, h = b.h || b.foot || 3, se = b.face === "se";
+      const ctx = this.ctx, w = b.w || b.foot || 3, h = b.h || b.foot || 3, se = b.face === "se";
       const door = b.door || { x: b.x + (w >> 1), y: b.y + h - 1 };
-      const dp = gridToWorld(door.x + (se ? 0.5 : 0), door.y + (se ? 0 : 0.5));
-      const s = cam.worldToScreen(dp.x, dp.y);
-      const cw = TILE_W * z * 1.7, ch = cw * (csp.img.height / csp.img.width);
-      this.ctx.drawImage(csp.img, s.x - cw / 2, s.y - ch - 3 * z, cw, ch); // hang the canopy above the doorway
+      const sp = (gx, gy) => { const p = gridToWorld(gx, gy); return cam.worldToScreen(p.x, p.y); };
+      // anchor just OUTSIDE the door on the facing wall (toward the camera), at door-lintel height
+      const base = se ? sp(door.x + 0.55, door.y) : sp(door.x, door.y + 0.55);
+      const cw = TILE_W * z * 0.9, ch = cw * (csp.img.height / csp.img.width);
+      ctx.save();
+      if (se) { ctx.translate(base.x, 0); ctx.scale(-1, 1); ctx.translate(-base.x, 0); } // sprite juts SW; mirror for SE doors
+      ctx.drawImage(csp.img, base.x - cw / 2, base.y - 34 * z - ch * 0.4, cw, ch); // hang at the door lintel
+      ctx.restore();
       return;
     }
     // sprite buildings bake their own storefront/entrance — skip the procedural awning
