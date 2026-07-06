@@ -2081,11 +2081,9 @@ export class Renderer {
     const sleeve3 = (px, py) => { if (armTex) this._texBox(px, py, z, 0.12, 10, armTex); else this.box(px, py, z, 10, armCol, 0.12, true); };
     sleeve3(cx - ax + fx, by - 2 * z + leftBob);                                                        // left sleeve
     if (armored) this.box(cx - ax + fx, by - 11 * z + leftBob, z, 2.8, pauld, 0.2, true);             // left pauldron (shoulder cap)
-    if (armored) this.box(cx - ax + fx, by - 1 * z + leftBob, z, 2.4, brac, 0.12, true);              // left wrist bracer
     this.box(cx - ax - handOut + fx, by - 2 * z + leftBob + handDrop, z, 3.4, handCol, 0.12, true);   // left hand / gauntlet
     sleeve3(cx + ax + fx, by - 2 * z + rightBob);                                                      // right sleeve
     if (armored) this.box(cx + ax + fx, by - 11 * z + rightBob, z, 2.8, pauld, 0.2, true);            // right pauldron
-    if (armored) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);             // right wrist bracer
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, handCol, 0.12, true);   // right hand / gauntlet
     if (pl.helmetTier > 0 && helmTexReady(pl.helmetTier)) {
       this._helmetCube(cx, by, z, pl.facing, pl.helmetTier);  // AI-textured CUBE helmet (a real cube; covers head/face/hair)
