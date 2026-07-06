@@ -50,6 +50,15 @@ for (const tier of [1, 2, 3]) {
   }
 }
 const helmTexReady = (tier) => (helmTexN[tier] || 0) >= 4;
+// body (chestplate) textured-cube tiles, same per-tier scheme as the helmet
+const BODY_TEX = {}; const bodyTexN = { 1: 0, 2: 0, 3: 0 };
+for (const tier of [1, 2, 3]) {
+  BODY_TEX[tier] = {};
+  for (const f of ["front", "side", "top", "back"]) {
+    const img = new Image(); img.onload = () => { bodyTexN[tier]++; }; img.src = `img/char/body-t${tier}-${f}.png?v=1`; BODY_TEX[tier][f] = img;
+  }
+}
+const bodyTexReady = (tier) => (bodyTexN[tier] || 0) >= 4;
 
 // AI interior surface textures (floor planks + plaster/timber walls), replace the procedural
 // texel floor + flat wall face when inside.
@@ -999,6 +1008,21 @@ export class Renderer {
     if (frontOnRight) { this._texQuad(T.side, Lt, Bt, B_, L_); this._texQuad(faceCam, Bt, Rt, R_, B_); }
     else              { this._texQuad(faceCam, Lt, Bt, B_, L_); this._texQuad(T.side, Bt, Rt, R_, B_); }
     ctx.strokeStyle = "rgba(18,20,26,0.45)"; ctx.lineWidth = Math.max(1, z * 0.4);            // crisp edges
+    ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(Bt[0], Bt[1]); ctx.lineTo(B_[0], B_[1]); ctx.stroke();
+  }
+  // torso chestplate as a textured cube (same idea as the helmet); tier-coloured tiles.
+  _bodyCube(cx, by, z, facing, tier) {
+    const ctx = this.ctx, s = 0.46, H = 9.5, T = BODY_TEX[tier] || BODY_TEX[3];
+    const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z, cy = by - 3.5 * z;
+    const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
+    const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
+    const frontOnRight = facing === 2 || facing === 1;
+    const faceCam = (facing === 0 || facing === 2) ? T.front : T.back;
+    this._texQuad(T.top, Lt, Tt, Rt, Bt);
+    if (frontOnRight) { this._texQuad(T.side, Lt, Bt, B_, L_); this._texQuad(faceCam, Bt, Rt, R_, B_); }
+    else              { this._texQuad(faceCam, Lt, Bt, B_, L_); this._texQuad(T.side, Bt, Rt, R_, B_); }
+    ctx.strokeStyle = "rgba(18,20,26,0.4)"; ctx.lineWidth = Math.max(1, z * 0.4);
     ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.closePath(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(Bt[0], Bt[1]); ctx.lineTo(B_[0], B_[1]); ctx.stroke();
   }
@@ -2015,7 +2039,7 @@ export class Renderer {
     const by = cy - bob - mount;
     this.box(cx, by, z, 9, pants, 0.34, true);          // trousers
     this.box(cx, by - 9 * z, z, 7, shirt, 0.34, true);  // shirt
-    this._armor(cx, by, z, pl.bodyTier || 0, pl.legsTier || 0); // worn chestplate + leggings (each by its tier; helmet drawn after the head)
+    this._armor(cx, by, z, pl.bodyTier || 0, pl.legsTier || 0, pl.facing); // worn chestplate + leggings (each by its tier; helmet drawn after the head)
 
     // voxel arms swing as opposite-phase pendulums while walking; the right arm
     // lifts and snaps forward during a tool/weapon swing. Arms nudge toward the
@@ -2090,9 +2114,10 @@ export class Renderer {
 
   // worn armour overlay on the torso, unique per tier (bronze / iron / steel)
   // worn chestplate + leggings — now data-driven (COSMETICS.body / .legs), tier-coloured via _cosmetic
-  _armor(cx, by, z, bodyTier, legsTier) {
+  _armor(cx, by, z, bodyTier, legsTier, facing = 0) {
     if (legsTier > 0) this._cosmetic(cx, by, z, COSMETICS.legs, legsTier);
     if (bodyTier > 0) {
+      if (bodyTexReady(bodyTier)) { this._bodyCube(cx, by, z, facing, bodyTier); return; } // AI textured-cube chestplate
       this._cosmetic(cx, by, z, COSMETICS.body, bodyTier);
       const ctx = this.ctx, pal = GEAR_PAL[bodyTier] || GEAR_PAL[2];
       ctx.strokeStyle = pal[1]; ctx.lineWidth = Math.max(1, z);
