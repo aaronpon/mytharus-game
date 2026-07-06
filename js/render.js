@@ -2059,15 +2059,20 @@ export class Renderer {
     const activeBob = rLift, leftBob = side === 1 ? walkSw : activeBob, rightBob = side === 1 ? activeBob : walkSw;
     // armour covers the arms too: armoured sleeves (tier colour); the hands stick out a bit
     // (lower + outward) so they read as hands, with a darker bracer at the wrist when armoured
-    const armCol = pl.bodyTier > 0 ? (["#b87333", "#c8ccd0", "#9aa6b4"][pl.bodyTier - 1] || "#c8ccd0") : sleeve;
-    const brac = pl.bodyTier > 0 ? (["#8a5526", "#9aa0a6", "#71808e"][pl.bodyTier - 1] || "#9aa0a6") : sleeve;
+    const armored = pl.bodyTier > 0;
+    const armCol = armored ? (["#b87333", "#8f959c", "#aeb8c4"][pl.bodyTier - 1] || "#aeb8c4") : sleeve;       // armoured sleeve metal
+    const brac   = armored ? (["#8a5526", "#6f767d", "#71808e"][pl.bodyTier - 1] || "#71808e") : sleeve;       // darker bracer/gauntlet
+    const pauld  = armored ? (["#d8a24a", "#cdd2d8", "#d8b24a"][pl.bodyTier - 1] || "#d8b24a") : null;         // gold/steel pauldron cap
+    const handCol = armored ? brac : skin;                                                                     // gauntlets when armoured, else bare hands
     const handOut = 1.7 * z, handDrop = 2.6 * z;
     this.box(cx - ax + fx, by - 2 * z + leftBob, z, 10, armCol, 0.12, true);                          // left sleeve
-    if (pl.bodyTier > 0) this.box(cx - ax + fx, by - 1 * z + leftBob, z, 2.4, brac, 0.12, true);     // left wrist bracer
-    this.box(cx - ax - handOut + fx, by - 2 * z + leftBob + handDrop, z, 3.4, skin, 0.12, true);      // left hand (sticks out)
+    if (armored) this.box(cx - ax + fx, by - 11 * z + leftBob, z, 2.8, pauld, 0.2, true);             // left pauldron (shoulder cap)
+    if (armored) this.box(cx - ax + fx, by - 1 * z + leftBob, z, 2.4, brac, 0.12, true);              // left wrist bracer
+    this.box(cx - ax - handOut + fx, by - 2 * z + leftBob + handDrop, z, 3.4, handCol, 0.12, true);   // left hand / gauntlet
     this.box(cx + ax + fx, by - 2 * z + rightBob, z, 10, armCol, 0.12, true);                          // right sleeve
-    if (pl.bodyTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
-    this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
+    if (armored) this.box(cx + ax + fx, by - 11 * z + rightBob, z, 2.8, pauld, 0.2, true);            // right pauldron
+    if (armored) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);             // right wrist bracer
+    this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, handCol, 0.12, true);   // right hand / gauntlet
     if (pl.helmetTier > 0 && helmTexReady(pl.helmetTier)) {
       this._helmetCube(cx, by, z, pl.facing, pl.helmetTier);  // AI-textured CUBE helmet (a real cube; covers head/face/hair)
     } else {
