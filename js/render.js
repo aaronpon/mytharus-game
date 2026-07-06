@@ -17,9 +17,19 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
   for (const face of ["sw", "se"]) {
     const rec = { img: new Image(), ready: false };
     rec.img.onload = () => { rec.ready = true; };
-    rec.img.src = `img/buildings/${model}_${face}.png?v=4`;
+    rec.img.src = `img/buildings/${model}_${face}.png?v=5`;
     BUILDING_SPRITES[model][face] = rec;
   }
+}
+// standalone canopy/awning sprites — drawn as a LATER over-pass (buildingawn) so a player standing
+// on the door-front tile passes UNDER the awning instead of over it. Buildings with one use the
+// no-awning building sprite + this overlay.
+const CANOPY_SPR = {};
+for (const model of ["store", "apothecary"]) {
+  const rec = { img: new Image(), ready: false };
+  rec.img.onload = () => { rec.ready = true; };
+  rec.img.src = `img/buildings/canopy-${model}.png?v=1`;
+  CANOPY_SPR[model] = rec;
 }
 
 // AI-generated furniture sprites for interiors — drawn at a prop's tile in place of the
@@ -1822,6 +1832,18 @@ export class Renderer {
   // so it occludes a character standing on the door-front tile (under the overhang). Walls/door stay in
   // _quadHouse (drawn before entities) so the same character still draws in front of the wall. (msg 1556)
   _houseAwning(cam, z, b) {
+    // canopy sprite over-pass: draw the AI awning above the door so a player on the door-front tile
+    // passes UNDER it (this pass sorts after the player). Buildings using this have no baked awning.
+    const csp = CANOPY_SPR[b.model];
+    if (csp && csp.ready) {
+      const w = b.w || b.foot || 3, h = b.h || b.foot || 3, se = b.face === "se";
+      const door = b.door || { x: b.x + (w >> 1), y: b.y + h - 1 };
+      const dp = gridToWorld(door.x + (se ? 0.5 : 0), door.y + (se ? 0 : 0.5));
+      const s = cam.worldToScreen(dp.x, dp.y);
+      const cw = TILE_W * z * 1.7, ch = cw * (csp.img.height / csp.img.width);
+      this.ctx.drawImage(csp.img, s.x - cw / 2, s.y - ch - 3 * z, cw, ch); // hang the canopy above the doorway
+      return;
+    }
     // sprite buildings bake their own storefront/entrance — skip the procedural awning
     const sspr = BUILDING_SPRITES[b.model] && BUILDING_SPRITES[b.model][b.face === "se" ? "se" : "sw"];
     if (sspr && sspr.ready && !b.enterable) return;
