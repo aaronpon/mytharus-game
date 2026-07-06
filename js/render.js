@@ -1848,9 +1848,9 @@ export class Renderer {
         ctx.translate(base.x, 0); ctx.scale(-1, 1); ctx.translate(-base.x, 0);
         ctx.drawImage(csp.img, base.x - cw / 2, base.y - 34 * z - ch * 0.4, cw, ch);
       } else {
-        // SW (store): rotate to the isometric wall plane so it sits flush on the south wall
+        // SW (store): option D — mirrored, no rotation (sits flush on the south-west door wall)
         ctx.translate(base.x, base.y - 30 * z);
-        ctx.rotate(Math.atan(0.5));
+        ctx.scale(-1, 1);
         ctx.drawImage(csp.img, -cw / 2, -ch * 0.55, cw, ch);
       }
       ctx.restore();
