@@ -1842,17 +1842,11 @@ export class Renderer {
       // anchor just OUTSIDE the door on the facing wall (toward the camera), at door-lintel height
       const base = se ? sp(door.x + 0.55, door.y) : sp(door.x, door.y + 0.55);
       const cw = TILE_W * z * 0.9, ch = cw * (csp.img.height / csp.img.width);
+      // both shops use the SAME treatment (the apothecary's correct one): mirror-only, hung at the
+      // lintel, anchored at the door on each building's own facing wall.
       ctx.save();
-      if (se) {
-        // SE (apothecary): mirror only — it already sits flush on the east wall, no rotation
-        ctx.translate(base.x, 0); ctx.scale(-1, 1); ctx.translate(-base.x, 0);
-        ctx.drawImage(csp.img, base.x - cw / 2, base.y - 34 * z - ch * 0.4, cw, ch);
-      } else {
-        // SW (store): option D — mirrored, no rotation (sits flush on the south-west door wall)
-        ctx.translate(base.x, base.y - 30 * z);
-        ctx.scale(-1, 1);
-        ctx.drawImage(csp.img, -cw / 2, -ch * 0.55, cw, ch);
-      }
+      ctx.translate(base.x, 0); ctx.scale(-1, 1); ctx.translate(-base.x, 0);
+      ctx.drawImage(csp.img, base.x - cw / 2, base.y - 34 * z - ch * 0.4, cw, ch);
       ctx.restore();
       return;
     }
