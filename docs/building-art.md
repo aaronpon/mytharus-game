@@ -134,6 +134,24 @@ Recommended first step: generate sprites for the highest-impact props (stove, be
 table, counter, shelf, chest) and wire a `FURNITURE_SPRITES` map paralleling
 `BUILDING_SPRITES` in the interior prop-draw path.
 
+## Multi-direction consistency (turnarounds)
+
+Problem: generating each facing in a SEPARATE Gemini call gives 4 different-looking
+objects (a helmet "morphs" as the character turns). A flat cube must look identical
+from every angle.
+
+Fix that works — **one-shot turnaround sheet**: ask for ALL views in a SINGLE image
+(one generation), e.g. "a horizontal row of 4 evenly-spaced views of the SAME
+identical helmet on white — front / 90° / back / 270°; identical shape, trim, crest,
+only rotation changes." Because it's one generation the model keeps the design
+consistent. Then slice the sheet into per-facing sprites and cut each out.
+Tips: demand "evenly spaced, non-overlapping, equal size, no labels" or the crest/
+overhangs bleed across slice boundaries; put them on an even grid.
+
+Most robust alternative (true 3D consistency): image→3D via the Tripo 3d-generator
+skill, then render the exact facing angles from the GLB — perfectly consistent, but
+heavier pipeline. Use turnaround-sheets for 2D sprites, Tripo when you need real 3D.
+
 ## 6. Regenerating the whole set
 
 `scripts/gen-building.py` per building, or loop it. Keep the per-building prompts in
