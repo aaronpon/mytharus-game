@@ -65,7 +65,7 @@ const BODY_TEX = {}; const bodyTexN = { 1: 0, 2: 0, 3: 0 };
 for (const tier of [1, 2, 3]) {
   BODY_TEX[tier] = {};
   for (const f of ["front", "side", "top", "back"]) {
-    const img = new Image(); img.onload = () => { bodyTexN[tier]++; }; img.src = `img/char/body-t${tier}-${f}.png?v=1`; BODY_TEX[tier][f] = img;
+    const img = new Image(); img.onload = () => { bodyTexN[tier]++; }; img.src = `img/char/body-t${tier}-${f}.png?v=2`; BODY_TEX[tier][f] = img;
   }
 }
 const bodyTexReady = (tier) => (bodyTexN[tier] || 0) >= 4;
@@ -74,7 +74,7 @@ const LEGS_TEX = {}; const legsTexN = { 1: 0, 2: 0, 3: 0 };
 for (const tier of [1, 2, 3]) {
   LEGS_TEX[tier] = {};
   for (const f of ["front", "side", "top", "back"]) {
-    const img = new Image(); img.onload = () => { legsTexN[tier]++; }; img.src = `img/char/legs-t${tier}-${f}.png?v=1`; LEGS_TEX[tier][f] = img;
+    const img = new Image(); img.onload = () => { legsTexN[tier]++; }; img.src = `img/char/legs-t${tier}-${f}.png?v=2`; LEGS_TEX[tier][f] = img;
   }
 }
 const legsTexReady = (tier) => (legsTexN[tier] || 0) >= 4;
@@ -1041,7 +1041,7 @@ export class Renderer {
   }
   // legs (tassets/greaves) as a textured cube, sat below the torso
   _legsCube(cx, by, z, facing, tier) {
-    const ctx = this.ctx, s = 0.44, H = 7, T = LEGS_TEX[tier] || LEGS_TEX[3];
+    const ctx = this.ctx, s = 0.36, H = 7, T = LEGS_TEX[tier] || LEGS_TEX[3];
     const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z, cy = by + 1.5 * z;
     const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
     const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
