@@ -985,8 +985,8 @@ export class Renderer {
   // helmet drawn as a REAL cube with AI face textures — a genuine cube, identical from every
   // facing (no morphing). facing 0/2 turn the visored FRONT toward the camera; 1/3 show the BACK.
   _helmetCube(cx, by, z, facing) {
-    const ctx = this.ctx, s = 0.4, H = 11.5;
-    const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z, cy = by - 15.5 * z;
+    const ctx = this.ctx, s = 0.36, H = 10.4;
+    const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z, cy = by - 15 * z;
     const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
     const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
     const frontOnRight = facing === 2 || facing === 1;
