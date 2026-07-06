@@ -1011,6 +1011,16 @@ export class Renderer {
     ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.closePath(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(Bt[0], Bt[1]); ctx.lineTo(B_[0], B_[1]); ctx.stroke();
   }
+  // texture a small box's 3 visible iso faces with one tile (for armoured arm pieces),
+  // so sleeves/pauldrons/gauntlets get the same brushed-steel + gold-trim look as the plates.
+  _texBox(cx, cy, z, s, H, tile) {
+    const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z;
+    const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
+    const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
+    this._texQuad(tile, Lt, Tt, Rt, Bt); this._texQuad(tile, Lt, Bt, B_, L_); this._texQuad(tile, Bt, Rt, R_, B_);
+    const ctx = this.ctx; ctx.strokeStyle = "rgba(18,20,26,0.35)"; ctx.lineWidth = Math.max(1, z * 0.3);
+    ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.stroke();
+  }
   // torso chestplate as a textured cube (same idea as the helmet); tier-coloured tiles.
   _bodyCube(cx, by, z, facing, tier) {
     const ctx = this.ctx, s = 0.46, H = 9.5, T = BODY_TEX[tier] || BODY_TEX[3];
@@ -2065,11 +2075,15 @@ export class Renderer {
     const pauld  = armored ? (["#d8a24a", "#cdd2d8", "#d8b24a"][pl.bodyTier - 1] || "#d8b24a") : null;         // gold/steel pauldron cap
     const handCol = armored ? brac : skin;                                                                     // gauntlets when armoured, else bare hands
     const handOut = 1.7 * z, handDrop = 2.6 * z;
-    this.box(cx - ax + fx, by - 2 * z + leftBob, z, 10, armCol, 0.12, true);                          // left sleeve
+    // when armour tiles are loaded, texture the sleeves with the armour's side tile so the arms
+    // are decorated (brushed steel + gold trim + rivets) to MATCH the chestplate/helmet.
+    const armTex = armored && bodyTexReady(pl.bodyTier) ? BODY_TEX[pl.bodyTier].side : null;
+    const sleeve3 = (px, py) => { if (armTex) this._texBox(px, py, z, 0.12, 10, armTex); else this.box(px, py, z, 10, armCol, 0.12, true); };
+    sleeve3(cx - ax + fx, by - 2 * z + leftBob);                                                        // left sleeve
     if (armored) this.box(cx - ax + fx, by - 11 * z + leftBob, z, 2.8, pauld, 0.2, true);             // left pauldron (shoulder cap)
     if (armored) this.box(cx - ax + fx, by - 1 * z + leftBob, z, 2.4, brac, 0.12, true);              // left wrist bracer
     this.box(cx - ax - handOut + fx, by - 2 * z + leftBob + handDrop, z, 3.4, handCol, 0.12, true);   // left hand / gauntlet
-    this.box(cx + ax + fx, by - 2 * z + rightBob, z, 10, armCol, 0.12, true);                          // right sleeve
+    sleeve3(cx + ax + fx, by - 2 * z + rightBob);                                                      // right sleeve
     if (armored) this.box(cx + ax + fx, by - 11 * z + rightBob, z, 2.8, pauld, 0.2, true);            // right pauldron
     if (armored) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);             // right wrist bracer
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, handCol, 0.12, true);   // right hand / gauntlet
