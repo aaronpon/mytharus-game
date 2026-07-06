@@ -59,6 +59,15 @@ for (const tier of [1, 2, 3]) {
   }
 }
 const bodyTexReady = (tier) => (bodyTexN[tier] || 0) >= 4;
+// legs (tassets/greaves) textured-cube tiles
+const LEGS_TEX = {}; const legsTexN = { 1: 0, 2: 0, 3: 0 };
+for (const tier of [1, 2, 3]) {
+  LEGS_TEX[tier] = {};
+  for (const f of ["front", "side", "top", "back"]) {
+    const img = new Image(); img.onload = () => { legsTexN[tier]++; }; img.src = `img/char/legs-t${tier}-${f}.png?v=1`; LEGS_TEX[tier][f] = img;
+  }
+}
+const legsTexReady = (tier) => (legsTexN[tier] || 0) >= 4;
 
 // AI interior surface textures (floor planks + plaster/timber walls), replace the procedural
 // texel floor + flat wall face when inside.
@@ -1020,6 +1029,21 @@ export class Renderer {
     this._texQuad(tile, Lt, Tt, Rt, Bt); this._texQuad(tile, Lt, Bt, B_, L_); this._texQuad(tile, Bt, Rt, R_, B_);
     const ctx = this.ctx; ctx.strokeStyle = "rgba(18,20,26,0.35)"; ctx.lineWidth = Math.max(1, z * 0.3);
     ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.stroke();
+  }
+  // legs (tassets/greaves) as a textured cube, sat below the torso
+  _legsCube(cx, by, z, facing, tier) {
+    const ctx = this.ctx, s = 0.44, H = 7, T = LEGS_TEX[tier] || LEGS_TEX[3];
+    const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z, cy = by + 1.5 * z;
+    const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
+    const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
+    const frontOnRight = facing === 2 || facing === 1;
+    const faceCam = (facing === 0 || facing === 2) ? T.front : T.back;
+    this._texQuad(T.top, Lt, Tt, Rt, Bt);
+    if (frontOnRight) { this._texQuad(T.side, Lt, Bt, B_, L_); this._texQuad(faceCam, Bt, Rt, R_, B_); }
+    else              { this._texQuad(faceCam, Lt, Bt, B_, L_); this._texQuad(T.side, Bt, Rt, R_, B_); }
+    ctx.strokeStyle = "rgba(18,20,26,0.4)"; ctx.lineWidth = Math.max(1, z * 0.4);
+    ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(Bt[0], Bt[1]); ctx.lineTo(B_[0], B_[1]); ctx.stroke();
   }
   // torso chestplate as a textured cube (same idea as the helmet); tier-coloured tiles.
   _bodyCube(cx, by, z, facing, tier) {
@@ -2132,7 +2156,7 @@ export class Renderer {
   // worn armour overlay on the torso, unique per tier (bronze / iron / steel)
   // worn chestplate + leggings — now data-driven (COSMETICS.body / .legs), tier-coloured via _cosmetic
   _armor(cx, by, z, bodyTier, legsTier, facing = 0) {
-    if (legsTier > 0) this._cosmetic(cx, by, z, COSMETICS.legs, legsTier);
+    if (legsTier > 0) { if (legsTexReady(legsTier)) this._legsCube(cx, by, z, facing, legsTier); else this._cosmetic(cx, by, z, COSMETICS.legs, legsTier); }
     if (bodyTier > 0) {
       if (bodyTexReady(bodyTier)) { this._bodyCube(cx, by, z, facing, bodyTier); return; } // AI textured-cube chestplate
       this._cosmetic(cx, by, z, COSMETICS.body, bodyTier);
