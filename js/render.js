@@ -2099,7 +2099,10 @@ export class Renderer {
     this._shadow(cx, cy, z, 7);
     const by = cy - bob - mount;
     this.box(cx, by, z, 9, pants, 0.34, true);          // trousers
-    this.box(cx, by - 9 * z, z, 7, shirt, 0.34, true);  // shirt
+    // textured leg armour is drawn UNDER the shirt/body so it sits below the normal torso
+    // (its waist belt was poking over the shirt when no chest armour was worn)
+    if ((pl.legsTier || 0) > 0 && legsTexReady(pl.legsTier)) this._legsCube(cx, by, z, pl.facing, pl.legsTier);
+    this.box(cx, by - 9 * z, z, 7, shirt, 0.34, true);  // shirt (covers the leg armour's top belt)
     this._armor(cx, by, z, pl.bodyTier || 0, pl.legsTier || 0, pl.facing); // worn chestplate + leggings (each by its tier; helmet drawn after the head)
 
     // voxel arms swing as opposite-phase pendulums while walking; the right arm
@@ -2183,7 +2186,7 @@ export class Renderer {
   // worn armour overlay on the torso, unique per tier (bronze / iron / steel)
   // worn chestplate + leggings — now data-driven (COSMETICS.body / .legs), tier-coloured via _cosmetic
   _armor(cx, by, z, bodyTier, legsTier, facing = 0) {
-    if (legsTier > 0) { if (legsTexReady(legsTier)) this._legsCube(cx, by, z, facing, legsTier); else this._cosmetic(cx, by, z, COSMETICS.legs, legsTier); }
+    if (legsTier > 0 && !legsTexReady(legsTier)) this._cosmetic(cx, by, z, COSMETICS.legs, legsTier); // textured legs cube is drawn earlier (under the shirt); this is the procedural fallback
     if (bodyTier > 0) {
       if (bodyTexReady(bodyTier)) { this._bodyCube(cx, by, z, facing, bodyTier); return; } // AI textured-cube chestplate
       this._cosmetic(cx, by, z, COSMETICS.body, bodyTier);
