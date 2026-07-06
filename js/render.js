@@ -2071,14 +2071,13 @@ export class Renderer {
     if (facing === 1 || facing === 3) {                         // facing away -> back of the helm: a centre seam ridge
       ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1.2, z * 0.6); ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(cx, by - 23 * z); ctx.lineTo(cx, by - 16.5 * z); ctx.stroke();
-    } else {                                                    // facing the camera -> grilled visor over the face
+    } else {                                                    // facing the camera -> sleek great-helm with a clean T-shaped visor
       const V = C.visor, dir = facing === 2 ? 1 : -1, fx = cx + dir * V.fxOff * z, vw = V.vw * z;
-      ctx.fillStyle = lite;                 ctx.fillRect(fx - vw, by - V.browY * z, vw * 2, 1.0 * z);   // bright brow ridge
-      ctx.fillStyle = hexScale(base, 0.22); ctx.fillRect(fx - vw, by - V.slitY * z, vw * 2, V.slitH * z); // dark recessed EYE SLIT
-      ctx.fillStyle = "#e4eef4"; ctx.fillRect(fx - 2.4 * z, by - V.eyeY * z, 1.7 * z, 1.3 * z); ctx.fillRect(fx + 0.7 * z, by - V.eyeY * z, 1.7 * z, 1.3 * z); // eyes glinting in the slit
-      ctx.strokeStyle = hexScale(base, 0.42); ctx.lineWidth = Math.max(1.3, z * 0.7);             // breathing GRILL: vertical slits over the mouth/jaw
-      const nb = Math.max(1, V.bars | 0), half = (nb - 1) / 2;
-      for (let i = 0; i < nb; i++) { const gx = fx + (i - half) * 1.55 * z; ctx.beginPath(); ctx.moveTo(gx, by - 16.4 * z); ctx.lineTo(gx, by - 18 * z); ctx.stroke(); }
+      const slit = hexScale(base, 0.14);                         // near-black recessed visor
+      ctx.fillStyle = hexScale(base, 1.14); ctx.fillRect(fx - vw, by - V.browY * z, vw * 2, 0.8 * z);   // subtle steel brow highlight (not stark white)
+      ctx.fillStyle = slit;                 ctx.fillRect(fx - vw, by - V.slitY * z, vw * 2, V.slitH * z); // horizontal EYE SLIT (top bar of the T)
+      ctx.fillStyle = slit;                 ctx.fillRect(fx - 0.8 * z, by - (V.slitY - V.slitH) * z, 1.6 * z, 3.6 * z); // vertical breathing slit (stem of the T)
+      ctx.fillStyle = "rgba(228,238,244,0.6)"; ctx.fillRect(fx - 2.1 * z, by - V.eyeY * z, 1.3 * z, 0.9 * z); ctx.fillRect(fx + 0.8 * z, by - V.eyeY * z, 1.3 * z, 0.9 * z); // faint eye glints
     }
     if (tier === 3 && C.crest && C.crest.on) { ctx.fillStyle = lite; ctx.beginPath(); ctx.moveTo(cx, by - 27.5 * z); ctx.lineTo(cx + 1.7 * z, by - 24 * z); ctx.lineTo(cx - 1.7 * z, by - 24 * z); ctx.closePath(); ctx.fill(); } // steel crest
   }
