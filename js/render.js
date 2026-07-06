@@ -39,6 +39,14 @@ for (const type of Object.keys(FURN_DEF)) {
   rec.img.src = `img/furniture/${type}.png?v=4`;
   FURNITURE_SPRITES[type] = rec;
 }
+// AI helmet FACE textures — mapped onto a real procedural cube so the helmet is a genuine
+// cube (clean, geometrically consistent from every facing), with Gemini-quality face art.
+const HELM_TEX = {}; let helmTexN = 0;
+for (const f of ["front", "side", "top", "back"]) {
+  const img = new Image(); img.onload = () => { helmTexN++; }; img.src = `img/char/helm-${f}.png?v=1`; HELM_TEX[f] = img;
+}
+const helmTexReady = () => helmTexN >= 4;
+
 // AI interior surface textures (floor planks + plaster/timber walls), replace the procedural
 // texel floor + flat wall face when inside.
 const FLOOR_TEX = new Image(); let floorTexReady = false; FLOOR_TEX.onload = () => { floorTexReady = true; }; FLOOR_TEX.src = "img/interior/floor-wood.png?v=1";
@@ -963,6 +971,32 @@ export class Renderer {
     ctx.fillStyle = fill;
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]);
     ctx.closePath(); ctx.fill();
+  }
+  // affine-map a square image onto a parallelogram given by corners tl,tr,br,bl (clockwise);
+  // image (0,0)->tl, (w,0)->tr, (0,h)->bl. Used to texture the faces of the helmet cube.
+  _texQuad(img, tl, tr, br, bl) {
+    const ctx = this.ctx, iw = img.width, ih = img.height;
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(tl[0], tl[1]); ctx.lineTo(tr[0], tr[1]); ctx.lineTo(br[0], br[1]); ctx.lineTo(bl[0], bl[1]); ctx.closePath(); ctx.clip();
+    ctx.transform((tr[0] - tl[0]) / iw, (tr[1] - tl[1]) / iw, (bl[0] - tl[0]) / ih, (bl[1] - tl[1]) / ih, tl[0], tl[1]);
+    ctx.drawImage(img, 0, 0, iw, ih);
+    ctx.restore();
+  }
+  // helmet drawn as a REAL cube with AI face textures — a genuine cube, identical from every
+  // facing (no morphing). facing 0/2 turn the visored FRONT toward the camera; 1/3 show the BACK.
+  _helmetCube(cx, by, z, facing) {
+    const ctx = this.ctx, s = 0.5, H = 9;
+    const hw = (TILE_W / 2) * z * s, hh = (TILE_H / 2) * z * s, h = H * z, cy = by - 15 * z;
+    const Tt = [cx, cy - hh - h], Rt = [cx + hw, cy - h], Bt = [cx, cy + hh - h], Lt = [cx - hw, cy - h];
+    const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
+    const frontOnRight = facing === 2 || facing === 1;
+    const faceCam = (facing === 0 || facing === 2) ? HELM_TEX.front : HELM_TEX.back;
+    this._texQuad(HELM_TEX.top, Lt, Tt, Rt, Bt);                        // top face (diamond)
+    if (frontOnRight) { this._texQuad(HELM_TEX.side, Lt, Bt, B_, L_); this._texQuad(faceCam, Bt, Rt, R_, B_); }
+    else              { this._texQuad(faceCam, Lt, Bt, B_, L_); this._texQuad(HELM_TEX.side, Bt, Rt, R_, B_); }
+    ctx.strokeStyle = "rgba(18,20,26,0.45)"; ctx.lineWidth = Math.max(1, z * 0.4);            // crisp edges
+    ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(Bt[0], Bt[1]); ctx.lineTo(B_[0], B_[1]); ctx.stroke();
   }
   // map a texture onto a wall-face parallelogram (u0..u1 across, 0..H tall)
   _texFace(pt, u0, u1, H, img) {
@@ -2006,12 +2040,14 @@ export class Renderer {
     this.box(cx + ax + fx, by - 2 * z + rightBob, z, 10, armCol, 0.12, true);                          // right sleeve
     if (pl.bodyTier > 0) this.box(cx + ax + fx, by - 1 * z + rightBob, z, 2.4, brac, 0.12, true);     // right wrist bracer
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, skin, 0.12, true);       // right hand (sticks out)
-    this.box(cx, by - 16 * z, z, 7, pl.helmetTier > 0 ? (GEAR_PAL[pl.helmetTier] || GEAR_PAL[2])[0] : skin, 0.34, true); // head — metal under a helmet so no skin shows around the dome
-    if (!(pl.helmetTier > 0)) this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair); // a helmet covers the hair
-
-    // face
-    this._face(cx, by, z, pl.facing);
-    if (pl.helmetTier > 0) this._helmet(cx, by, z, pl.helmetTier, pl.facing); // helmet on top of the head/hair (facing aligns the visor)
+    if (pl.helmetTier > 0 && helmTexReady()) {
+      this._helmetCube(cx, by, z, pl.facing);                 // AI-textured CUBE helmet (a real cube; covers head/face/hair)
+    } else {
+      this.box(cx, by - 16 * z, z, 7, pl.helmetTier > 0 ? (GEAR_PAL[pl.helmetTier] || GEAR_PAL[2])[0] : skin, 0.34, true); // head — metal under a helmet so no skin shows around the dome
+      if (!(pl.helmetTier > 0)) this._hair(cx, by, z, A.hairStyle, A.hair || DEFAULT_LOOK.hair); // a helmet covers the hair
+      this._face(cx, by, z, pl.facing);
+      if (pl.helmetTier > 0) this._helmet(cx, by, z, pl.helmetTier, pl.facing); // fallback procedural helmet until textures load
+    }
 
     // ---- held tool / item, glued to the ACTIVE hand (the swing animates whatever is EQUIPPED, and the
     // item rides that hand's bob in every facing so it never detaches while walking) ----
