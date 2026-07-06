@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=132";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=149";
-import { Net } from "./net.js?v=127";
+import { Net } from "./net.js?v=128";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -14,10 +14,25 @@ const cam = new Camera();
 cam.zoom = 1; // zoomed out: 64x32 tiles, ~20 tiles across a 1280px view
 const world = new World(108, 108, 1337);
 const interiors = {};      // themed interior rooms, built + cached per kind
+let interiorEdits = []; // admin furniture template edits: [{kind,x,y,p}] (latest per kind+tile, from worldedit/interioredit)
+function applyInteriorEdit(o) { // upsert the record, then patch every BUILT interior of that kind (both facings)
+  if (!o || !o.kind) return;
+  const i = interiorEdits.findIndex((e) => e.kind === o.kind && e.x === o.x && e.y === o.y);
+  if (i >= 0) interiorEdits[i] = { kind: o.kind, x: o.x, y: o.y, p: o.p }; else interiorEdits.push({ kind: o.kind, x: o.x, y: o.y, p: o.p });
+  for (const face of ["sw", "se"]) {
+    const it = interiors[o.kind + ":" + face];
+    if (it && o.x > 0 && o.y > 0 && o.x < it.w - 1 && o.y < it.h - 1) it.props[it.idx ? it.idx(o.x, o.y) : o.y * it.w + o.x] = o.p ? { type: o.p.type, variant: o.p.variant | 0 } : null; // render + collision both read props
+  }
+}
 function getInterior(kind, face) {
   const k = ["bank", "store", "armory", "apothecary", "church"].includes(kind) ? kind : "house";
   const key = k + ":" + (face === "se" ? "se" : "sw"); // exit wall depends on the building's facing
-  if (!interiors[key]) interiors[key] = makeInterior(k, face);
+  if (!interiors[key]) {
+    interiors[key] = makeInterior(k, face);
+    interiors[key].kindKey = k;
+    for (const e of interiorEdits) if (e.kind === k) { const it = interiors[key]; if (e.x > 0 && e.y > 0 && e.x < it.w - 1 && e.y < it.h - 1) it.props[e.y * it.w + e.x] = e.p ? { type: e.p.type, variant: e.p.variant | 0 } : null; } // replay saved furniture onto the fresh template
+  }
+  interiors[key].kindKey = k;
   return interiors[key];
 }
 let activeInterior = null; // the interior room we're currently inside
@@ -854,7 +869,7 @@ function handleTap(sx, sy) {
     }
   }
   if (!activeWorld.inBounds(t.x, t.y)) return;
-  if (editMode && mapAdmin && !inside) { paintTile(t.x, t.y); return; } // admin map editor: a tap paints the brush
+  if (editMode && mapAdmin) { if (inside) paintFurniture(t.x, t.y); else paintTile(t.x, t.y); return; } // admin map editor: a tap paints the brush (outdoors) or furniture (indoors)
   mouse.x = sx; mouse.y = sy;
   combatTarget = null; combatFoe = null; pendingLoot = null; pendingCook = null; pendingPray = null; // any tap breaks the current auto-attack/auto-loot/cook-walk (re-set below only if you tapped a mob/foe/tomb/fire)
   // clicking ON an NPC's sprite -> walk over and talk. Tight screen hit-test (the drawn body box)
@@ -1470,7 +1485,7 @@ function loop(now) {
   if (inside && activeInterior && activeInterior.isDeep && activeInterior.deepKind === "wild") env.bgOverride = ["#463038", "#38181c", "#260a0c"][(activeInterior.deepLevel | 0) - 1] || "#260a0c";
   else if (!inside && clientMap === "1_0") env.bgOverride = "#66788e";
   // admin editor: a target-tile indicator under the cursor/finger (footprint-sized for buildings), green=place/paint, red=remove
-  if (editMode && mapAdmin && !inside) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: editBrush.kind === "building" ? (BLD_FOOT[editBrush.model] || 3) : 1, mode: editBrush.kind }; } else env.editCursor = null;
+  if (editMode && mapAdmin) { const tt = targetTile(); env.editCursor = { x: tt.x, y: tt.y, foot: (!inside && editBrush.kind === "building") ? (BLD_FOOT[editBrush.model] || 3) : 1, mode: editBrush.kind }; } else env.editCursor = null; // indoors too (furniture editing)
   updateBuffBadge();
   renderer.draw(activeWorld, cam, player, env);
   drawMinimap();
@@ -3378,8 +3393,21 @@ function paintTile(x, y) {
   const o = b.kind === "ground" ? { x, y, g: b.g } : b.kind === "prop" ? { x, y, p: { type: b.type, variant: (Math.random() * 4) | 0 } } : { x, y, p: null };
   net.sendSetTile(o); applyTileEdit(o); // optimistic; the server broadcast confirms/corrects for everyone
 }
-net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); if (d && Array.isArray(d.connections)) mapConnections = d.connections; ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => { if (r.t === "abld" || r.t === "anpc") return; /* admin tombstones are server-merge bookkeeping; buildings/npcs arrive pre-filtered — applying one here deleted the building that REPLACED a removed one at the same spot */ if (r.t === "npc") applyNpcEdit({ remove: true, x: r.x, y: r.y }); else applyBuildingEdit({ remove: true, x: r.x, y: r.y }); }); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.depleted) || []).forEach((n) => applyRemoteGather(n.x | 0, n.y | 0, n.type, (n.remainMs || 280000) / 1000)); if (mapAdmin) buildEditorUI(); if (d && d.v) net.wev = d.v; worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; net.wev echoes the edit version on the next switch so an unchanged map skips the ~22 KB re-send; record that this surface map's edits are applied (veil waits for it)
+function paintFurniture(x, y) { // indoors: place/clear furniture on this building kind's shared template
+  const b = editBrush;
+  const kind = activeInterior && (activeInterior.kindKey || activeInterior.kind);
+  if (!kind || !activeInterior || activeInterior.isCave || activeInterior.isDeep) { flash("Furniture only works inside buildings"); return; }
+  if (b.kind !== "furn" && b.kind !== "rmfurn") { flash("Pick a furniture piece (or Remove furniture) to edit indoors"); return; }
+  if (x < 1 || y < 1 || x > activeInterior.w - 2 || y > activeInterior.h - 2) { flash("Inside the walls only"); return; }
+  let p = b.kind === "furn" ? { type: b.type, variant: (Math.random() * 4) | 0 } : null;
+  if (p && p.type === "rug") p = { ...p, color: "#8a2f3c", edge: "rgba(90,20,30,0.5)" }; // mirror the server's fixed rug palette
+  net.sendSetInterior({ kind, x, y, p });
+  applyInteriorEdit({ kind, x, y, p }); // optimistic; the broadcast confirms for everyone (incl. every other building of this kind)
+  flash(p ? `Placed ${b.type} (all ${kind}s share this layout)` : "Furniture cleared");
+}
+net.onWorldEdit = (d) => { mapAdmin = !!(d && d.isAdmin); if (d && Array.isArray(d.connections)) mapConnections = d.connections; ((d && d.buildings) || []).forEach(applyBuildingEdit); ((d && d.removed) || []).forEach((r) => { if (r.t === "abld" || r.t === "anpc") return; /* admin tombstones are server-merge bookkeeping; buildings/npcs arrive pre-filtered — applying one here deleted the building that REPLACED a removed one at the same spot */ if (r.t === "npc") applyNpcEdit({ remove: true, x: r.x, y: r.y }); else applyBuildingEdit({ remove: true, x: r.x, y: r.y }); }); ((d && d.npcs) || []).forEach((n) => applyNpcEdit({ add: true, x: n.x, y: n.y, key: n.key })); ((d && d.overrides) || []).forEach(applyTileEdit); ((d && d.depleted) || []).forEach((n) => applyRemoteGather(n.x | 0, n.y | 0, n.type, (n.remainMs || 280000) / 1000)); ((d && d.interiors) || []).forEach(applyInteriorEdit); if (mapAdmin) buildEditorUI(); if (d && d.v) net.wev = d.v; worldEditMap = net.mapId && net.mapId(); }; // tile paints applied LAST; net.wev echoes the edit version on the next switch so an unchanged map skips the ~22 KB re-send; record that this surface map's edits are applied (veil waits for it)
 net.onTileEdit = (o) => applyTileEdit(o);
+net.onInteriorEdit = (o) => applyInteriorEdit(o); // live admin furniture edit
 net.onBuildingEdit = (o) => applyBuildingEdit(o);
 net.onNpcEdit = (o) => applyNpcEdit(o);
 // ---------------- admin Map Links panel ----------------
@@ -3496,6 +3524,9 @@ function buildEditorUI() {
   const BUILDINGS = [["🏦 Bank", "bank"], ["🏪 Store", "store"], ["⚔️ Armoury", "armory"], ["⛪ Temple", "church"], ["⚗️ Apothecary", "apothecary"], ["🏠 Cottage", "cottage"], ["🛖 Cabin", "cabin"], ["🏕️ Lodge", "lodge"], ["🏚️ Hut", "hut"], ["🏘️ Townhouse", "townhouse"]];
   for (const [lbl, model] of BUILDINGS) bar.appendChild(mk(lbl, () => (editBrush = { kind: "building", model })));
   bar.appendChild(mk("✕ Remove building", () => (editBrush = { kind: "rmbuilding" })));
+  const FURN = [["🪑 Armchair", "armchair"], ["🛋 Table", "table"], ["🛢 Barrel", "barrel"], ["📦 Crate", "crate"], ["📚 Shelf", "shelf"], ["🕯 Lamp", "lamp"], ["🖼 Painting", "painting"], ["🧺 Rug", "rug"], ["🌿 Plant", "plant"], ["🔥 Stove", "stove"], ["🍲 Cauldron", "cauldron"], ["⚒ Anvil", "anvil"], ["🔨 Forge", "forge"], ["🗡 Rack", "rack"], ["🛎 Counter", "counter"], ["⛪ Altar", "altar"]];
+  for (const [lbl, type] of FURN) bar.appendChild(mk(lbl, () => (editBrush = { kind: "furn", type }))); // indoors-only: paints the building kind's shared interior template
+  bar.appendChild(mk("✕ Remove furniture", () => (editBrush = { kind: "rmfurn" })));
   bar.appendChild(mk("⇄ Move building", () => { editBrush = { kind: "movebuilding" }; moveCarry = null; }));
   bar.appendChild(mk("✕ Remove NPC", () => (editBrush = { kind: "rmnpc" })));
   const NPCS = [["Elder", "elder"], ["Maren", "maren"], ["Bjorn", "bjorn"], ["Doran", "doran"], ["Wren", "wren"], ["Pol", "pol"], ["Villager", "villager"]];

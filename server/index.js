@@ -85,6 +85,9 @@ function seedConnections() {
 let MAP_CONN = seedConnections();
 let REMOVED = []; // [{t:"bld"|"npc", x, y}] admin-deleted CORE buildings / NPCs (re-applied at boot)
 let NPC_ADDED = []; // [{x,y,key}] admin-placed NPCs from NPC_ROSTER
+let INT_EDITS = []; // admin furniture edits inside building interiors: [{kind,x,y,p:{type,variant}|null,_t}] — template-level (all buildings of a kind share one 9x7 interior layout)
+const INT_KINDS = new Set(["house", "bank", "store", "armory", "apothecary", "church"]);
+const FURNITURE = new Set(["table", "barrel", "crate", "shelf", "lamp", "painting", "armchair", "rug", "plant", "stove", "cauldron", "anvil", "forge", "rack", "counter", "altar"]); // placeable indoors (no walls/windows — they define the room shell)
 const BUILD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 5, apothecary: 3, lodge: 3 }; // valid models -> footprint
 function applyOverride(o) {
   if (!WORLD.inBounds(o.x, o.y)) return false;
@@ -107,7 +110,7 @@ function persistOverrides() {
   lastLocalEditAt = Date.now();
   persistChain = persistChain.then(async () => {
     try { const w = await store.loadWorld(WORLD_SEED); const ev = mergeMutations(w && w.mutations, { live: true, shrink: true }); for (const r of ROOMS) if (r.world === WORLD) for (const [t, o] of ev) r.broadcast(t, o); } catch {} // shrink here too: NEVER save a stale copy that resurrects a building removed on the other world
-    await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN }, 1);
+    await store.saveWorld(WORLD_SEED, { tiles: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, connections: MAP_CONN, interiors: INT_EDITS }, 1);
   }).catch(() => {});
 }
 // Build the worldedit join payload. If the client already holds the current edit version (wev
@@ -118,7 +121,7 @@ function worldEditPayload(room, isAdmin, wev) {
   const depleted = [...room.depletedAt].filter(([, u]) => u > Date.now()).map(([k, u]) => { const c = k.split(","), gx = +c[0], gy = +c[1], pr = room.world.props[room.world.idx(gx, gy)]; return { x: gx, y: gy, type: pr ? pr.type : "tree", remainMs: u - Date.now() }; });
   const base = { isAdmin, v: WORLD_EDIT_V, connections: MAP_CONN, depleted };
   if ((Number(wev) || 0) === WORLD_EDIT_V) return base; // client cache is current -> skip the heavy payload
-  return { ...base, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED };
+  return { ...base, overrides: TILE_OVERRIDES, buildings: BUILD_OVERRIDES, removed: REMOVED, npcs: NPC_ADDED, interiors: INT_EDITS };
 }
 // Fold a DB mutations blob into the override arrays. live=true also mutates WORLD and returns
 // [msgType, payload] events to broadcast (same messages the clients already handle for admin
@@ -174,6 +177,18 @@ function mergeMutations(mut, { live = false, shrink = false } = {}) {
     if (shrink && Array.isArray(mut.npcs)) for (const n of [...NPC_ADDED]) if (!mut.npcs.some((x) => x.x === n.x && x.y === n.y) && !(n._at > staleCut)) {
       NPC_ADDED = NPC_ADDED.filter((x) => x !== n);
       WORLD.removeNpc(n.x, n.y); ev.push(["npcedit", { remove: true, x: n.x, y: n.y }]);
+    }
+    for (const o of (mut.interiors || [])) { // furniture edits: last-write-wins per (kind, tile)
+      const ex = INT_EDITS.find((t) => t.kind === o.kind && t.x === o.x && t.y === o.y);
+      if (ex) {
+        if (!((o._t || 0) > (ex._t || 0))) continue;
+        const changed = JSON.stringify(ex.p ?? null) !== JSON.stringify(o.p ?? null);
+        Object.assign(ex, o);
+        if (live && changed) ev.push(["interioredit", { kind: ex.kind, x: ex.x, y: ex.y, p: ex.p }]);
+      } else {
+        INT_EDITS.push({ ...o });
+        if (live) ev.push(["interioredit", { kind: o.kind, x: o.x, y: o.y, p: o.p }]);
+      }
     }
     reconcileNpcs(); // removals authoritative over stale same-tile additions
   }
@@ -1204,6 +1219,26 @@ class MytharusRoom extends Room {
       persistOverrides();
       this.broadcast("buildingedit", b);
       console.log(`admin_setbuilding: ${key} placed ${model} at ${x},${y}`);
+    });
+    // admin FURNITURE editor: place/remove interior props on a building kind's shared 9x7 template.
+    // Server-side interiors aren't simulated (collision/render are client concerns), so this only
+    // validates, stores (LWW via _t), persists and broadcasts.
+    this.onMessage("admin_setinterior", (client, m) => {
+      const key = this.acctKeys.get(client.sessionId);
+      if (!key || !ADMINS.has(key)) return;
+      const kind = String((m && m.kind) || "");
+      if (!INT_KINDS.has(kind)) return;
+      const x = m.x | 0, y = m.y | 0;
+      if (x < 1 || x > 7 || y < 1 || y > 5) return;                              // inside the 9x7 shell walls
+      let p = (m.p && FURNITURE.has(String(m.p.type))) ? { type: String(m.p.type), variant: (m.p.variant | 0) || 0 } : null;
+      if (p && p.type === "rug") p = { ...p, color: "#8a2f3c", edge: "rgba(90,20,30,0.5)" }; // rugs need a colour to render; fixed palette (client colours are not trusted)
+      if (m.p && !p) return;                                                    // unknown furniture type
+      const ex = INT_EDITS.find((t) => t.kind === kind && t.x === x && t.y === y);
+      if (ex) { ex.p = p; ex._t = Date.now(); } else INT_EDITS.push({ kind, x, y, p, _t: Date.now() });
+      WORLD_EDIT_V++;
+      persistOverrides();
+      this.broadcast("interioredit", { kind, x, y, p }); // this room live; the other world via the map-sync poll
+      console.log(`admin_setinterior: ${key} ${p ? "placed " + p.type : "cleared"} in ${kind} at ${x},${y}`);
     });
     this.onMessage("admin_setnpc", (client, m) => { // admin: place or delete an NPC (server-gated)
       const key = this.acctKeys.get(client.sessionId);

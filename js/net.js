@@ -88,6 +88,7 @@ export class Net {
   sendSetBuilding(o) { if (this.connected && this.room) this.room.send("admin_setbuilding", o); } // admin building place/remove (server-gated)
   sendSetMapConn(connections) { if (this.connected && this.room) this.room.send("admin_setmapconn", { connections }); } // admin: save the map-connection graph
   sendSetNpc(o) { if (this.connected && this.room) this.room.send("admin_setnpc", o); } // admin NPC delete (server-gated)
+  sendSetInterior(o) { if (this.connected && this.room) this.room.send("admin_setinterior", o); } // admin furniture edit on a building kind's interior template (server-gated)
   // ---- Prayer (client sends toggle/altar intents; the SERVER owns points + drain) ----
   sendPrayToggle(id) { if (this.connected && this.room) this.room.send("pray_toggle", { id }); }
   sendPrayAltar() { if (this.connected && this.room) this.room.send("pray_altar", {}); }
@@ -174,6 +175,7 @@ export class Net {
     room.onMessage("tileedit", (o) => { if (this.onTileEdit) this.onTileEdit(o); });     // live admin paint
     room.onMessage("buildingedit", (o) => { if (this.onBuildingEdit) this.onBuildingEdit(o); }); // live admin building edit
     room.onMessage("npcedit", (o) => { if (this.onNpcEdit) this.onNpcEdit(o); }); // live admin NPC delete
+    room.onMessage("interioredit", (o) => { if (this.onInteriorEdit) this.onInteriorEdit(o); }); // live admin furniture edit
     room.onMessage("propgather", (m) => { if (this.onPropGather) this.onPropGather(m); }); // another player chopped/mined a node -> show it depleted
     room.onMessage("swing", (m) => { if (this.onSwing) this.onSwing(m); }); // another player's gather swing -> animate their arm
     room.onMessage("market_note", (m) => { if (this.onMarketNote) this.onMarketNote(m); });
