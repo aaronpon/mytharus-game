@@ -9,7 +9,7 @@
 const MCX = 2.5, MCY = 1.5;          // model centre (yaw pivot); character spans x0-5, y0-3, z0-19
 const HIP_Z = 8, SHO_Z = 14;         // hip + shoulder joint heights
 const LEG_A = 0.5, ARM_A = 0.36;     // swing amplitudes (radians)
-const ZSCALE = 0.78;                 // vertical squash: shorter/stockier build (1 = original height)
+const ZSCALE = 0.70;                 // vertical squash: shorter/stockier build (1 = original height)
 
 function shade(hex, face, f = 1) {
   const n = parseInt(hex.slice(1), 16);
@@ -86,12 +86,13 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, yaw, E, sx, sy);            // hair fringe over the brow (front)
   // --- FACE on the -y (FRONT) side, protruding past the head front plane y=0.2 so it sorts on top ---
   const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  pushBox(faces, box(1.62, 0.14, 15.85, 2.16, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // L eye white
-  pushBox(faces, box(1.78, 0.06, 15.95, 2.04, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // L pupil
-  pushBox(faces, box(2.84, 0.14, 15.85, 3.38, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // R eye white
-  pushBox(faces, box(2.96, 0.06, 15.95, 3.22, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // R pupil
-  pushBox(faces, box(1.6, 0.1, 16.45, 2.18, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);     // L eyebrow
-  pushBox(faces, box(2.82, 0.1, 16.45, 3.4, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);     // R eyebrow
+  // eyes pulled inward (more central) so BOTH stay on the face plane at 3/4 / 45° views
+  pushBox(faces, box(1.85, 0.14, 15.85, 2.35, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // L eye white
+  pushBox(faces, box(1.98, 0.06, 15.95, 2.24, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // L pupil
+  pushBox(faces, box(2.65, 0.14, 15.85, 3.15, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // R eye white
+  pushBox(faces, box(2.76, 0.06, 15.95, 3.02, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // R pupil
+  pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // L eyebrow
+  pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // R eyebrow
   pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, yaw, E, sx, sy);   // nose (subtle bump)
   pushBox(faces, box(2.14, 0.1, 14.7, 2.86, 0.22, 14.88, mouth), null, 0, yaw, E, sx, sy);   // mouth
   // --- limbs (rigid, joint-rotated) — SLIM: ~0.8 wide × ~1.7 deep sticks (were full-depth slabs) ---
