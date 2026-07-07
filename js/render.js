@@ -27,7 +27,7 @@ const CROP_SPRITES = {};
 for (const crop of ["beet", "blueberry", "carrot", "cauliflower", "corn", "eggplant", "grape", "hotpepper", "kale", "melon", "parsnip", "potato", "pumpkin", "strawberry", "sunflower", "tomato", "turnip", "wheat"]) {
   const rec = { img: new Image(), ready: false };
   rec.img.onload = () => { rec.ready = true; };
-  rec.img.src = `img/crops/field-${crop}.png?v=2`;
+  rec.img.src = `img/crops/field-${crop}.png?v=3`;
   CROP_SPRITES[crop] = rec;
 }
 
@@ -1636,7 +1636,7 @@ export class Renderer {
       // fit within ONE tile: cap by width AND height (tall plants shrink so they don't spill into
       // the neighbouring tiles). A tile is TILE_W wide x ~TILE_H*1.6 of usable vertical room.
       const sc = 0.55 + frac * 0.45;
-      const maxW = TILE_W * z * 0.5 * sc, maxH = TILE_H * z * 1.25 * sc;
+      const maxW = TILE_W * z * 0.42 * sc, maxH = TILE_H * z * 1.05 * sc;
       let w = maxW, hh = w * (cspr.img.height / cspr.img.width);
       if (hh > maxH) { hh = maxH; w = hh * (cspr.img.width / cspr.img.height); }
       this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.4 - hh, w, hh);
@@ -2154,11 +2154,9 @@ export class Renderer {
     // are decorated (brushed steel + gold trim + rivets) to MATCH the chestplate/helmet.
     const armTex = armored && bodyTexReady(pl.bodyTier) ? BODY_TEX[pl.bodyTier].side : null;
     const sleeve3 = (px, py) => { if (armTex) this._texBox(px, py, z, 0.12, 10, armTex); else this.box(px, py, z, 10, armCol, 0.12, true); };
-    sleeve3(cx - ax + fx, by - 2 * z + leftBob);                                                        // left sleeve
-    if (armored) this.box(cx - ax + fx, by - 11 * z + leftBob, z, 2.8, pauld, 0.2, true);             // left pauldron (shoulder cap)
+    sleeve3(cx - ax + fx, by - 2 * z + leftBob);                                                        // left sleeve (no pauldron — read too bulky)
     this.box(cx - ax - handOut + fx, by - 2 * z + leftBob + handDrop, z, 3.4, handCol, 0.12, true);   // left hand / gauntlet
     sleeve3(cx + ax + fx, by - 2 * z + rightBob);                                                      // right sleeve
-    if (armored) this.box(cx + ax + fx, by - 11 * z + rightBob, z, 2.8, pauld, 0.2, true);            // right pauldron
     this.box(cx + ax + handOut + fx, by - 2 * z + rightBob + handDrop, z, 3.4, handCol, 0.12, true);   // right hand / gauntlet
     if (pl.helmetTier > 0 && helmTexReady(pl.helmetTier)) {
       this._helmetCube(cx, by, z, pl.facing, pl.helmetTier);  // AI-textured CUBE helmet (a real cube; covers head/face/hair)
