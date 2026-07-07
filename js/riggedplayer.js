@@ -1,0 +1,99 @@
+// RIGGED player: the character as rigid boxes with SKELETAL joints. Legs and arms are solid
+// "sticks" that ROTATE about the hip / shoulder (in the sagittal plane), the way Minecraft /
+// Crossy Road animate — so a leg stays a rigid limb and its foot arcs through the step, instead
+// of the voxel-grid shear that tore the legs apart. Drawn with the same iso projection + top/
+// right/left face shading as the voxel engine, so it matches the world's look.
+//
+// drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors): phase in [0,1) drives the walk (or <0 idle).
+
+const MCX = 2.5, MCY = 1.5;          // model centre (yaw pivot); character spans x0-5, y0-3, z0-19
+const HIP_Z = 8, SHO_Z = 14;         // hip + shoulder joint heights
+const LEG_A = 0.5, ARM_A = 0.36;     // swing amplitudes (radians)
+
+function shade(hex, face, f = 1) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  if (face === "top") { r += 14; g += 10; b *= 0.96; }
+  else if (face === "right") { r *= 0.78; g *= 0.81; b = b * 0.86 + 6; }
+  else { r *= 0.58; g *= 0.6; b = b * 0.72 + 11; }
+  r *= f; g *= f; b *= f;
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+function darken(hex, m) {
+  const n = parseInt(hex.slice(1), 16);
+  return "#" + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * m))).toString(16).padStart(2, "0")).join("");
+}
+
+// one box → 6 shaded faces pushed into `out`, after (optional) joint rotation + yaw + iso projection.
+function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
+  const { x0, x1, y0, y1, z0, z1, hex } = box;
+  const cy = Math.cos(theta), sy = Math.sin(theta);
+  const cw = Math.cos(yaw), sw = Math.sin(yaw), E2 = E / 2;
+  const C = [];
+  for (let i = 0; i < 8; i++) {
+    const X = (i & 4) ? x1 : x0, Y0 = (i & 2) ? y1 : y0, Z0 = (i & 1) ? z1 : z0;
+    // sagittal joint rotation about the pivot (y,z), rigid — the limb tilts as one stick
+    let Y = Y0, Z = Z0;
+    if (pivot) { const dy = Y0 - pivot.y, dz = Z0 - pivot.z; Y = pivot.y + dy * cy - dz * sy; Z = pivot.z + dy * sy + dz * cy; }
+    // yaw about the model's vertical axis (8 facings)
+    const rx = MCX + (X - MCX) * cw - (Y - MCY) * sw, ry = MCY + (X - MCX) * sw + (Y - MCY) * cw;
+    C.push({ sx: ax + (rx - ry) * E, sy: ay + (rx + ry) * E2 - Z * E, d: rx + ry, z: Z });
+  }
+  // faces: [corner indices, shade-face]. corner bit = (X<<2)|(Y<<1)|Z
+  const FACES = [
+    [[1, 3, 7, 5], "top"],    // +z (top)
+    [[0, 2, 6, 4], "left"],   // -z (bottom)
+    [[4, 6, 7, 5], "right"],  // +x
+    [[0, 2, 3, 1], "left"],   // -x
+    [[2, 3, 7, 6], "left"],   // +y (back-left)
+    [[0, 1, 5, 4], "right"],  // -y (front-right)
+  ];
+  for (const [idx, sf] of FACES) {
+    const p = idx.map((i) => C[i]);
+    out.push({ pts: p, d: (p[0].d + p[1].d + p[2].d + p[3].d) / 4, z: (p[0].z + p[1].z + p[2].z + p[3].z) / 4, fill: shade(hex, sf) });
+  }
+}
+
+export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}) {
+  const skin = colors.skin || "#d8a878", hair = colors.hair || "#5a3a22";
+  const shirt = colors.shirt || "#3f74b0", pants = colors.pants || "#4a3a2a";
+  const boot = darken(pants, 0.55), belt = "#241c14", eye = "#141414";
+  const yaw = (((dir % 8) + 8) % 8) * (Math.PI / 4);
+  const walking = phase >= 0;
+  const th = walking ? Math.sin(phase * Math.PI * 2) : 0;              // base swing
+  const thL = LEG_A * th, thR = -LEG_A * th;                           // legs opposed
+  const aL = -ARM_A * th, aR = ARM_A * th;                             // arms counter-swing (left arm w/ right leg)
+  const hipL = { y: 1.5, z: HIP_Z }, hipR = { y: 1.5, z: HIP_Z };
+  const shoL = { y: 1.5, z: SHO_Z }, shoR = { y: 1.5, z: SHO_Z };
+
+  const faces = [];
+  const box = (x0, y0, z0, x1, y1, z1, hex) => ({ x0, y0, z0, x1, y1, z1, hex });
+  // --- static core (no joint) ---
+  pushBox(faces, box(1, 0, 8, 4, 3, 9, belt), null, 0, yaw, E, sx, sy);      // hips/belt
+  pushBox(faces, box(1, 0, 9, 4, 3, 14, shirt), null, 0, yaw, E, sx, sy);    // torso
+  pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, yaw, E, sx, sy); // head (a touch smaller)
+  pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, yaw, E, sx, sy);   // hair cap
+  pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, yaw, E, sx, sy); // hair back
+  pushBox(faces, box(1.4, 2.8, 15.6, 2.0, 2.8, 16.2, eye), null, 0, yaw, E, sx, sy); // eyes (front plane)
+  pushBox(faces, box(3.0, 2.8, 15.6, 3.6, 2.8, 16.2, eye), null, 0, yaw, E, sx, sy);
+  // --- limbs (rigid, joint-rotated) ---
+  pushBox(faces, box(0, 0, 8, 1, 3, 14, shirt), shoL, aL, yaw, E, sx, sy);   // left arm
+  pushBox(faces, box(0, 0, 8, 1, 3, 8.8, skin), shoL, aL, yaw, E, sx, sy);   // left hand
+  pushBox(faces, box(4, 0, 8, 5, 3, 14, shirt), shoR, aR, yaw, E, sx, sy);   // right arm
+  pushBox(faces, box(4, 0, 8, 5, 3, 8.8, skin), shoR, aR, yaw, E, sx, sy);   // right hand
+  pushBox(faces, box(1, 0, 2, 2, 3, 8, pants), hipL, thL, yaw, E, sx, sy);   // left leg
+  pushBox(faces, box(1, 0, 0, 2, 3, 2, boot), hipL, thL, yaw, E, sx, sy);    // left boot
+  pushBox(faces, box(3, 0, 2, 4, 3, 8, pants), hipR, thR, yaw, E, sx, sy);   // right leg
+  pushBox(faces, box(3, 0, 0, 4, 3, 2, boot), hipR, thR, yaw, E, sx, sy);    // right boot
+
+  faces.sort((a, b) => (a.d - b.d) || (a.z - b.z));
+  for (const f of faces) {
+    ctx.fillStyle = f.fill;
+    ctx.beginPath();
+    ctx.moveTo(f.pts[0].sx, f.pts[0].sy);
+    for (let i = 1; i < 4; i++) ctx.lineTo(f.pts[i].sx, f.pts[i].sy);
+    ctx.closePath();
+    ctx.fill();
+  }
+}

@@ -32,6 +32,7 @@
       <label>Shirt<input type="color" id="c-shirt" value="#3f74b0"></label>
       <label>Pants<input type="color" id="c-pants" value="#4a3a2a"></label>
       <button id="anim" class="on">Walking ▶</button>
+      <button id="mode" class="on">Legs: Rigid sticks</button>
     </div>
   </div>
 
@@ -50,40 +51,40 @@
 <script type="module">
 import { voxelSprite8, WALK_FRAMES } from "./js/voxel.js";
 import { buildPlayerModel, PLAYER_LEG_H, PLAYER_GAIT } from "./js/playermodel.js";
+import { drawRiggedPlayer } from "./js/riggedplayer.js";
 
 const colors = { skin: "#d8a878", hair: "#5a3a22", shirt: "#3f74b0", pants: "#4a3a2a" };
-let walking = true, t0 = performance.now();
+let walking = true, mode = "rigid", t0 = performance.now();
 
-function modelFor() {
-  const name = `player_${colors.skin}_${colors.hair}_${colors.shirt}_${colors.pants}`;
-  return { name, model: buildPlayerModel(colors) };
-}
-
+// draw the character into ctx at its bottom-centre, in the selected leg mode.
+// frame: 0 = idle, 1..8 = walk frames.
 function blit(ctx, dir, E, frame) {
-  const { name, model } = modelFor();
-  const spr = voxelSprite8(name, model, dir, E, frame, PLAYER_LEG_H, PLAYER_GAIT);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  const cx = ctx.canvas.width / 2, cy = ctx.canvas.height * 0.82;
-  ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
+  const cx = ctx.canvas.width / 2, cy = ctx.canvas.height * 0.84;
+  if (mode === "rigid") {
+    drawRiggedPlayer(ctx, cx, cy, E, dir, frame === 0 ? -1 : (frame - 1) / WALK_FRAMES, colors);
+  } else {
+    const name = `player_${colors.skin}_${colors.hair}_${colors.shirt}_${colors.pants}`;
+    const spr = voxelSprite8(name, buildPlayerModel(colors), dir, E, frame, PLAYER_LEG_H, PLAYER_GAIT);
+    ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
+  }
 }
 
 const heroCtx = document.getElementById("hero").getContext("2d");
-let dir = 0, lastDir = 0;
 function frame() {
   const t = (performance.now() - t0) / 1000;
-  if (walking) dir = Math.floor(t * 0.9) % 8; // slowly rotate through facings
+  const dir = walking ? Math.floor(t * 0.9) % 8 : 0;
   const wf = walking ? 1 + (Math.floor(t * 9) % WALK_FRAMES) : 0;
-  blit(heroCtx, dir, 11, wf);
+  blit(heroCtx, dir, 12, wf);
   requestAnimationFrame(frame);
 }
 frame();
 
-// static row of all 8 facings
 function drawDirs() {
   const host = document.getElementById("dirs");
   host.innerHTML = "";
   for (let d = 0; d < 8; d++) {
-    const cv = document.createElement("canvas"); cv.width = 90; cv.height = 120;
+    const cv = document.createElement("canvas"); cv.width = 92; cv.height = 128;
     host.appendChild(cv);
     blit(cv.getContext("2d"), d, 6, walking ? 3 : 0);
   }
@@ -94,6 +95,7 @@ for (const key of ["skin", "hair", "shirt", "pants"]) {
   document.getElementById("c-" + key).addEventListener("input", (e) => { colors[key] = e.target.value; drawDirs(); });
 }
 document.getElementById("anim").addEventListener("click", (e) => { walking = !walking; e.target.textContent = walking ? "Walking ▶" : "Idle ⏸"; e.target.classList.toggle("on", walking); drawDirs(); });
+document.getElementById("mode").addEventListener("click", (e) => { mode = mode === "rigid" ? "voxel" : "rigid"; e.target.textContent = mode === "rigid" ? "Legs: Rigid sticks" : "Legs: Voxel"; e.target.classList.toggle("on", mode === "rigid"); drawDirs(); });
 </script>
 </body>
 </html>
