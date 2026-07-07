@@ -15,6 +15,7 @@ export const T = {
   LAVA:   10, // molten lava (solid — can't walk on)
   CHARCOAL: 11, // scorched rock around the lava pit
   CAVE: 12, // dark cave/mine floor
+  FARMLAND: 13, // a dedicated farm plot — the ONLY ground you can hoe/plant on (distinct rich soil)
 };
 
 // Map sharding — a CROSS: a 3×3 grid of cells where only the centre + 4 arms are real
@@ -268,6 +269,13 @@ export class World {
     // dirt path from the porch down to the farm
     for (let y = h1y + 2; y <= fc.y; y++)
       if (this.inBounds(this.houseDoor.x, y)) this.ground[this.idx(this.houseDoor.x, y)] = T.DIRT;
+    // a small PERSONAL farm plot beside the house (so the tutorial "till + plant" has a patch to hand)
+    this.homePlot = { x0: ho.x + ho.w + 1, y0: ho.y + 1, x1: ho.x + ho.w + 3, y1: ho.y + 3 };
+    { const p = this.homePlot;
+      for (let y = p.y0; y <= p.y1; y++) for (let x = p.x0; x <= p.x1; x++) if (this.inBounds(x, y)) {
+        const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] !== T.WATER) this.ground[i] = T.FARMLAND;
+      }
+    }
 
     // ---- fishing pond + dock, south-east of the farm ----
     const pond = { x: fc.x + 9, y: fc.y + 7, r: 3.6 };
@@ -492,7 +500,7 @@ export class World {
       for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) if (this.inBounds(x, y)) { // clear the plot to grass
         const i = this.idx(x, y); this.props[i] = null; if (this.ground[i] === T.WATER) this.ground[i] = T.GRASS;
       }
-      for (let y = f.y0 + 1; y < f.y1; y++) for (let x = f.x0 + 1; x < f.x1; x++) if ((x * 3 + y) % 4 === 0 && this.inBounds(x, y)) this.ground[this.idx(x, y)] = T.DIRT; // tilled patches
+      for (let y = f.y0 + 1; y < f.y1; y++) for (let x = f.x0 + 1; x < f.x1; x++) if (this.inBounds(x, y) && !this.props[this.idx(x, y)]) this.ground[this.idx(x, y)] = T.FARMLAND; // the plantable farm-plot rows (the ONLY tiles you can hoe)
       const fence = (x, y) => { if (this.inBounds(x, y) && !(x === f.gate.x && y === f.gate.y)) this.props[this.idx(x, y)] = { type: "fence" }; };
       for (let x = f.x0; x <= f.x1; x++) { fence(x, f.y0); fence(x, f.y1); } // top + bottom rails (gate gap in the top)
       for (let y = f.y0; y <= f.y1; y++) { fence(f.x0, y); fence(f.x1, y); } // left + right rails
@@ -548,7 +556,7 @@ export class World {
     if (!this.inBounds(x, y)) return false;
     const i = this.idx(x, y);
     if (this.props[i]) return false;
-    if (this.ground[i] === T.GRASS || this.ground[i] === T.DIRT) {
+    if (this.ground[i] === T.FARMLAND) { // farming is restricted to dedicated farm plots
       this.ground[i] = T.TILLED;
       return true;
     }
@@ -581,7 +589,7 @@ export class World {
     const c = this.crops.get(i);
     if (c && c.stage >= CROPS[c.crop].stages - 1) {
       this.crops.delete(i);
-      this.ground[i] = T.DIRT; // soil reverts to path after harvest
+      this.ground[i] = T.FARMLAND; // reverts to the farm plot (needs re-tilling for the next crop)
       return c.crop;
     }
     return null;
