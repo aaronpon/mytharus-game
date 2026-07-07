@@ -86,11 +86,12 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, yaw, E, sx, sy);            // hair fringe over the brow (front)
   // --- FACE on the -y (FRONT) side, protruding past the head front plane y=0.2 so it sorts on top ---
   const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  // eyes pulled inward (more central) so BOTH stay on the face plane at 3/4 / 45° views
-  pushBox(faces, box(1.85, 0.14, 15.85, 2.35, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // L eye white
-  pushBox(faces, box(1.98, 0.06, 15.95, 2.24, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // L pupil
-  pushBox(faces, box(2.65, 0.14, 15.85, 3.15, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // R eye white
-  pushBox(faces, box(2.76, 0.06, 15.95, 3.02, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // R pupil
+  // eyes pulled inward AND protruding as bumps (out to y<0) so the far eye still pokes past the
+  // head's silhouette at 3/4 / 45° views instead of squashing into the receding edge
+  pushBox(faces, box(1.82, -0.1, 15.8, 2.36, 0.3, 16.4, eyeW), null, 0, yaw, E, sx, sy);     // L eye white
+  pushBox(faces, box(1.94, -0.22, 15.9, 2.26, 0.1, 16.28, eye), null, 0, yaw, E, sx, sy);    // L pupil (bump)
+  pushBox(faces, box(2.64, -0.1, 15.8, 3.18, 0.3, 16.4, eyeW), null, 0, yaw, E, sx, sy);     // R eye white
+  pushBox(faces, box(2.74, -0.22, 15.9, 3.06, 0.1, 16.28, eye), null, 0, yaw, E, sx, sy);    // R pupil (bump)
   pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // L eyebrow
   pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // R eyebrow
   pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, yaw, E, sx, sy);   // nose (subtle bump)
