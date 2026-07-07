@@ -9,6 +9,7 @@
 const MCX = 2.5, MCY = 1.5;          // model centre (yaw pivot); character spans x0-5, y0-3, z0-19
 const HIP_Z = 8, SHO_Z = 14;         // hip + shoulder joint heights
 const LEG_A = 0.5, ARM_A = 0.36;     // swing amplitudes (radians)
+const ZSCALE = 0.78;                 // vertical squash: shorter/stockier build (1 = original height)
 
 function shade(hex, face, f = 1) {
   const n = parseInt(hex.slice(1), 16);
@@ -38,7 +39,7 @@ function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
     if (pivot) { const dy = Y0 - pivot.y, dz = Z0 - pivot.z; Y = pivot.y + dy * cy - dz * sy; Z = pivot.z + dy * sy + dz * cy; }
     // yaw about the model's vertical axis (8 facings)
     const rx = MCX + (X - MCX) * cw - (Y - MCY) * sw, ry = MCY + (X - MCX) * sw + (Y - MCY) * cw;
-    C.push({ sx: ax + (rx - ry) * E, sy: ay + (rx + ry) * E2 - Z * E, d: rx + ry, z: Z });
+    C.push({ sx: ax + (rx - ry) * E, sy: ay + (rx + ry) * E2 - Z * E * ZSCALE, d: rx + ry, z: Z }); // ZSCALE: shorter build, anchored at the feet
   }
   // faces: [corner indices, shade-face]. corner bit = (X<<2)|(Y<<1)|Z
   const FACES = [

@@ -2133,7 +2133,19 @@ export class Renderer {
       const mnt = pl.mount ? 6 * z : 0;
       if (pl.mount) this._steed(cx, cy, z, pl.mount, pl.moving ? pl.animT : 0);
       this._shadow(cx, cy, z, 7);
-      const dir = [3, 5, 1, 7][(pl.facing | 0) & 3];                 // game facing S/W/E/N -> voxel dir
+      // 8-DIRECTION facing from actual movement (velocity for remotes, move-target for the local
+      // player); holds the last direction when idle so the character keeps facing where it walked.
+      let mvx = 0, mvy = 0;
+      if (typeof pl.vx === "number" && (pl.vx || pl.vy)) { mvx = pl.vx; mvy = pl.vy; }
+      else if (pl.moving && typeof pl.tx === "number") { mvx = pl.tx - pl.gx; mvy = pl.ty - pl.gy; }
+      let dir;
+      if (pl.moving && (Math.abs(mvx) + Math.abs(mvy) > 0.001)) {
+        const idx = ((Math.round(Math.atan2(mvy, mvx) / (Math.PI / 4)) % 8) + 8) % 8; // world 8-dir
+        dir = (idx + 2) & 7;                                                          // -> voxel facing
+        pl._vdir = dir;
+      } else {
+        dir = (pl._vdir != null) ? pl._vdir : [3, 5, 1, 7][(pl.facing | 0) & 3];      // idle: hold last, else face camera
+      }
       const phase = pl.moving ? (pl.animT * 1.4) % 1 : -1;
       const attack = (pl.swingT > 0 && pl.swingMax) ? Math.max(0, Math.min(1, 1 - pl.swingT / pl.swingMax)) : 0;
       drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 2.4, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack);
