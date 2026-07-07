@@ -24,10 +24,17 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
 // AI low-poly field-crop sprites — drawn on a tilled tile in place of the procedural voxel crop,
 // scaled by growth stage. Falls back to the procedural crop until the PNG decodes.
 const CROP_SPRITES = {};
+// per-crop footprint WIDTH in tiles (height follows the sprite aspect) — set so relative sizes read
+// right: gourds wide, roots small, tall stalks narrow-but-tall.
+const CROP_W = {
+  pumpkin: 0.7, melon: 0.72, cauliflower: 0.56, potato: 0.55, strawberry: 0.54, tomato: 0.54, kale: 0.52,
+  eggplant: 0.54, hotpepper: 0.5, grape: 0.54, blueberry: 0.54, beet: 0.44, turnip: 0.48, carrot: 0.42,
+  parsnip: 0.42, wheat: 0.5, corn: 0.4, sunflower: 0.32,
+};
 for (const crop of ["beet", "blueberry", "carrot", "cauliflower", "corn", "eggplant", "grape", "hotpepper", "kale", "melon", "parsnip", "potato", "pumpkin", "strawberry", "sunflower", "tomato", "turnip", "wheat"]) {
   const rec = { img: new Image(), ready: false };
   rec.img.onload = () => { rec.ready = true; };
-  rec.img.src = `img/crops/field-${crop}.png?v=3`;
+  rec.img.src = `img/crops/field-${crop}.png?v=4`;
   CROP_SPRITES[crop] = rec;
 }
 
@@ -1632,13 +1639,10 @@ export class Renderer {
     const col = def.color, leaf = "#4ea53a", leaf2 = "#6fce58", stem = "#5a7a30";
     if (frac < 0.12) { this.box(X, Y, z, 1.4, leaf2, 0.1, true); return; } // tiny sprout — same for everything
     const cspr = CROP_SPRITES[c.crop];
-    if (cspr && cspr.ready) { // AI low-poly crop sprite, scaled by growth
-      // fit within ONE tile: cap by width AND height (tall plants shrink so they don't spill into
-      // the neighbouring tiles). A tile is TILE_W wide x ~TILE_H*1.6 of usable vertical room.
+    if (cspr && cspr.ready) { // AI low-poly crop sprite; per-crop FOOTPRINT width keeps relative sizes
+      // natural (tall plants tall, small roots small) rather than normalising every crop to fill a tile.
       const sc = 0.55 + frac * 0.45;
-      const maxW = TILE_W * z * 0.42 * sc, maxH = TILE_H * z * 1.05 * sc;
-      let w = maxW, hh = w * (cspr.img.height / cspr.img.width);
-      if (hh > maxH) { hh = maxH; w = hh * (cspr.img.width / cspr.img.height); }
+      const w = TILE_W * z * (CROP_W[c.crop] || 0.5) * sc, hh = w * (cspr.img.height / cspr.img.width);
       this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.4 - hh, w, hh);
       return;
     }
