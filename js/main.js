@@ -3416,16 +3416,33 @@ net.onNpcEdit = (o) => applyNpcEdit(o);
 // map onto another (auto-picks the facing sides), or select a map and click a N/S/E/W ARROW to link
 // it to the neighbour in that direction. Saves the graph to the server (authoring; live crossing
 // still uses the built-in edges until stage 2 wires this in).
-const MAP_NODES = { // id -> { label, col, row } on the editor grid (cols/rows are display cells)
-  "1_0": { label: "Wilderness", col: 1, row: 0 },
-  "0_1": { label: "Snow",       col: 0, row: 1 },
-  "1_1": { label: "Town",       col: 1, row: 1 },
-  "2_1": { label: "Grass",      col: 2, row: 1 },
-  "1_2": { label: "Dunes",      col: 1, row: 2 },
-  "cave":    { label: "Mines",   col: 3, row: 0 },
-  "volcano": { label: "Volcano", col: 3, row: 1 },
-  "wild1":   { label: "Deep Wild", col: 3, row: 2 },
-  "desert1": { label: "Deep Dunes", col: 0, row: 2 },
+// ALL maps as a geographic cross centred on Town: the 5 surface cells, the 4 deep chains
+// (each 3 levels deep off its arm — Wild N, Frost W, Wood E, Dunes S) and the two instanced
+// satellites (Mines, Volcano). Zoom the panel out to see the whole thing; every node is
+// linkable. col/row are RAW grid coords (normalised to pixels at render time).
+const MAP_NODES = { // id -> { label, col, row }
+  // vertical N-S axis (col 4)
+  "wild3":   { label: "Wild IV",    col: 4, row: 0 },
+  "wild2":   { label: "Wild III",   col: 4, row: 1 },
+  "wild1":   { label: "Wild II",    col: 4, row: 2 },
+  "1_0":     { label: "Wilderness", col: 4, row: 3 },
+  "1_1":     { label: "Town",       col: 4, row: 4 },
+  "1_2":     { label: "Dunes",      col: 4, row: 5 },
+  "desert1": { label: "Dunes II",   col: 4, row: 6 },
+  "desert2": { label: "Dunes III",  col: 4, row: 7 },
+  "desert3": { label: "Dunes IV",   col: 4, row: 8 },
+  // horizontal W-E axis (row 4)
+  "snow3":   { label: "Frost IV",   col: 0, row: 4 },
+  "snow2":   { label: "Frost III",  col: 1, row: 4 },
+  "snow1":   { label: "Frost II",   col: 2, row: 4 },
+  "0_1":     { label: "Snow",       col: 3, row: 4 },
+  "2_1":     { label: "Grass",      col: 5, row: 4 },
+  "grass1":  { label: "Wood II",    col: 6, row: 4 },
+  "grass2":  { label: "Wood III",   col: 7, row: 4 },
+  "grass3":  { label: "Wood IV",    col: 8, row: 4 },
+  // instanced satellites (entered by mouths/rifts, not edge-crossings — position is organisational)
+  "cave":    { label: "Mines",      col: 2, row: 2 },
+  "volcano": { label: "Volcano",    col: 6, row: 2 },
 };
 const OPP = { N: "S", S: "N", E: "W", W: "E" };
 const EDGE_W = 36; // surface cross-cell edge width (tiles); segments are centred within it
@@ -3440,7 +3457,7 @@ function sideBetween(aNode, bNode) { // which side of A faces B (by grid positio
   if (dr === 0 && dc > 0) return "E"; if (dr === 0 && dc < 0) return "W";
   return dr < 0 ? (dc > 0 ? "N" : "N") : dr > 0 ? "S" : dc > 0 ? "E" : "W"; // diagonal fallback: pick vertical then horizontal
 }
-let mapLinksEl = null, mapLinkSel = null, mapLinkSnapshot = null;
+let mapLinksEl = null, mapLinkSel = null, mapLinkSnapshot = null, mapLinkZoom = 0; // zoom 0 = auto-fit on first open
 function openMapLinks() {
   if (!mapLinksEl) {
     mapLinksEl = document.createElement("div"); mapLinksEl.id = "maplinks";
@@ -3449,6 +3466,7 @@ function openMapLinks() {
     mapLinksEl.addEventListener("click", (e) => { if (e.target === mapLinksEl) mapLinksEl.style.display = "none"; });
   }
   mapLinkSnapshot = JSON.parse(JSON.stringify(mapConnections)); // for Revert
+  mapLinkZoom = 0; // auto-fit the whole map cross each time it opens
   mapLinksEl.style.display = "flex";
   renderMapLinks();
 }
@@ -3463,41 +3481,69 @@ function addConn(a, b) {
 function removeConn(a, b) { mapConnections = mapConnections.filter((c) => !((c.a === a && c.b === b) || (c.a === b && c.b === a))); renderMapLinks(); }
 function renderMapLinks() {
   if (!mapLinksEl) return;
-  const CELL = 92, GAP = 26, PAD = 20, COLS = 4, ROWS = 3;
-  const W = PAD * 2 + COLS * CELL + (COLS - 1) * GAP, H = PAD * 2 + ROWS * CELL + (ROWS - 1) * GAP + 92;
-  const px = (col) => PAD + col * (CELL + GAP), py = (row) => PAD + 54 + row * (CELL + GAP);
+  const isTouch = document.body.classList.contains("touch");
+  // grid extent (only the used cells) so we don't pad out empty quadrants
+  let minC = 1e9, maxC = -1e9, minR = 1e9, maxR = -1e9;
+  for (const id in MAP_NODES) { const n = MAP_NODES[id]; minC = Math.min(minC, n.col); maxC = Math.max(maxC, n.col); minR = Math.min(minR, n.row); maxR = Math.max(maxR, n.row); }
+  const cols = maxC - minC + 1, rows = maxR - minR + 1;
+  const BASE_CELL = 78, BASE_GAP = 16, PAD = 16;
+  // auto-fit zoom on first open (or the Fit button): fit the whole cross into the viewport
+  const availW = Math.min(window.innerWidth * 0.9, 1040) - PAD * 2, availH = window.innerHeight * 0.56;
+  const natW = cols * BASE_CELL + (cols - 1) * BASE_GAP, natH = rows * BASE_CELL + (rows - 1) * BASE_GAP;
+  const fitZoom = Math.max(0.28, Math.min(1, availW / natW, availH / natH));
+  if (mapLinkZoom <= 0) mapLinkZoom = fitZoom;
+  const CELL = BASE_CELL * mapLinkZoom, GAP = BASE_GAP * mapLinkZoom;
+  const gridW = cols * CELL + (cols - 1) * GAP, gridH = rows * CELL + (rows - 1) * GAP;
+  const px = (col) => (col - minC) * (CELL + GAP), py = (row) => (row - minR) * (CELL + GAP);
   const centre = (id) => { const n = MAP_NODES[id]; return { x: px(n.col) + CELL / 2, y: py(n.row) + CELL / 2 }; };
+  const nameFs = Math.max(8, Math.round(13 * mapLinkZoom)), idFs = Math.max(7, Math.round(10 * mapLinkZoom));
   let lines = "";
-  for (const c of mapConnections) { const A = MAP_NODES[c.a], B = MAP_NODES[c.b]; if (!A || !B) continue; const a = centre(c.a), b = centre(c.b); lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#7fd06a" stroke-width="3" stroke-linecap="round"/>`; }
+  for (const c of mapConnections) { const A = MAP_NODES[c.a], B = MAP_NODES[c.b]; if (!A || !B) continue; const a = centre(c.a), b = centre(c.b); const on = mapLinkSel && (c.a === mapLinkSel || c.b === mapLinkSel); lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${on ? "#e8c860" : "#7fd06a"}" stroke-width="${on ? 5 : 3}" stroke-linecap="round"/>`; } // the SELECTED map's links glow gold
   let nodes = "";
   for (const id in MAP_NODES) {
     const n = MAP_NODES[id], x = px(n.col), y = py(n.row), sel = mapLinkSel === id;
-    nodes += `<div class="ml-node${sel ? " sel" : ""}" data-map="${id}" draggable="true" style="left:${x}px;top:${y}px;width:${CELL}px;height:${CELL}px"><div class="ml-name">${n.label}</div><div class="ml-id">${id}</div>`;
+    nodes += `<div class="ml-node${sel ? " sel" : ""}" data-map="${id}"${isTouch ? "" : ' draggable="true"'} style="left:${x}px;top:${y}px;width:${CELL}px;height:${CELL}px"><div class="ml-name" style="font-size:${nameFs}px">${n.label}</div><div class="ml-id" style="font-size:${idFs}px">${id}</div>`;
     if (sel) for (const [sd, dx, dy] of [["N", 0, -1], ["S", 0, 1], ["E", 1, 0], ["W", -1, 0]]) {
-      const ax = CELL / 2 + dx * (CELL / 2 - 8) - 9, ay = CELL / 2 + dy * (CELL / 2 - 8) - 9;
-      nodes += `<button class="ml-arrow" data-arrow="${sd}" style="left:${ax}px;top:${ay}px">${{ N: "▲", S: "▼", E: "▶", W: "◀" }[sd]}</button>`;
+      const ar = Math.max(14, 18 * mapLinkZoom), ax = CELL / 2 + dx * (CELL / 2 - 6) - ar / 2, ay = CELL / 2 + dy * (CELL / 2 - 6) - ar / 2;
+      nodes += `<button class="ml-arrow" data-arrow="${sd}" style="left:${ax}px;top:${ay}px;width:${ar}px;height:${ar}px">${{ N: "▲", S: "▼", E: "▶", W: "◀" }[sd]}</button>`;
     }
     nodes += `</div>`;
   }
-  mapLinksEl.innerHTML = `<div id="ml-panel" style="position:relative;width:${W}px;max-width:96vw;background:linear-gradient(#26211a,#181510);border:2px solid #6b5836;border-radius:12px;padding:0;box-shadow:0 14px 50px #000c">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #3a3228"><b style="color:#e8c860;letter-spacing:2px">🗺 MAP LINKS</b><button id="ml-close" style="background:none;border:none;color:#b8c0a8;font-size:20px;cursor:pointer">✕</button></div>
-    <div style="position:relative;width:${W}px;height:${H}px;margin:0 auto">
-      <svg width="${W}" height="${H}" style="position:absolute;inset:0;pointer-events:none">${lines}</svg>
-      ${nodes}
+  const viewW = Math.min(gridW, availW), viewH = Math.min(gridH, availH);
+  mapLinksEl.innerHTML = `<div id="ml-panel" style="position:relative;width:${viewW + PAD * 2}px;max-width:96vw;background:linear-gradient(#26211a,#181510);border:2px solid #6b5836;border-radius:12px;padding:0;box-shadow:0 14px 50px #000c">
+    <div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #3a3228"><b style="color:#e8c860;letter-spacing:2px;flex:1">🗺 MAP LINKS</b>
+      <button id="ml-zout" title="Zoom out" style="width:28px;height:28px;background:#2a251c;color:#e8dcc0;border:1px solid #5a4a2c;border-radius:6px;cursor:pointer;font-size:16px;line-height:1">−</button>
+      <button id="ml-zfit" title="Fit all maps" style="height:28px;padding:0 8px;background:#2a251c;color:#e8dcc0;border:1px solid #5a4a2c;border-radius:6px;cursor:pointer;font-size:12px">Fit</button>
+      <button id="ml-zin" title="Zoom in" style="width:28px;height:28px;background:#2a251c;color:#e8dcc0;border:1px solid #5a4a2c;border-radius:6px;cursor:pointer;font-size:16px;line-height:1">+</button>
+      <button id="ml-close" style="background:none;border:none;color:#b8c0a8;font-size:20px;cursor:pointer;margin-left:4px">✕</button></div>
+    <div id="ml-scroll" style="width:${viewW + PAD * 2}px;height:${viewH + PAD * 2}px;overflow:auto;-webkit-overflow-scrolling:touch">
+      <div style="position:relative;width:${gridW + PAD * 2}px;height:${gridH + PAD * 2}px">
+        <div style="position:absolute;left:${PAD}px;top:${PAD}px;width:${gridW}px;height:${gridH}px">
+          <svg width="${gridW}" height="${gridH}" style="position:absolute;inset:0;pointer-events:none">${lines}</svg>
+          ${nodes}
+        </div>
+      </div>
     </div>
-    <div style="padding:6px 16px 4px;color:#9a8f76;font-size:12px;line-height:1.5">Select a map, then click an arrow to link its neighbour — or drag one map onto another. Set each link's width below.</div>
-    <div id="ml-list" style="max-height:150px;overflow-y:auto;padding:2px 12px 6px">${mapConnections.map((c, i) => `<div class="ml-row" style="display:flex;align-items:center;gap:8px;padding:5px 4px;border-bottom:1px solid #2a251c"><span style="flex:1;color:#e8efcf;font-size:12px">${(MAP_NODES[c.a] || {}).label || c.a} <span style="color:#7fd06a">↔</span> ${(MAP_NODES[c.b] || {}).label || c.b}</span><select data-ci="${i}" class="ml-width" style="background:#14160f;border:1px solid #5a4a2c;color:#e8dcc0;border-radius:5px;padding:3px 5px;font-family:inherit;font-size:11px">${[["Full edge", EDGE_W], ["8 blocks", 8], ["6 blocks", 6], ["4 blocks", 4], ["2 blocks", 2]].map(([lbl, v]) => `<option value="${v}"${(c.length | 0) === v || (v === EDGE_W && (c.length | 0) >= EDGE_W) ? " selected" : ""}>${lbl}</option>`).join("")}</select><button data-rm="${i}" style="background:#3a201c;border:1px solid #6a3a2c;color:#e08a6a;border-radius:5px;padding:2px 8px;cursor:pointer;font-family:inherit">✕</button></div>`).join("") || '<div style="color:#7e8570;font-size:12px;padding:6px 4px">No connections yet — link some maps above.</div>'}</div>
+    <div style="padding:6px 16px 4px;color:#9a8f76;font-size:12px;line-height:1.5">Tap a map to select it (its links glow gold), then tap a ▲▼◀▶ arrow to link/unlink that neighbour${isTouch ? "" : " — or drag one map onto another"}. Zoom out to see every map.</div>
+    <div id="ml-list" style="max-height:130px;overflow-y:auto;padding:2px 12px 6px">${mapConnections.map((c, i) => `<div class="ml-row" style="display:flex;align-items:center;gap:8px;padding:5px 4px;border-bottom:1px solid #2a251c"><span style="flex:1;color:#e8efcf;font-size:12px">${(MAP_NODES[c.a] || {}).label || c.a} <span style="color:#7fd06a">↔</span> ${(MAP_NODES[c.b] || {}).label || c.b}</span><select data-ci="${i}" class="ml-width" style="background:#14160f;border:1px solid #5a4a2c;color:#e8dcc0;border-radius:5px;padding:3px 5px;font-family:inherit;font-size:11px">${[["Full edge", EDGE_W], ["8 blocks", 8], ["6 blocks", 6], ["4 blocks", 4], ["2 blocks", 2]].map(([lbl, v]) => `<option value="${v}"${(c.length | 0) === v || (v === EDGE_W && (c.length | 0) >= EDGE_W) ? " selected" : ""}>${lbl}</option>`).join("")}</select><button data-rm="${i}" style="background:#3a201c;border:1px solid #6a3a2c;color:#e08a6a;border-radius:5px;padding:2px 8px;cursor:pointer;font-family:inherit">✕</button></div>`).join("") || '<div style="color:#7e8570;font-size:12px;padding:6px 4px">No connections yet — link some maps above.</div>'}</div>
     <div style="display:flex;gap:8px;padding:10px 16px 14px"><button id="ml-save" style="flex:1;padding:10px;font-family:inherit;font-weight:700;background:linear-gradient(#3fd07a,#2fae63);color:#06351c;border:none;border-radius:8px;cursor:pointer">Save connections</button><button id="ml-reset" style="padding:10px 14px;font-family:inherit;background:#2a251c;color:#cbbf9c;border:1px solid #5a4a2c;border-radius:8px;cursor:pointer">Revert</button></div>
   </div>`;
+  const rezoom = (z) => { mapLinkZoom = Math.max(0.28, Math.min(2, z)); renderMapLinks(); };
   mapLinksEl.querySelector("#ml-close").onclick = () => { mapLinksEl.style.display = "none"; };
+  mapLinksEl.querySelector("#ml-zout").onclick = () => rezoom(mapLinkZoom * 0.8);
+  mapLinksEl.querySelector("#ml-zin").onclick = () => rezoom(mapLinkZoom * 1.25);
+  mapLinksEl.querySelector("#ml-zfit").onclick = () => { mapLinkZoom = 0; renderMapLinks(); }; // 0 -> recompute fit
   mapLinksEl.querySelector("#ml-save").onclick = () => { net.sendSetMapConn(mapConnections); flash("🗺 Map connections saved"); mapLinksEl.style.display = "none"; };
   mapLinksEl.querySelector("#ml-reset").onclick = () => { if (mapLinkSnapshot) mapConnections = JSON.parse(JSON.stringify(mapLinkSnapshot)); renderMapLinks(); flash("Reverted unsaved changes"); };
   mapLinksEl.querySelectorAll(".ml-node").forEach((el) => {
     const id = el.dataset.map;
-    el.addEventListener("click", (e) => { if (e.target.closest(".ml-arrow")) return; mapLinkSel = (mapLinkSel === id ? null : id); renderMapLinks(); });
-    el.addEventListener("dragstart", (e) => { try { e.dataTransfer.setData("text/plain", id); } catch {} });
-    el.addEventListener("dragover", (e) => e.preventDefault());
-    el.addEventListener("drop", (e) => { e.preventDefault(); const from = (e.dataTransfer && e.dataTransfer.getData("text/plain")) || ""; if (from && from !== id) addConn(from, id); });
+    const selectThis = (e) => { if (e.target.closest(".ml-arrow")) return; mapLinkSel = (mapLinkSel === id ? null : id); renderMapLinks(); }; // tap a DIFFERENT map -> switches selection to it (its links glow)
+    el.addEventListener("click", selectThis);
+    if (!isTouch) {
+      el.addEventListener("dragstart", (e) => { try { e.dataTransfer.setData("text/plain", id); } catch {} });
+      el.addEventListener("dragover", (e) => e.preventDefault());
+      el.addEventListener("drop", (e) => { e.preventDefault(); const from = (e.dataTransfer && e.dataTransfer.getData("text/plain")) || ""; if (from && from !== id) addConn(from, id); });
+    }
   });
   mapLinksEl.querySelectorAll(".ml-width").forEach((sel) => { sel.onchange = () => { const c = mapConnections[+sel.dataset.ci]; if (c) { setConnWidth(c, +sel.value); flash("Width: " + connWidthLabel(c)); } }; });
   mapLinksEl.querySelectorAll("[data-rm]").forEach((b) => { b.onclick = () => { mapConnections.splice(+b.dataset.rm, 1); renderMapLinks(); }; });
