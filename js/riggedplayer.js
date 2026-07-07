@@ -86,13 +86,13 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, yaw, E, sx, sy);            // hair fringe over the brow (front)
   // --- FACE on the -y (FRONT) side, protruding past the head front plane y=0.2 so it sorts on top ---
   const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  // eyes FLUSH on the front face (no protrusion → no blob in profile) + central + a bit taller so
-  // both still read at 3/4 / 45° views. In pure profile the front face is edge-on, so the eyes sit
-  // flat on it (a clean side of the head, not a poking bump).
-  pushBox(faces, box(1.82, 0.16, 15.75, 2.38, 0.2, 16.45, eyeW), null, 0, yaw, E, sx, sy);   // L eye white
-  pushBox(faces, box(1.95, 0.12, 15.85, 2.27, 0.2, 16.32, eye), null, 0, yaw, E, sx, sy);    // L pupil
-  pushBox(faces, box(2.62, 0.16, 15.75, 3.18, 0.2, 16.45, eyeW), null, 0, yaw, E, sx, sy);   // R eye white
-  pushBox(faces, box(2.73, 0.12, 15.85, 3.05, 0.2, 16.32, eye), null, 0, yaw, E, sx, sy);    // R pupil
+  // eyes: the WHITE stays flush (so the profile shows a clean head edge, no white blob) while the
+  // dark PUPIL protrudes as a small bump. At a 3/4 angle the far pupil pokes past the foreshortening
+  // so BOTH eyes read; in profile the pupil-poke looks like an eye seen from the side, not a blob.
+  pushBox(faces, box(1.66, 0.15, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);   // L eye white (flush)
+  pushBox(faces, box(1.82, -0.12, 15.85, 2.2, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);   // L pupil (protrudes)
+  pushBox(faces, box(2.66, 0.15, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);   // R eye white (flush)
+  pushBox(faces, box(2.8, -0.12, 15.85, 3.18, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);   // R pupil (protrudes)
   pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // L eyebrow
   pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // R eyebrow
   pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, yaw, E, sx, sy);   // nose (subtle bump)
