@@ -27,7 +27,7 @@ const CROP_SPRITES = {};
 // per-crop footprint WIDTH in tiles (height follows the sprite aspect) — set so relative sizes read
 // right: gourds wide, roots small, tall stalks narrow-but-tall.
 const CROP_W = {
-  pumpkin: 0.7, melon: 0.72, cauliflower: 0.54, potato: 0.5, strawberry: 0.52, tomato: 0.52, kale: 0.5,
+  pumpkin: 0.54, melon: 0.58, cauliflower: 0.54, potato: 0.5, strawberry: 0.52, tomato: 0.52, kale: 0.5,
   eggplant: 0.52, hotpepper: 0.48, grape: 0.52, blueberry: 0.52, beet: 0.36, turnip: 0.34, carrot: 0.36,
   parsnip: 0.36, wheat: 0.48, corn: 0.4, sunflower: 0.32,
 };
