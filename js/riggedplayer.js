@@ -75,17 +75,26 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}) {
   pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, yaw, E, sx, sy); // head (a touch smaller)
   pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, yaw, E, sx, sy);   // hair cap
   pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, yaw, E, sx, sy); // hair back
-  pushBox(faces, box(1.4, 2.8, 15.6, 2.0, 2.8, 16.2, eye), null, 0, yaw, E, sx, sy); // eyes (front plane)
-  pushBox(faces, box(3.0, 2.8, 15.6, 3.6, 2.8, 16.2, eye), null, 0, yaw, E, sx, sy);
-  // --- limbs (rigid, joint-rotated) ---
-  pushBox(faces, box(0, 0, 8, 1, 3, 14, shirt), shoL, aL, yaw, E, sx, sy);   // left arm
-  pushBox(faces, box(0, 0, 8, 1, 3, 8.8, skin), shoL, aL, yaw, E, sx, sy);   // left hand
-  pushBox(faces, box(4, 0, 8, 5, 3, 14, shirt), shoR, aR, yaw, E, sx, sy);   // right arm
-  pushBox(faces, box(4, 0, 8, 5, 3, 8.8, skin), shoR, aR, yaw, E, sx, sy);   // right hand
-  pushBox(faces, box(1, 0, 2, 2, 3, 8, pants), hipL, thL, yaw, E, sx, sy);   // left leg
-  pushBox(faces, box(1, 0, 0, 2, 3, 2, boot), hipL, thL, yaw, E, sx, sy);    // left boot
-  pushBox(faces, box(3, 0, 2, 4, 3, 8, pants), hipR, thR, yaw, E, sx, sy);   // right leg
-  pushBox(faces, box(3, 0, 0, 4, 3, 2, boot), hipR, thR, yaw, E, sx, sy);    // right boot
+  pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 2.55, 17.6, hair), null, 0, yaw, E, sx, sy);           // hair fringe over the brow
+  // --- FACE (fine, sub-voxel detail; protrudes past the head front plane y=2.8 so it sorts on top) ---
+  const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
+  pushBox(faces, box(1.62, 2.7, 15.85, 2.16, 2.86, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // L eye white
+  pushBox(faces, box(1.78, 2.82, 15.95, 2.04, 2.94, 16.22, eye), null, 0, yaw, E, sx, sy);   // L pupil
+  pushBox(faces, box(2.84, 2.7, 15.85, 3.38, 2.86, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // R eye white
+  pushBox(faces, box(2.96, 2.82, 15.95, 3.22, 2.94, 16.22, eye), null, 0, yaw, E, sx, sy);   // R pupil
+  pushBox(faces, box(1.6, 2.78, 16.45, 2.18, 2.9, 16.6, brow), null, 0, yaw, E, sx, sy);     // L eyebrow
+  pushBox(faces, box(2.82, 2.78, 16.45, 3.4, 2.9, 16.6, brow), null, 0, yaw, E, sx, sy);     // R eyebrow
+  pushBox(faces, box(2.36, 2.8, 15.45, 2.64, 2.98, 15.95, nose), null, 0, yaw, E, sx, sy);    // nose (subtle bump)
+  pushBox(faces, box(2.14, 2.78, 14.7, 2.86, 2.9, 14.88, mouth), null, 0, yaw, E, sx, sy);   // mouth
+  // --- limbs (rigid, joint-rotated) — SLIM: ~0.8 wide × ~1.7 deep sticks (were full-depth slabs) ---
+  pushBox(faces, box(0.25, 0.65, 8, 1.0, 2.35, 14, shirt), shoL, aL, yaw, E, sx, sy);  // left arm
+  pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy);// left hand
+  pushBox(faces, box(4.0, 0.65, 8, 4.75, 2.35, 14, shirt), shoR, aR, yaw, E, sx, sy);  // right arm
+  pushBox(faces, box(4.0, 0.65, 7.9, 4.75, 2.35, 8.7, skin), shoR, aR, yaw, E, sx, sy);// right hand
+  pushBox(faces, box(1.45, 0.65, 2, 2.25, 2.35, 8, pants), hipL, thL, yaw, E, sx, sy); // left leg
+  pushBox(faces, box(1.45, 0.6, 0, 2.3, 2.4, 2, boot), hipL, thL, yaw, E, sx, sy);     // left boot
+  pushBox(faces, box(2.75, 0.65, 2, 3.55, 2.35, 8, pants), hipR, thR, yaw, E, sx, sy); // right leg
+  pushBox(faces, box(2.7, 0.6, 0, 3.55, 2.4, 2, boot), hipR, thR, yaw, E, sx, sy);     // right boot
 
   faces.sort((a, b) => (a.d - b.d) || (a.z - b.z));
   for (const f of faces) {
