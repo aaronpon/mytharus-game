@@ -1642,7 +1642,7 @@ export class Renderer {
     if (cspr && cspr.ready) { // AI low-poly crop sprite; per-crop FOOTPRINT width keeps relative sizes
       // natural (tall plants tall, small roots small) rather than normalising every crop to fill a tile.
       const sc = 0.55 + frac * 0.45;
-      const w = TILE_W * z * (CROP_W[c.crop] || 0.5) * sc, hh = w * (cspr.img.height / cspr.img.width);
+      const w = TILE_W * z * (CROP_W[c.crop] || 0.5) * sc * 0.7, hh = w * (cspr.img.height / cspr.img.width); // 0.7 = 30% smaller overall
       this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.4 - hh, w, hh);
       return;
     }
