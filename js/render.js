@@ -27,14 +27,21 @@ const CROP_SPRITES = {};
 // per-crop footprint WIDTH in tiles (height follows the sprite aspect) — set so relative sizes read
 // right: gourds wide, roots small, tall stalks narrow-but-tall.
 const CROP_W = {
-  pumpkin: 0.7, melon: 0.72, cauliflower: 0.56, potato: 0.55, strawberry: 0.54, tomato: 0.54, kale: 0.52,
-  eggplant: 0.54, hotpepper: 0.5, grape: 0.54, blueberry: 0.54, beet: 0.44, turnip: 0.48, carrot: 0.42,
-  parsnip: 0.42, wheat: 0.5, corn: 0.4, sunflower: 0.32,
+  pumpkin: 0.7, melon: 0.72, cauliflower: 0.54, potato: 0.5, strawberry: 0.52, tomato: 0.52, kale: 0.5,
+  eggplant: 0.52, hotpepper: 0.48, grape: 0.52, blueberry: 0.52, beet: 0.36, turnip: 0.34, carrot: 0.36,
+  parsnip: 0.36, wheat: 0.48, corn: 0.4, sunflower: 0.32,
+};
+// fraction of the sprite HEIGHT that sits BELOW the soil line (clipped) — root crops bury their
+// root so only the leafy tops/crown emerge; leafy/stalk crops bury just a sliver of their base.
+const CROP_BURY = {
+  turnip: 0.4, beet: 0.4, carrot: 0.44, parsnip: 0.44, potato: 0.18, onion: 0.4,
+  pumpkin: 0.06, melon: 0.06, cauliflower: 0.1, tomato: 0.08, kale: 0.08, eggplant: 0.08,
+  hotpepper: 0.08, grape: 0.08, blueberry: 0.08, strawberry: 0.1, wheat: 0.05, corn: 0.05, sunflower: 0.05,
 };
 for (const crop of ["beet", "blueberry", "carrot", "cauliflower", "corn", "eggplant", "grape", "hotpepper", "kale", "melon", "parsnip", "potato", "pumpkin", "strawberry", "sunflower", "tomato", "turnip", "wheat"]) {
   const rec = { img: new Image(), ready: false };
   rec.img.onload = () => { rec.ready = true; };
-  rec.img.src = `img/crops/field-${crop}.png?v=4`;
+  rec.img.src = `img/crops/field-${crop}.png?v=5`;
   CROP_SPRITES[crop] = rec;
 }
 
@@ -1639,11 +1646,17 @@ export class Renderer {
     const col = def.color, leaf = "#4ea53a", leaf2 = "#6fce58", stem = "#5a7a30";
     if (frac < 0.12) { this.box(X, Y, z, 1.4, leaf2, 0.1, true); return; } // tiny sprout — same for everything
     const cspr = CROP_SPRITES[c.crop];
-    if (cspr && cspr.ready) { // AI low-poly crop sprite; per-crop FOOTPRINT width keeps relative sizes
-      // natural (tall plants tall, small roots small) rather than normalising every crop to fill a tile.
+    if (cspr && cspr.ready) { // AI low-poly crop sprite; per-crop FOOTPRINT width keeps relative sizes natural
       const sc = 0.55 + frac * 0.45;
       const w = TILE_W * z * (CROP_W[c.crop] || 0.5) * sc * 0.7, hh = w * (cspr.img.height / cspr.img.width); // 0.7 = 30% smaller overall
-      this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.4 - hh, w, hh);
+      // grow OUT of the ground: bury the base below the soil line (clipped) so root crops emerge from
+      // the tilled tile instead of sitting on top of it. Root crops bury more of their bottom.
+      const ctx = this.ctx, groundY = Y + (TILE_H / 2) * z * 0.15;
+      const buryTop = groundY + (CROP_BURY[c.crop] || 0.1) * hh - hh; // sprite top; base sits below groundY
+      ctx.save();
+      ctx.beginPath(); ctx.rect(X - w, buryTop - 2, w * 2, groundY - buryTop + 2); ctx.clip(); // hide everything below the soil line
+      ctx.drawImage(cspr.img, X - w / 2, buryTop, w, hh);
+      ctx.restore();
       return;
     }
     const g = 0.4 + frac * 0.6; // growth scale
