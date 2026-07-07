@@ -49,7 +49,7 @@
 
 <script type="module">
 import { voxelSprite8, WALK_FRAMES } from "./js/voxel.js";
-import { buildPlayerModel, PLAYER_LEG_H } from "./js/playermodel.js";
+import { buildPlayerModel, PLAYER_LEG_H, PLAYER_GAIT } from "./js/playermodel.js";
 
 const colors = { skin: "#d8a878", hair: "#5a3a22", shirt: "#3f74b0", pants: "#4a3a2a" };
 let walking = true, t0 = performance.now();
@@ -61,7 +61,7 @@ function modelFor() {
 
 function blit(ctx, dir, E, frame) {
   const { name, model } = modelFor();
-  const spr = voxelSprite8(name, model, dir, E, frame, PLAYER_LEG_H);
+  const spr = voxelSprite8(name, model, dir, E, frame, PLAYER_LEG_H, PLAYER_GAIT);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   const cx = ctx.canvas.width / 2, cy = ctx.canvas.height * 0.82;
   ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));

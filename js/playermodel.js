@@ -10,7 +10,10 @@
 //
 // buildPlayerModel(colors) returns a fresh model so skin/hair/shirt/pants stay customizable.
 
-export const PLAYER_LEG_H = 8; // boots(2) + legs(6): the bottom 8 layers swing when walking
+export const PLAYER_LEG_H = 8; // boots(2) + legs(6): hip line at z8
+// biped gait for voxelSprite8: legs pivot at the hip (z<8), arms (the outer columns, hands+sleeves
+// z8-13) counter-swing from the shoulder. Pass as the 7th arg to voxelSprite8.
+export const PLAYER_GAIT = { biped: true, hipZ: 8, armZ: [8, 13] };
 
 export function buildPlayerModel(c = {}) {
   const skin = c.skin || "#d8a878";

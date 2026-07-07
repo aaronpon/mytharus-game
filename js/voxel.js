@@ -144,9 +144,19 @@ const WALK_TAU = Math.PI * 2;
 // are the legs and get lifted + swung fore/aft in a gait (diagonal pairs for quadrupeds,
 // which falls out as alternating left/right for bipeds). Done in MODEL space before the
 // yaw rotation, so legs always swing along the walking direction.
-export function voxelSprite8(name, model, d, E, frame = 0, legH = 0) {
+// opts (optional) enables the BIPED gait for humanoids: legs are RIGID limbs that swing from a
+// HIP pivot (offset grows with distance below the hip, so the whole leg stays intact and the foot
+// arcs — vs the quadruped shear which tears a biped's full-depth leg front-to-back), the two legs
+// swing in OPPOSITE phase, and the arms (the outermost columns within opts.armZ) counter-swing from
+// the shoulder so the left arm leads with the right leg. Mobs pass no opts -> the quadruped path.
+//   opts = { biped: true, hipZ: <legH>, armZ: [zLo, zHi] }
+export function voxelSprite8(name, model, d, E, frame = 0, legH = 0, opts = null) {
   d = ((d % 8) + 8) % 8;
-  const key = `${name}|8_${d}|${E}|f${frame}_${legH}`;
+  const biped = !!(opts && opts.biped);
+  const hipZ = biped ? (opts.hipZ != null ? opts.hipZ : legH) : legH;
+  const armLo = biped && opts.armZ ? opts.armZ[0] : Infinity;
+  const armHi = biped && opts.armZ ? opts.armZ[1] : -Infinity;
+  const key = `${name}|8_${d}|${E}|f${frame}_${legH}${biped ? `b${hipZ}_${armLo}_${armHi}` : ""}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
 
@@ -157,16 +167,32 @@ export function voxelSprite8(name, model, d, E, frame = 0, legH = 0) {
   const E2 = E / 2;
   const P = (X, Y, Z) => ({ x: (X - Y) * E, y: (X + Y) * E2 - Z * E });
   const phase = (frame > 0 && legH > 0) ? (frame - 1) / WALK_FRAMES : -1;
-  const SWING = 1, LIFT = 2; // voxels: fore/aft step and how high a foot lifts
+  const SWING = 1, LIFT = 2; // quadruped: fore/aft step and how high a foot lifts
+  const LEG_STRIDE = 2.1, LEG_LIFT = 1.9, ARM_SWING = 1.7; // biped amplitudes (voxels, at the foot/hand)
 
   const list = [];
   for (const [k, hex] of built.vox) {
     let [x, y, z] = k.split(",").map(Number);
-    if (phase >= 0 && z < legH) { // animate this leg voxel
-      const flip = (((x < cx ? 1 : 0) ^ (y < cy ? 1 : 0)) ? 0.5 : 0); // diagonal-pair offset
-      const s = Math.sin((phase + flip) * WALK_TAU);
-      y += Math.round(s * SWING);                 // fore/aft swing
-      z += Math.max(0, Math.round(s * LIFT));     // lift while swinging forward
+    if (phase >= 0) {
+      if (biped) {
+        if (z < hipZ) {                               // LEG: rigid limb, hip pivot, L/R opposed
+          const side = x < cx ? 0 : 0.5;              // left vs right leg, half a cycle apart
+          const s = Math.sin((phase + side) * WALK_TAU);
+          const frac = hipZ > 0 ? (hipZ - z) / hipZ : 0; // 0 at hip -> 1 at foot: pivots at the hip
+          y += Math.round(s * LEG_STRIDE * frac);     // stride fore/aft
+          z += Math.max(0, Math.round(s * LEG_LIFT * frac)); // lift the forward (swinging) foot only
+        } else if (z >= armLo && z <= armHi && (x === 0 || x === built.sx - 1)) { // ARM: shoulder pivot, counter-swing
+          const side = x < cx ? 0.5 : 0;              // OPPOSITE the same-side leg (left arm leads w/ right leg)
+          const s = Math.sin((phase + side) * WALK_TAU);
+          const span = armHi - armLo + 1, frac = span > 0 ? (armHi - z + 1) / span : 0; // 0 at shoulder -> 1 at hand
+          y += Math.round(s * ARM_SWING * frac);
+        }
+      } else if (z < legH) {                          // QUADRUPED (mobs): unchanged diagonal-pair shear
+        const flip = (((x < cx ? 1 : 0) ^ (y < cy ? 1 : 0)) ? 0.5 : 0);
+        const s = Math.sin((phase + flip) * WALK_TAU);
+        y += Math.round(s * SWING);
+        z += Math.max(0, Math.round(s * LIFT));
+      }
     }
     list.push({ rx: cx + (x - cx) * ca - (y - cy) * sa, ry: cy + (x - cx) * sa + (y - cy) * ca, z, hex });
   }
