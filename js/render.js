@@ -1633,8 +1633,13 @@ export class Renderer {
     if (frac < 0.12) { this.box(X, Y, z, 1.4, leaf2, 0.1, true); return; } // tiny sprout — same for everything
     const cspr = CROP_SPRITES[c.crop];
     if (cspr && cspr.ready) { // AI low-poly crop sprite, scaled by growth
-      const sc = 0.55 + frac * 0.45, w = TILE_W * z * 1.0 * sc, hh = w * (cspr.img.height / cspr.img.width);
-      this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.35 - hh, w, hh);
+      // fit within ONE tile: cap by width AND height (tall plants shrink so they don't spill into
+      // the neighbouring tiles). A tile is TILE_W wide x ~TILE_H*1.6 of usable vertical room.
+      const sc = 0.55 + frac * 0.45;
+      const maxW = TILE_W * z * 0.62 * sc, maxH = TILE_H * z * 1.5 * sc;
+      let w = maxW, hh = w * (cspr.img.height / cspr.img.width);
+      if (hh > maxH) { hh = maxH; w = hh * (cspr.img.width / cspr.img.height); }
+      this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.4 - hh, w, hh);
       return;
     }
     const g = 0.4 + frac * 0.6; // growth scale
