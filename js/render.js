@@ -65,7 +65,7 @@ const BODY_TEX = {}; const bodyTexN = { 1: 0, 2: 0, 3: 0 };
 for (const tier of [1, 2, 3]) {
   BODY_TEX[tier] = {};
   for (const f of ["front", "side", "top", "back"]) {
-    const img = new Image(); img.onload = () => { bodyTexN[tier]++; }; img.src = `img/char/body-t${tier}-${f}.png?v=2`; BODY_TEX[tier][f] = img;
+    const img = new Image(); img.onload = () => { bodyTexN[tier]++; }; img.src = `img/char/body-t${tier}-${f}.png?v=3`; BODY_TEX[tier][f] = img;
   }
 }
 const bodyTexReady = (tier) => (bodyTexN[tier] || 0) >= 4;
