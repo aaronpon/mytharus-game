@@ -2133,7 +2133,7 @@ export class Renderer {
       const mnt = pl.mount ? 6 * z : 0;
       if (pl.mount) this._steed(cx, cy, z, pl.mount, pl.moving ? pl.animT : 0);
       this._shadow(cx, cy, z, 7);
-      const dir = [4, 6, 2, 0][(pl.facing | 0) & 3];                 // game facing S/W/E/N -> voxel dir
+      const dir = [3, 5, 1, 7][(pl.facing | 0) & 3];                 // game facing S/W/E/N -> voxel dir
       const phase = pl.moving ? (pl.animT * 1.4) % 1 : -1;
       const attack = (pl.swingT > 0 && pl.swingMax) ? Math.max(0, Math.min(1, 1 - pl.swingT / pl.swingMax)) : 0;
       drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 1.15, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack);
