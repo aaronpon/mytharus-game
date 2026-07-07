@@ -27,7 +27,7 @@ const CROP_SPRITES = {};
 for (const crop of ["beet", "blueberry", "carrot", "cauliflower", "corn", "eggplant", "grape", "hotpepper", "kale", "melon", "parsnip", "potato", "pumpkin", "strawberry", "sunflower", "tomato", "turnip", "wheat"]) {
   const rec = { img: new Image(), ready: false };
   rec.img.onload = () => { rec.ready = true; };
-  rec.img.src = `img/crops/field-${crop}.png?v=1`;
+  rec.img.src = `img/crops/field-${crop}.png?v=2`;
   CROP_SPRITES[crop] = rec;
 }
 
@@ -1636,7 +1636,7 @@ export class Renderer {
       // fit within ONE tile: cap by width AND height (tall plants shrink so they don't spill into
       // the neighbouring tiles). A tile is TILE_W wide x ~TILE_H*1.6 of usable vertical room.
       const sc = 0.55 + frac * 0.45;
-      const maxW = TILE_W * z * 0.62 * sc, maxH = TILE_H * z * 1.5 * sc;
+      const maxW = TILE_W * z * 0.5 * sc, maxH = TILE_H * z * 1.25 * sc;
       let w = maxW, hh = w * (cspr.img.height / cspr.img.width);
       if (hh > maxH) { hh = maxH; w = hh * (cspr.img.width / cspr.img.height); }
       this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.4 - hh, w, hh);
