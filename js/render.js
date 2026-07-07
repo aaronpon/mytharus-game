@@ -2136,7 +2136,7 @@ export class Renderer {
       const dir = [3, 5, 1, 7][(pl.facing | 0) & 3];                 // game facing S/W/E/N -> voxel dir
       const phase = pl.moving ? (pl.animT * 1.4) % 1 : -1;
       const attack = (pl.swingT > 0 && pl.swingMax) ? Math.max(0, Math.min(1, 1 - pl.swingT / pl.swingMax)) : 0;
-      drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 1.15, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack);
+      drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 2.4, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack);
       return;
     }
     const A = pl.appearance || DEFAULT_LOOK;
