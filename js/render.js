@@ -6,6 +6,7 @@ import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { BUILDING_MODELS } from "./buildingmodels.js?v=78";
 import { hash2 } from "./noise.js?v=78";
 import { DEFAULT_LOOK } from "./looks.js?v=78";
+import { drawRiggedPlayer } from "./riggedplayer.js?v=1"; // EXPERIMENT: rigged voxel character
 
 // AI-generated painterly building sprites — drawn in place of the procedural quads for
 // non-enterable buildings. Two orientations per model: _sw (door on the left/front wall)
@@ -2126,6 +2127,18 @@ export class Renderer {
   }
 
   _player(cx, cy, z, pl) {
+    // EXPERIMENT: rigged voxel character (body only for now — gear + held tools come next).
+    {
+      const AA = pl.appearance || DEFAULT_LOOK;
+      const mnt = pl.mount ? 6 * z : 0;
+      if (pl.mount) this._steed(cx, cy, z, pl.mount, pl.moving ? pl.animT : 0);
+      this._shadow(cx, cy, z, 7);
+      const dir = [4, 6, 2, 0][(pl.facing | 0) & 3];                 // game facing S/W/E/N -> voxel dir
+      const phase = pl.moving ? (pl.animT * 1.4) % 1 : -1;
+      const attack = (pl.swingT > 0 && pl.swingMax) ? Math.max(0, Math.min(1, 1 - pl.swingT / pl.swingMax)) : 0;
+      drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 1.15, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack);
+      return;
+    }
     const A = pl.appearance || DEFAULT_LOOK;
     const skin = A.skin || DEFAULT_LOOK.skin;
     const shirt = A.shirt || DEFAULT_LOOK.shirt;

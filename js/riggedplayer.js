@@ -55,15 +55,22 @@ function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
   }
 }
 
-export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}) {
+export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack = 0) {
   const skin = colors.skin || "#d8a878", hair = colors.hair || "#5a3a22";
   const shirt = colors.shirt || "#3f74b0", pants = colors.pants || "#4a3a2a";
   const boot = darken(pants, 0.55), belt = "#241c14", eye = "#141414";
   const yaw = (((dir % 8) + 8) % 8) * (Math.PI / 4);
   const walking = phase >= 0;
   const th = walking ? Math.sin(phase * Math.PI * 2) : 0;              // base swing
-  const thL = LEG_A * th, thR = -LEG_A * th;                           // legs opposed
-  const aL = -ARM_A * th, aR = ARM_A * th;                             // arms counter-swing (left arm w/ right leg)
+  let thL = LEG_A * th, thR = -LEG_A * th;                             // legs opposed
+  let aL = -ARM_A * th, aR = ARM_A * th;                              // arms counter-swing (left arm w/ right leg)
+  // ATTACK: the right (weapon) arm winds up overhead then chops down through the target.
+  if (attack > 0) {
+    const p = Math.max(0, Math.min(1, attack));
+    aR = -2.5 * Math.sin(p * Math.PI * 0.92 + 0.08);   // raise forward-up, then swing down
+    aL = 0.35 * Math.sin(p * Math.PI);                 // left arm braces
+    thL *= 0.4; thR *= 0.4;                             // legs mostly plant during the swing
+  }
   const hipL = { y: 1.5, z: HIP_Z }, hipR = { y: 1.5, z: HIP_Z };
   const shoL = { y: 1.5, z: SHO_Z }, shoR = { y: 1.5, z: SHO_Z };
 
@@ -74,18 +81,18 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}) {
   pushBox(faces, box(1, 0, 9, 4, 3, 14, shirt), null, 0, yaw, E, sx, sy);    // torso
   pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, yaw, E, sx, sy); // head (a touch smaller)
   pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, yaw, E, sx, sy);   // hair cap
-  pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, yaw, E, sx, sy); // hair back
-  pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 2.55, 17.6, hair), null, 0, yaw, E, sx, sy);           // hair fringe over the brow
-  // --- FACE (fine, sub-voxel detail; protrudes past the head front plane y=2.8 so it sorts on top) ---
+  pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, yaw, E, sx, sy); // hair back (+y = BACK of head)
+  pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, yaw, E, sx, sy);            // hair fringe over the brow (front)
+  // --- FACE on the -y (FRONT) side, protruding past the head front plane y=0.2 so it sorts on top ---
   const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  pushBox(faces, box(1.62, 2.7, 15.85, 2.16, 2.86, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // L eye white
-  pushBox(faces, box(1.78, 2.82, 15.95, 2.04, 2.94, 16.22, eye), null, 0, yaw, E, sx, sy);   // L pupil
-  pushBox(faces, box(2.84, 2.7, 15.85, 3.38, 2.86, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // R eye white
-  pushBox(faces, box(2.96, 2.82, 15.95, 3.22, 2.94, 16.22, eye), null, 0, yaw, E, sx, sy);   // R pupil
-  pushBox(faces, box(1.6, 2.78, 16.45, 2.18, 2.9, 16.6, brow), null, 0, yaw, E, sx, sy);     // L eyebrow
-  pushBox(faces, box(2.82, 2.78, 16.45, 3.4, 2.9, 16.6, brow), null, 0, yaw, E, sx, sy);     // R eyebrow
-  pushBox(faces, box(2.36, 2.8, 15.45, 2.64, 2.98, 15.95, nose), null, 0, yaw, E, sx, sy);    // nose (subtle bump)
-  pushBox(faces, box(2.14, 2.78, 14.7, 2.86, 2.9, 14.88, mouth), null, 0, yaw, E, sx, sy);   // mouth
+  pushBox(faces, box(1.62, 0.14, 15.85, 2.16, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // L eye white
+  pushBox(faces, box(1.78, 0.06, 15.95, 2.04, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // L pupil
+  pushBox(faces, box(2.84, 0.14, 15.85, 3.38, 0.3, 16.35, eyeW), null, 0, yaw, E, sx, sy);   // R eye white
+  pushBox(faces, box(2.96, 0.06, 15.95, 3.22, 0.18, 16.22, eye), null, 0, yaw, E, sx, sy);   // R pupil
+  pushBox(faces, box(1.6, 0.1, 16.45, 2.18, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);     // L eyebrow
+  pushBox(faces, box(2.82, 0.1, 16.45, 3.4, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);     // R eyebrow
+  pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, yaw, E, sx, sy);   // nose (subtle bump)
+  pushBox(faces, box(2.14, 0.1, 14.7, 2.86, 0.22, 14.88, mouth), null, 0, yaw, E, sx, sy);   // mouth
   // --- limbs (rigid, joint-rotated) — SLIM: ~0.8 wide × ~1.7 deep sticks (were full-depth slabs) ---
   pushBox(faces, box(0.25, 0.65, 8, 1.0, 2.35, 14, shirt), shoL, aL, yaw, E, sx, sy);  // left arm
   pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy);// left hand
