@@ -2533,7 +2533,7 @@ export class Renderer {
     const lvl = (o.combatLevel | 0) || 1;
     if (!this._tags) this._tags = new Map(); // name -> {lvl, label}
     let tag = this._tags.get(name);
-    if (!tag || tag.lvl !== lvl) { if (this._tags.size > 400) this._tags.clear(); tag = { lvl, label: `${name}  (${lvl})` }; this._tags.set(name, tag); } // bound the cache across long sessions
+    if (!tag || tag.lvl !== lvl) { if (this._tags.size > 400) this._tags.clear(); tag = { lvl, label: `Lvl ${lvl} ${name}` }; this._tags.set(name, tag); } // bound the cache across long sessions
     ctx.font = `bold ${Math.max(9, 9 * z)}px Cinzel, serif`;
     ctx.textAlign = "center";
     const tw = ctx.measureText(tag.label).width;
