@@ -21,6 +21,16 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
     BUILDING_SPRITES[model][face] = rec;
   }
 }
+// AI low-poly field-crop sprites — drawn on a tilled tile in place of the procedural voxel crop,
+// scaled by growth stage. Falls back to the procedural crop until the PNG decodes.
+const CROP_SPRITES = {};
+for (const crop of ["beet", "blueberry", "carrot", "cauliflower", "corn", "eggplant", "grape", "hotpepper", "kale", "melon", "parsnip", "potato", "pumpkin", "strawberry", "sunflower", "tomato", "turnip", "wheat"]) {
+  const rec = { img: new Image(), ready: false };
+  rec.img.onload = () => { rec.ready = true; };
+  rec.img.src = `img/crops/field-${crop}.png?v=1`;
+  CROP_SPRITES[crop] = rec;
+}
+
 // standalone canopy/awning sprites — drawn as a LATER over-pass (buildingawn) so a player standing
 // on the door-front tile passes UNDER the awning instead of over it. Buildings with one use the
 // no-awning building sprite + this overlay.
@@ -1621,6 +1631,12 @@ export class Renderer {
     const X = cx + (r1 - 0.5) * 7 * z, Y = cy + (r2 - 0.5) * 4 * z;
     const col = def.color, leaf = "#4ea53a", leaf2 = "#6fce58", stem = "#5a7a30";
     if (frac < 0.12) { this.box(X, Y, z, 1.4, leaf2, 0.1, true); return; } // tiny sprout — same for everything
+    const cspr = CROP_SPRITES[c.crop];
+    if (cspr && cspr.ready) { // AI low-poly crop sprite, scaled by growth
+      const sc = 0.55 + frac * 0.45, w = TILE_W * z * 1.0 * sc, hh = w * (cspr.img.height / cspr.img.width);
+      this.ctx.drawImage(cspr.img, X - w / 2, Y + (TILE_H / 2) * z * 0.35 - hh, w, hh);
+      return;
+    }
     const g = 0.4 + frac * 0.6; // growth scale
     const B = (dx, dy, h, color, fs = 0.1, e = true) => this.box(X + dx * z, Y + dy * z, z, h, color, fs, e);
     const form = CROP_FORM[c.crop] || "fruitbush";
