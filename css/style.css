@@ -217,7 +217,7 @@ canvas#game {
 #market-tabs { display: flex; gap: 6px; margin: 8px 0 10px; }
 .mk-tab { flex: 1; background: #20251c; border: 1px solid var(--ui-edge); color: var(--ui-dim); border-radius: 5px; padding: 7px 0; font-family: inherit; font-size: 12px; cursor: pointer; }
 .mk-tab.sel { border-color: var(--accent); color: var(--ui-text); background: #2a3122; }
-#market-body { display: flex; flex-direction: column; gap: 7px; max-height: 64vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; }
+#market-body { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; }
 .mk-note { font-size: 11px; color: var(--ui-dim); line-height: 1.4; margin-bottom: 4px; }
 .mk-row { display: flex; align-items: center; gap: 9px; background: #20251c; border: 1px solid var(--ui-edge); border-radius: 5px; padding: 7px 9px; }
 .mk-row .ii-ico { font-size: 20px; filter: saturate(.7); }
@@ -233,8 +233,8 @@ canvas#game {
 #market input:focus, #market select:focus { outline: none; border-color: var(--accent); }
 #market input::-webkit-outer-spin-button, #market input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 /* ---- Grand Exchange: marketplace grid (browse ALL items, no dropdown) ---- */
-#market .inv-box { width: min(1040px, 96vw); max-height: 92vh; }
-.ge-wrap { display: flex; min-height: 58vh; }
+#market .inv-box { width: min(1040px, 96vw); height: min(720px, 90vh); display: flex; flex-direction: column; overflow: hidden; } /* FIXED size: the panel no longer grows/shrinks with the item count — the body scrolls inside it */
+.ge-wrap { display: flex; height: 100%; }
 .ge-side { width: 168px; flex-shrink: 0; border-right: 1px solid #6b5836; padding-right: 8px; margin-right: 12px; position: sticky; top: 0; align-self: flex-start; } /* sticky: the category list stays put while the item grid scrolls (#market-body is the scroller) */
 .ge-sh { font-size: 10px; letter-spacing: 2px; color: var(--ui-dim); text-transform: uppercase; margin: 4px 8px 7px; }
 .ge-cat { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px; color: var(--ui-text); font-size: 14px; cursor: pointer; margin-bottom: 3px; border: 1px solid transparent; }
