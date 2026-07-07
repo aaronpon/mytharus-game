@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Mytharus — Voxel Player Preview</title>
+<style>
+  html,body{margin:0;height:100%;background:#12140f;color:#e8e2d0;font-family:Georgia,serif;-webkit-user-select:none;user-select:none}
+  #wrap{max-width:900px;margin:0 auto;padding:16px}
+  h1{font-size:20px;letter-spacing:2px;color:#e8c860;margin:6px 0 2px}
+  p.sub{color:#9a8f76;font-size:13px;margin:0 0 14px}
+  .card{background:linear-gradient(#22251c,#171911);border:1px solid #3a4230;border-radius:12px;padding:14px;margin-bottom:14px}
+  .row{display:flex;flex-wrap:wrap;gap:18px;align-items:center}
+  canvas{image-rendering:pixelated;background:#0d0f0a;border-radius:8px}
+  label{font-size:12px;color:#b8c0a8;display:flex;flex-direction:column;gap:4px;align-items:center}
+  input[type=color]{width:44px;height:30px;border:none;background:none;cursor:pointer}
+  .big{display:flex;gap:24px;align-items:flex-end;justify-content:center;flex-wrap:wrap}
+  .cap{color:#7e8570;font-size:11px;text-align:center;margin-top:4px}
+  button{background:#2a3122;color:#e8efcf;border:1px solid #5a6150;border-radius:7px;padding:7px 12px;font-family:inherit;cursor:pointer}
+  button.on{border-color:#e8c860;background:#33351f}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>🧍 VOXEL PLAYER — PREVIEW</h1>
+  <p class="sub">Experimental: the player rebuilt as a real voxel model (same engine as the animals), with proper human proportions. This page is standalone — it does not touch the live game.</p>
+
+  <div class="card">
+    <div class="row" style="justify-content:center">
+      <label>Skin<input type="color" id="c-skin" value="#d8a878"></label>
+      <label>Hair<input type="color" id="c-hair" value="#5a3a22"></label>
+      <label>Shirt<input type="color" id="c-shirt" value="#3f74b0"></label>
+      <label>Pants<input type="color" id="c-pants" value="#4a3a2a"></label>
+      <button id="anim" class="on">Walking ▶</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="big">
+      <div><canvas id="hero" width="220" height="300"></canvas><div class="cap">rotates through 8 directions</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="cap" style="text-align:left;margin:0 0 8px;color:#b8c0a8;font-size:12px">All 8 facings (walk frame):</div>
+    <div class="row" id="dirs" style="justify-content:center"></div>
+  </div>
+</div>
+
+<script type="module">
+import { voxelSprite8, WALK_FRAMES } from "./js/voxel.js";
+import { buildPlayerModel, PLAYER_LEG_H } from "./js/playermodel.js";
+
+const colors = { skin: "#d8a878", hair: "#5a3a22", shirt: "#3f74b0", pants: "#4a3a2a" };
+let walking = true, t0 = performance.now();
+
+function modelFor() {
+  const name = `player_${colors.skin}_${colors.hair}_${colors.shirt}_${colors.pants}`;
+  return { name, model: buildPlayerModel(colors) };
+}
+
+function blit(ctx, dir, E, frame) {
+  const { name, model } = modelFor();
+  const spr = voxelSprite8(name, model, dir, E, frame, PLAYER_LEG_H);
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const cx = ctx.canvas.width / 2, cy = ctx.canvas.height * 0.82;
+  ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
+}
+
+const heroCtx = document.getElementById("hero").getContext("2d");
+let dir = 0, lastDir = 0;
+function frame() {
+  const t = (performance.now() - t0) / 1000;
+  if (walking) dir = Math.floor(t * 0.9) % 8; // slowly rotate through facings
+  const wf = walking ? 1 + (Math.floor(t * 9) % WALK_FRAMES) : 0;
+  blit(heroCtx, dir, 11, wf);
+  requestAnimationFrame(frame);
+}
+frame();
+
+// static row of all 8 facings
+function drawDirs() {
+  const host = document.getElementById("dirs");
+  host.innerHTML = "";
+  for (let d = 0; d < 8; d++) {
+    const cv = document.createElement("canvas"); cv.width = 90; cv.height = 120;
+    host.appendChild(cv);
+    blit(cv.getContext("2d"), d, 6, walking ? 3 : 0);
+  }
+}
+drawDirs();
+
+for (const key of ["skin", "hair", "shirt", "pants"]) {
+  document.getElementById("c-" + key).addEventListener("input", (e) => { colors[key] = e.target.value; drawDirs(); });
+}
+document.getElementById("anim").addEventListener("click", (e) => { walking = !walking; e.target.textContent = walking ? "Walking ▶" : "Idle ⏸"; e.target.classList.toggle("on", walking); drawDirs(); });
+</script>
+</body>
+</html>
