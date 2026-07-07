@@ -86,13 +86,17 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, yaw, E, sx, sy);            // hair fringe over the brow (front)
   // --- FACE on the -y (FRONT) side, protruding past the head front plane y=0.2 so it sorts on top ---
   const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  // eyes: the WHITE stays flush (so the profile shows a clean head edge, no white blob) while the
-  // dark PUPIL protrudes as a small bump. At a 3/4 angle the far pupil pokes past the foreshortening
-  // so BOTH eyes read; in profile the pupil-poke looks like an eye seen from the side, not a blob.
-  pushBox(faces, box(1.66, 0.15, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);   // L eye white (flush)
-  pushBox(faces, box(1.82, -0.12, 15.85, 2.2, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);   // L pupil (protrudes)
-  pushBox(faces, box(2.66, 0.15, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);   // R eye white (flush)
-  pushBox(faces, box(2.8, -0.12, 15.85, 3.18, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);   // R pupil (protrudes)
+  // eyes: normally FLUSH (clean at face-on + profile). At the two 3/4 / 45° views, protrude ONLY the
+  // eye furthest from the camera (the one that would otherwise fold away into the head edge) so it
+  // stays visible — the near eye and all other angles keep flush, so no profile blob.
+  const nd = ((dir % 8) + 8) % 8;
+  const FLUSH = 0.15, PROT = -0.22;                 // front-y: flush vs protruded
+  const lFront = (nd === 2) ? PROT : FLUSH;         // dir 2 (3/4-right): the LEFT eye is the far one
+  const rFront = (nd === 4) ? PROT : FLUSH;         // dir 4 (3/4-left): the RIGHT eye is the far one
+  pushBox(faces, box(1.66, lFront, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);        // L eye white
+  pushBox(faces, box(1.82, lFront - 0.02, 15.85, 2.2, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);  // L pupil
+  pushBox(faces, box(2.66, rFront, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);        // R eye white
+  pushBox(faces, box(2.8, rFront - 0.02, 15.85, 3.18, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);  // R pupil
   pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // L eyebrow
   pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // R eyebrow
   pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, yaw, E, sx, sy);   // nose (subtle bump)
