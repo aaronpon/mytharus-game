@@ -2793,7 +2793,7 @@ for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c +
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
 const WEAPON_IMG = (t) => ITEM_IMG("img/weapons/sword" + t + ".png", (WEAPONS[t - 1] || {}).name || "weapon");
 const ARMOR_TABLES = { helmet: HELMETS, body: BODIES, legs: LEGS };
-const ARMOR_IMG = (slot, t) => ITEM_IMG("img/armor/" + slot + t + ".png", ((ARMOR_TABLES[slot] || [])[t - 1] || {}).name || slot); // helmet1/body2/legs3 etc.
+const ARMOR_IMG = (slot, t) => ITEM_IMG("img/armor/" + slot + t + ".png?v=2", ((ARMOR_TABLES[slot] || [])[t - 1] || {}).name || slot); // helmet1/body2/legs3 etc. (?v=2 for the redesigned icons)
 // Ore icons: transparent RS low-poly PNG (rembg, 128px) — replaces emoji color-circles in inventory
 const ORE_ICO = { coal: ITEM_IMG("img/items/coal.png", "Coal"), iron: ITEM_IMG("img/items/iron.png", "Iron Ore"), gold: ITEM_IMG("img/items/gold.png", "Gold Ore"), stone: ITEM_IMG("img/items/stone.png", "Stone") };
 const FISH_ICO = {}; for (const _f of Object.keys(FISH)) FISH_ICO[_f] = ITEM_IMG("img/fish/" + _f + ".png", (FISH[_f] || {}).name || _f); // AI voxel fish icons (replace the generic emoji)
