@@ -61,6 +61,14 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   const shirt = colors.shirt || "#3f74b0", pants = colors.pants || "#4a3a2a";
   const boot = darken(pants, 0.55), belt = "#241c14", eye = "#141414";
   const yaw = (((dir % 8) + 8) % 8) * (Math.PI / 4);
+  // HEAD-TURN: in the front hemisphere the head faces the camera so the face is never seen at a 3/4
+  // angle — both eyes stay FLUSH and full-width with NO protrusion. At profile/back the head matches
+  // the body. Smooth in dir so it also holds through free rotation. off: 0 = face-on (dir 3),
+  // -1 = 3/4-right (dir 2), +1 = 3/4-left (dir 4), ±2 = profile, ±3/4 = back.
+  let off = (((dir - 3) % 8) + 8) % 8; if (off > 4) off -= 8;
+  const aoff = Math.abs(off);
+  const headOff = aoff <= 1 ? 0 : aoff < 2 ? Math.sign(off) * (aoff - 1) * 2 : off;
+  const headYaw = (((3 + headOff) % 8 + 8) % 8) * (Math.PI / 4);
   const walking = phase >= 0;
   const th = walking ? Math.sin(phase * Math.PI * 2) : 0;              // base swing
   let thL = LEG_A * th, thR = -LEG_A * th;                             // legs opposed
@@ -80,32 +88,22 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   // --- static core (no joint) ---
   pushBox(faces, box(1, 0, 8, 4, 3, 9, belt), null, 0, yaw, E, sx, sy);      // hips/belt
   pushBox(faces, box(1, 0, 9, 4, 3, 14, shirt), null, 0, yaw, E, sx, sy);    // torso
-  pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, yaw, E, sx, sy); // head (a touch smaller)
-  pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, yaw, E, sx, sy);   // hair cap
-  pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, yaw, E, sx, sy); // hair back (+y = BACK of head)
-  pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, yaw, E, sx, sy);            // hair fringe over the brow (front)
-  // --- FACE on the -y (FRONT) side, protruding past the head front plane y=0.2 so it sorts on top ---
+  pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, headYaw, E, sx, sy); // head (a touch smaller)
+  pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, headYaw, E, sx, sy);   // hair cap
+  pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, headYaw, E, sx, sy); // hair back (+y = BACK of head)
+  pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, headYaw, E, sx, sy);            // hair fringe over the brow (front)
+  // --- FACE on the -y (FRONT) side. Eyes are FLUSH (no protrusion) — the head-turn above keeps the
+  // face square to the camera through the front hemisphere, so both eyes read full-width on their own.
   const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  // eyes: FLUSH at face-on and at profile; through the 3/4 range the eye FURTHEST from the camera is
-  // pushed forward so it can't fold away into the receding head edge. This is CONTINUOUS in yaw, so it
-  // holds at every angle while the model is freely rotated (not just the 8 iso steps), and it tapers
-  // to zero at face-on (not needed) and at profile (would blob). Only active while the face hemisphere
-  // is toward the camera. strength = |cos 2·yaw|: 0 at 45/135/225°, peaks (=1) at the 90/180° 3/4 views.
-  const inFront = yaw >= Math.PI / 4 - 1e-3 && yaw <= 5 * Math.PI / 4 + 1e-3;
-  const strength = inFront ? Math.abs(Math.cos(2 * yaw)) : 0;
-  const leftFar = (Math.cos(yaw) + Math.sin(yaw)) > 0;   // the receding (far) eye at this yaw
-  const FLUSH = 0.15, DEEP = -0.42;                       // front-y: flush vs fully protruded
-  const prot = FLUSH + (DEEP - FLUSH) * strength;
-  const lFront = leftFar ? prot : FLUSH;
-  const rFront = leftFar ? FLUSH : prot;
-  pushBox(faces, box(1.66, lFront, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);        // L eye white
-  pushBox(faces, box(1.82, lFront - 0.02, 15.85, 2.2, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);  // L pupil
-  pushBox(faces, box(2.66, rFront, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);        // R eye white
-  pushBox(faces, box(2.8, rFront - 0.02, 15.85, 3.18, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);  // R pupil
-  pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // L eyebrow
-  pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, yaw, E, sx, sy);    // R eyebrow
-  pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, yaw, E, sx, sy);   // nose (subtle bump)
-  pushBox(faces, box(2.14, 0.1, 14.7, 2.86, 0.22, 14.88, mouth), null, 0, yaw, E, sx, sy);   // mouth
+  const F = 0.15;                                                                              // flush front-y
+  pushBox(faces, box(1.66, F, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, headYaw, E, sx, sy);        // L eye white
+  pushBox(faces, box(1.82, F - 0.02, 15.85, 2.2, 0.18, 16.28, eye), null, 0, headYaw, E, sx, sy);  // L pupil
+  pushBox(faces, box(2.66, F, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, headYaw, E, sx, sy);        // R eye white
+  pushBox(faces, box(2.8, F - 0.02, 15.85, 3.18, 0.18, 16.28, eye), null, 0, headYaw, E, sx, sy);  // R pupil
+  pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, headYaw, E, sx, sy);    // L eyebrow
+  pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, headYaw, E, sx, sy);    // R eyebrow
+  pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, headYaw, E, sx, sy);   // nose (subtle bump)
+  pushBox(faces, box(2.14, 0.1, 14.7, 2.86, 0.22, 14.88, mouth), null, 0, headYaw, E, sx, sy);   // mouth
   // --- limbs (rigid, joint-rotated) — SLIM: ~0.8 wide × ~1.7 deep sticks (were full-depth slabs) ---
   pushBox(faces, box(0.25, 0.65, 8, 1.0, 2.35, 14, shirt), shoL, aL, yaw, E, sx, sy);  // left arm
   pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy);// left hand
