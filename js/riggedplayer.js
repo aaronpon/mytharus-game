@@ -188,6 +188,10 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy);// left hand
   pushBox(faces, box(4.0, 0.65, 8, 4.75, 2.35, 14, shirt), shoR, aR, yaw, E, sx, sy);  // right arm
   pushBox(faces, box(4.0, 0.65, 7.9, 4.75, 2.35, 8.7, skin), shoR, aR, yaw, E, sx, sy);// right hand
+  // shoulder caps: STATIC plugs at each shoulder joint so the rigid arm doesn't open a gap (background
+  // showing through) when it rotates up/forward during a swing.
+  pushBox(faces, box(3.88, 0.5, 12.3, 4.82, 2.5, 14.25, shirt), null, 0, yaw, E, sx, sy); // right shoulder
+  pushBox(faces, box(0.18, 0.5, 12.3, 1.12, 2.5, 14.25, shirt), null, 0, yaw, E, sx, sy);  // left shoulder
   pushBox(faces, box(1.45, 0.65, 2, 2.25, 2.35, 8, pants), hipL, thL, yaw, E, sx, sy); // left leg
   pushBox(faces, box(1.45, 0.6, 0, 2.3, 2.4, 2, boot), hipL, thL, yaw, E, sx, sy);     // left boot
   pushBox(faces, box(2.75, 0.65, 2, 3.55, 2.35, 8, pants), hipR, thR, yaw, E, sx, sy); // right leg
