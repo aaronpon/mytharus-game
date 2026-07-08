@@ -40,6 +40,14 @@
     <div class="hint">Live preview — the character holding your shape. Use Facing + Swing above to check every angle.</div>
     <textarea id="out" readonly></textarea>
     <div class="grp"><button id="copy">Copy coordinates</button><span id="copied" style="color:#9fe0a0"></span></div>
+    <div class="grp" style="flex-wrap:wrap">
+      <input id="sname" placeholder="name this shape" style="background:#171922;color:#dfe3ea;border:1px solid #3a3e4c;border-radius:6px;padding:5px 8px">
+      <button id="save">Save</button>
+      <select id="saved"><option value="">— saved shapes —</option></select>
+      <button id="load">Load</button><button id="del">Delete</button>
+    </div>
+    <div class="grp"><button id="dl">Download .json</button><button id="imp">Import .json</button><input id="file" type="file" accept="application/json" style="display:none"></div>
+    <div class="hint">Saves stay in this browser (survive refresh). Download a .json to back it up or send it to me, and I'll wire the exact shape into the game.</div>
   </div>
 </main>
 <script type="module">
@@ -95,6 +103,7 @@ function drawView(){
 const out = document.getElementById("out");
 function refresh(){ drawEditor(); drawView();
   out.value = "[" + pts.map(p=>`[${(+p[0]).toFixed(2)}, ${(+p[1]).toFixed(2)}]`).join(", ") + "]";
+  try { localStorage.setItem("mytharus.toolwork."+tool, JSON.stringify(pts)); } catch(e){} // autosave working shape per tool
 }
 
 // ---- editor interaction ----
@@ -120,8 +129,28 @@ ec.addEventListener("dblclick", e=>{ const [sx,sy]=evPos(e);
 
 // ---- controls ----
 const sel=(cls,on)=>document.querySelectorAll(cls).forEach(b=>b.classList.toggle("on",b===on));
-document.getElementById("tAxe").onclick=e=>{ tool="axe"; pts=DEFAULTS.axe.map(p=>p.slice()); sel(".on#tAxe,#tAxe,#tPick"); document.getElementById("tAxe").classList.add("on"); document.getElementById("tPick").classList.remove("on"); refresh(); };
-document.getElementById("tPick").onclick=e=>{ tool="pick"; pts=DEFAULTS.pick.map(p=>p.slice()); document.getElementById("tPick").classList.add("on"); document.getElementById("tAxe").classList.remove("on"); refresh(); };
+function loadWork(t){ try{ const s=localStorage.getItem("mytharus.toolwork."+t); if(s) return JSON.parse(s); }catch(e){} return DEFAULTS[t].map(p=>p.slice()); }
+function setTool(t){ tool=t; pts=loadWork(t); document.getElementById("tAxe").classList.toggle("on",t==="axe"); document.getElementById("tPick").classList.toggle("on",t==="pick"); refresh(); }
+document.getElementById("tAxe").onclick=()=>setTool("axe");
+document.getElementById("tPick").onclick=()=>setTool("pick");
+// ---- named saves (localStorage) + json download/import ----
+const KEY="mytharus.toolshapes";
+const getSaves=()=>{ try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return {};} };
+const setSaves=o=>localStorage.setItem(KEY,JSON.stringify(o));
+function populateSaved(){ const o=getSaves(), s=document.getElementById("saved");
+  s.innerHTML='<option value="">— saved shapes —</option>'+Object.keys(o).map(k=>`<option>${k}</option>`).join(""); }
+function toast(t){ const c=document.getElementById("copied"); c.textContent=t; setTimeout(()=>c.textContent="",1500); }
+document.getElementById("save").onclick=()=>{ const n=(document.getElementById("sname").value||"").trim(); if(!n){toast("name it first");return;}
+  const o=getSaves(); o[n]={tool, pts:pts.map(p=>p.slice())}; setSaves(o); populateSaved(); document.getElementById("saved").value=n; toast("saved ✓"); };
+document.getElementById("load").onclick=()=>{ const n=document.getElementById("saved").value, s=getSaves()[n]; if(!s)return;
+  setTool(s.tool); pts=s.pts.map(p=>p.slice()); document.getElementById("sname").value=n; refresh(); };
+document.getElementById("del").onclick=()=>{ const n=document.getElementById("saved").value; if(!n)return; const o=getSaves(); delete o[n]; setSaves(o); populateSaved(); };
+document.getElementById("dl").onclick=()=>{ const blob=new Blob([JSON.stringify({tool,pts,saves:getSaves()},null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="mytharus-toolshapes.json"; a.click(); };
+document.getElementById("imp").onclick=()=>document.getElementById("file").click();
+document.getElementById("file").onchange=e=>{ const f=e.target.files[0]; if(!f)return; const r=new FileReader();
+  r.onload=()=>{ try{ const d=JSON.parse(r.result); if(d.saves){ const o=getSaves(); Object.assign(o,d.saves); setSaves(o); populateSaved(); }
+    if(d.pts){ if(d.tool)setTool(d.tool); pts=d.pts.map(p=>p.slice()); refresh(); } toast("imported ✓"); }catch(err){ toast("bad json"); } }; r.readAsText(f); };
 document.querySelectorAll(".tier").forEach(b=>b.onclick=()=>{ tier=+b.dataset.t; sel(".tier",b); refresh(); });
 document.querySelectorAll(".dir").forEach(b=>b.onclick=()=>{ dir=+b.dataset.d; sel(".dir",b); refresh(); });
 const sw=document.getElementById("swing");
@@ -135,6 +164,6 @@ let t0=performance.now();
 function loop(now){ if(anim){ attack=(attack + (now-t0)/650) % 1; sw.value=Math.round(attack*100); drawView(); } t0=now; requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
 
-refresh();
+pts = loadWork(tool); populateSaved(); refresh();  // restore last working shape + saved list
 </script>
 </body></html>
