@@ -11,6 +11,16 @@ const HIP_Z = 8, SHO_Z = 14;         // hip + shoulder joint heights
 const LEG_A = 0.5, ARM_A = 0.36;     // swing amplitudes (radians)
 const ZSCALE = 0.70;                 // vertical squash: shorter/stockier build (1 = original height)
 
+// FACE texture (AI-generated, Imagen). Mapped onto the head's front plane — the head-turn keeps that
+// plane facing the camera through the front hemisphere, so it reads as a real face. Loads async and
+// falls back to the drawn box features until ready / at profile+back angles.
+let faceImg = null, faceReady = false;
+if (typeof Image !== "undefined") {
+  faceImg = new Image();
+  faceImg.onload = () => { faceReady = true; };
+  try { faceImg.src = new URL("./face.png?v=2", import.meta.url).href; } catch (_) {}
+}
+
 function shade(hex, face, f = 1) {
   const n = parseInt(hex.slice(1), 16);
   let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
@@ -56,6 +66,13 @@ function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
   }
 }
 
+// project one model point to screen (used to map the flat face texture onto the head's front quad)
+function projectPt(X, Y, Z, yaw, E, ax, ay) {
+  const cw = Math.cos(yaw), sw = Math.sin(yaw);
+  const rx = MCX + (X - MCX) * cw - (Y - MCY) * sw, ry = MCY + (X - MCX) * sw + (Y - MCY) * cw;
+  return { x: ax + (rx - ry) * E, y: ay + (rx + ry) * (E / 2) - Z * E * ZSCALE };
+}
+
 export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack = 0) {
   const skin = colors.skin || "#d8a878", hair = colors.hair || "#5a3a22";
   const shirt = colors.shirt || "#3f74b0", pants = colors.pants || "#4a3a2a";
@@ -69,6 +86,9 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   const aoff = Math.abs(off);
   const headOff = aoff <= 1 ? 0 : aoff < 2 ? Math.sign(off) * (aoff - 1) * 2 : off;
   const headYaw = (((3 + headOff) % 8 + 8) % 8) * (Math.PI / 4);
+  // show the face texture only while the head's front plane clearly faces the camera (front
+  // hemisphere: sin>cos); at profile/back it's edge-on/hidden and the box features take over.
+  const showTex = faceReady && (Math.sin(headYaw) - Math.cos(headYaw) > 0.15);
   const walking = phase >= 0;
   const th = walking ? Math.sin(phase * Math.PI * 2) : 0;              // base swing
   let thL = LEG_A * th, thR = -LEG_A * th;                             // legs opposed
@@ -92,18 +112,20 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, headYaw, E, sx, sy);   // hair cap
   pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, headYaw, E, sx, sy); // hair back (+y = BACK of head)
   pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, headYaw, E, sx, sy);            // hair fringe over the brow (front)
-  // --- FACE on the -y (FRONT) side. Eyes are FLUSH (no protrusion) — the head-turn above keeps the
-  // face square to the camera through the front hemisphere, so both eyes read full-width on their own.
-  const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  const F = 0.15;                                                                              // flush front-y
-  pushBox(faces, box(1.66, F, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, headYaw, E, sx, sy);        // L eye white
-  pushBox(faces, box(1.82, F - 0.02, 15.85, 2.2, 0.18, 16.28, eye), null, 0, headYaw, E, sx, sy);  // L pupil
-  pushBox(faces, box(2.66, F, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, headYaw, E, sx, sy);        // R eye white
-  pushBox(faces, box(2.8, F - 0.02, 15.85, 3.18, 0.18, 16.28, eye), null, 0, headYaw, E, sx, sy);  // R pupil
-  pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, headYaw, E, sx, sy);    // L eyebrow
-  pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, headYaw, E, sx, sy);    // R eyebrow
-  pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, headYaw, E, sx, sy);   // nose (subtle bump)
-  pushBox(faces, box(2.14, 0.1, 14.7, 2.86, 0.22, 14.88, mouth), null, 0, headYaw, E, sx, sy);   // mouth
+  // --- FACE on the -y (FRONT) side. When the AI face texture is loaded and the head faces the camera
+  // it is mapped on AFTER the box render (below); otherwise draw the box features (fallback + profile).
+  if (!showTex) {
+    const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
+    const F = 0.15;                                                                                 // flush front-y
+    pushBox(faces, box(1.66, F, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, headYaw, E, sx, sy);       // L eye white
+    pushBox(faces, box(1.82, F - 0.02, 15.85, 2.2, 0.18, 16.28, eye), null, 0, headYaw, E, sx, sy); // L pupil
+    pushBox(faces, box(2.66, F, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, headYaw, E, sx, sy);       // R eye white
+    pushBox(faces, box(2.8, F - 0.02, 15.85, 3.18, 0.18, 16.28, eye), null, 0, headYaw, E, sx, sy); // R pupil
+    pushBox(faces, box(1.83, 0.1, 16.45, 2.37, 0.22, 16.6, brow), null, 0, headYaw, E, sx, sy);     // L eyebrow
+    pushBox(faces, box(2.63, 0.1, 16.45, 3.17, 0.22, 16.6, brow), null, 0, headYaw, E, sx, sy);     // R eyebrow
+    pushBox(faces, box(2.36, 0.02, 15.45, 2.64, 0.2, 15.95, nose), null, 0, headYaw, E, sx, sy);    // nose
+    pushBox(faces, box(2.14, 0.1, 14.7, 2.86, 0.22, 14.88, mouth), null, 0, headYaw, E, sx, sy);    // mouth
+  }
   // --- limbs (rigid, joint-rotated) — SLIM: ~0.8 wide × ~1.7 deep sticks (were full-depth slabs) ---
   pushBox(faces, box(0.25, 0.65, 8, 1.0, 2.35, 14, shirt), shoL, aL, yaw, E, sx, sy);  // left arm
   pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy);// left hand
@@ -122,5 +144,20 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     for (let i = 1; i < 4; i++) ctx.lineTo(f.pts[i].sx, f.pts[i].sy);
     ctx.closePath();
     ctx.fill();
+  }
+
+  // map the flat face texture onto the head's front quad (y=0.2, x1.2-3.8, z14-17.2, below the fringe).
+  // image left→viewer-left (model x3.8), top→forehead (z17.2). ctx.transform multiplies (keeps any
+  // existing canvas/DPR transform intact).
+  if (showTex) {
+    const TL = projectPt(3.8, 0.2, 17.2, headYaw, E, sx, sy);   // forehead, viewer-left
+    const TR = projectPt(1.2, 0.2, 17.2, headYaw, E, sx, sy);   // forehead, viewer-right
+    const BL = projectPt(3.8, 0.2, 14.0, headYaw, E, sx, sy);   // chin, viewer-left
+    const w = faceImg.width || 1, h = faceImg.height || 1;
+    ctx.save();
+    ctx.transform((TR.x - TL.x) / w, (TR.y - TL.y) / w, (BL.x - TL.x) / h, (BL.y - TL.y) / h, TL.x, TL.y);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(faceImg, 0, 0);
+    ctx.restore();
   }
 }
