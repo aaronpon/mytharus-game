@@ -10,6 +10,7 @@
 //    can acquire per item per rolling window (anti-cornering). Prices/qty are clamped ints.
 import * as econ from "./economy.js";
 import { isTradeable as mktTradeable } from "./market.js";
+import * as mythbond from "./mythbond.js"; // the bond<->MYTH marketplace rides in the SAME row-locked exchange blob
 
 export const GE_MAX_QTY = 100000;
 export const GE_MAX_PRICE = 100_000_000;
@@ -31,10 +32,12 @@ export function createExchange(saved) {
     buys:   ok && saved.buys && typeof saved.buys === "object" ? saved.buys : {},      // "key|item" -> {since, qty}
     nextId: ok && Number.isInteger(saved.nextId) && saved.nextId > 0 ? saved.nextId : 1,
     migrated: !!(ok && saved.migrated),
+    mythbook: mythbond.createMythBook(ok ? saved.mythbook : null), // bond<->MYTH listings (persisted in the same blob)
   };
 }
 export function serialize(x) {
-  return { orders: x.orders, boxes: x.boxes, trades: x.trades.slice(-GE_TRADE_LOG), guide: x.guide, buys: x.buys, nextId: x.nextId, migrated: x.migrated };
+  return { orders: x.orders, boxes: x.boxes, trades: x.trades.slice(-GE_TRADE_LOG), guide: x.guide, buys: x.buys, nextId: x.nextId, migrated: x.migrated,
+    mythbook: mythbond.serializeMythBook(x.mythbook || mythbond.createMythBook()) };
 }
 
 function box(x, key) { return (x.boxes[key] = x.boxes[key] || { coins: 0, items: {} }); }

@@ -11,6 +11,8 @@ import { verify, sign } from "./token.js";
 import { sanitizeLook, DEFAULT_LOOK } from "../js/looks.js";
 import { createMarket, serialize as serializeMarket, viewListings, listItem, cancelListing, buyListing } from "./market.js";
 import * as ge from "./exchange.js";
+import * as myth from "./myth.js";          // on-chain bond<->MYTH settlement (DISABLED until MYTH_* env is set)
+import * as mythbond from "./mythbond.js";  // bond<->MYTH marketplace (listings ride in the shared exchange blob)
 import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
 import { PRAYERS } from "../js/prayers.js"; // shared prayer data — bit i of Player.prayers = PRAYERS[i]
 import * as econ from "./economy.js";
@@ -282,7 +284,7 @@ try { const foldedN = await store.migrateExchangeToGlobal(); if (foldedN > 0) co
 const EXCHANGE = ge.createExchange(await store.loadExchange());
 const migratedN = ge.migrateMarket(EXCHANGE, MARKET, Date.now()); // one-time: fold old listings into GE sell offers
 if (migratedN > 0) { store.saveExchange(ge.serialize(EXCHANGE)).catch(() => {}); store.saveMarket(serializeMarket(MARKET)).catch(() => {}); }
-const adoptExchange = (fresh) => { EXCHANGE.orders = fresh.orders; EXCHANGE.boxes = fresh.boxes; EXCHANGE.trades = fresh.trades; EXCHANGE.guide = fresh.guide; EXCHANGE.buys = fresh.buys; EXCHANGE.nextId = fresh.nextId; EXCHANGE.migrated = fresh.migrated; }; // keep the EXCHANGE reference stable (handlers/views hold it)
+const adoptExchange = (fresh) => { EXCHANGE.orders = fresh.orders; EXCHANGE.boxes = fresh.boxes; EXCHANGE.trades = fresh.trades; EXCHANGE.guide = fresh.guide; EXCHANGE.buys = fresh.buys; EXCHANGE.nextId = fresh.nextId; EXCHANGE.migrated = fresh.migrated; EXCHANGE.mythbook = fresh.mythbook; }; // keep the EXCHANGE reference stable (handlers/views hold it)
 let exViewAt = Date.now();
 const refreshExchangeView = async () => { // views re-load the shared row on a short TTL so other worlds' orders show up
   if (Date.now() - exViewAt < 3000) return;
@@ -1388,6 +1390,67 @@ class MytharusRoom extends Room {
       const key = this.acctKeys.get(client.sessionId); if (!key) return;
       await refreshExchangeView(); // cross-world: fills executed on another world land in your box via the shared row
       client.send("ge_mine", ge.viewMine(EXCHANGE, key));
+    });
+    // ---- bond <-> MYTH marketplace: sellers escrow bonds for a MYTH price; buyers pay with an on-chain
+    // approval (server/myth.js settles 95% to the seller, 5% fee). ALL gated on myth.mythEnabled() so the
+    // whole feature is inert until the MYTH_* env is configured. Settlement runs OFF the row lock. ----
+    this.onMessage("myth_config", (client) => { // client asks what to approve (spender/token/chain/decimals)
+      if (this._flood(client)) return;
+      const s = myth.mythStatus();
+      client.send("myth_config", { enabled: s.ready, spender: s.spender, token: s.token, chainId: s.chainId, decimals: s.decimals, feeBps: s.feeBps });
+    });
+    this.onMessage("myth_listings", async (client) => {
+      if (this._flood(client)) return;
+      await refreshExchangeView(); // cross-world: a listing made on another world shows up via the shared row
+      const key = this.acctKeys.get(client.sessionId), now = Date.now();
+      client.send("myth_listings", { listings: mythbond.viewListings(EXCHANGE.mythbook, now), mine: key ? mythbond.viewMyListings(EXCHANGE.mythbook, key, now) : [] });
+    });
+    this.onMessage("myth_list", async (client, m) => { // SELLER: escrow bonds + list for a MYTH price (base units)
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
+      if (!myth.mythEnabled()) return client.send("ge_error", { error: "myth_off" });
+      let r;
+      try { r = await runOnExchange((x) => mythbond.listBond(x.mythbook, acct, key, m, Date.now()), () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); }
+      catch (e) { console.log("myth_list txn failed:", e.message); return client.send("ge_error", { error: "busy" }); }
+      if (r.error) return client.send("ge_error", { error: r.error });
+      client.send("myth_note", { kind: "listed", listing: r.listing }); client.send("econ", econ.snapshot(acct));
+      client.send("myth_mine", mythbond.viewMyListings(EXCHANGE.mythbook, key, Date.now()));
+    });
+    this.onMessage("myth_cancel", async (client, m) => { // SELLER: cancel a listing -> escrowed bonds returned
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
+      let r;
+      try { r = await runOnExchange((x) => mythbond.cancelListing(x.mythbook, acct, key, m.id | 0, Date.now()), () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); }
+      catch (e) { console.log("myth_cancel txn failed:", e.message); return client.send("ge_error", { error: "busy" }); }
+      if (r.error) return client.send("ge_error", { error: r.error });
+      client.send("myth_note", { kind: "cancelled", qty: r.qty }); client.send("econ", econ.snapshot(acct));
+      client.send("myth_mine", mythbond.viewMyListings(EXCHANGE.mythbook, key, Date.now()));
+    });
+    this.onMessage("myth_buy", async (client, m) => { // BUYER: pay MYTH (their signed approval) for a listed bond
+      if (this._flood(client)) return;
+      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
+      if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
+      if (!myth.mythEnabled()) return client.send("ge_error", { error: "myth_off" });
+      const listingId = m.id | 0;
+      // 1) RESERVE (transactional) so two buyers can't settle the same listing
+      let rv;
+      try { rv = await runOnExchange((x) => mythbond.reserveFill(x.mythbook, key, listingId, Date.now())); }
+      catch (e) { return client.send("ge_error", { error: "busy" }); }
+      if (rv.error) return client.send("ge_error", { error: rv.error });
+      // 2) SETTLE on-chain OFF the lock: pull the buyer's approved MYTH -> 95% seller, 5% treasury
+      let settleErr = null;
+      try { await myth.settle({ tradeId: rv.tradeId, buyer: rv.buyerAddr, seller: rv.sellerAddr, units: rv.priceUnits }); }
+      catch (e) { settleErr = (e && e.message) || String(e); }
+      // 3) FINALIZE (transactional): deliver the bond on success, release the reservation on failure
+      let fin;
+      try { fin = await runOnExchange((x) => mythbond.finalizeFill(x.mythbook, acct, key, listingId, rv.tradeId, !settleErr, Date.now()), settleErr ? null : () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); }
+      catch (e) { console.log("myth_buy finalize failed:", e.message); return client.send("ge_error", { error: "finalize_failed", tradeId: rv.tradeId }); }
+      if (settleErr) return client.send("ge_error", { error: "settle_failed", detail: settleErr });
+      if (fin && fin.error) return client.send("ge_error", { error: fin.error });
+      client.send("myth_note", { kind: "bought", qty: fin.qty, listingId }); client.send("econ", econ.snapshot(acct));
+      client.send("myth_listings", { listings: mythbond.viewListings(EXCHANGE.mythbook, Date.now()), mine: mythbond.viewMyListings(EXCHANGE.mythbook, key, Date.now()) });
     });
     // ---- SECURE admin Bond mint (the supply lever): admin-gated (same as admin_settile) + per-call/per-window cap + append-only audit ----
     this.onMessage("admin_mintbond", async (client, m) => {
