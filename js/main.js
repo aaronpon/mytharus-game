@@ -1988,7 +1988,7 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = !tool ? "" : tool.id === "food" ? ((foodDef(hotbarSlots[slot]) || {}).ico || "") : tool.id === "potion" ? ((potionDef(hotbarSlots[slot]) || {}).ico || "") : `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png?v=3") : (tool.id === "weapon" && tool.tier ? ("img/weapons/sword" + tool.tier + ".png?v=3") : (TOOL_ICONS[tool.id] || "")))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">`; // seed=pouch, pick=tier icon, weapon=sword tier icon, food/potion=item img, empty=blank
+    const ico = !tool ? "" : tool.id === "food" ? ((foodDef(hotbarSlots[slot]) || {}).ico || "") : tool.id === "potion" ? ((potionDef(hotbarSlots[slot]) || {}).ico || "") : `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png?v=3") : (tool.id === "weapon" && tool.tier ? ("img/weapons/sword" + tool.tier + ".png?v=4") : (TOOL_ICONS[tool.id] || "")))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">`; // seed=pouch, pick=tier icon, weapon=sword tier icon, food/potion=item img, empty=blank
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
@@ -2791,7 +2791,7 @@ const ITEM_IMG = (src, alt) => `<img src="${src}?v=78" alt="${String(alt || "").
 const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
-const WEAPON_IMG = (t) => ITEM_IMG("img/weapons/sword" + t + ".png?v=3", (WEAPONS[t - 1] || {}).name || "weapon"); // ?v=2: steel sword recoloured white
+const WEAPON_IMG = (t) => ITEM_IMG("img/weapons/sword" + t + ".png?v=4", (WEAPONS[t - 1] || {}).name || "weapon"); // ?v=2: steel sword recoloured white
 const ARMOR_TABLES = { helmet: HELMETS, body: BODIES, legs: LEGS };
 const ARMOR_IMG = (slot, t) => ITEM_IMG("img/armor/" + slot + t + ".png?v=2", ((ARMOR_TABLES[slot] || [])[t - 1] || {}).name || slot); // helmet1/body2/legs3 etc. (?v=2 for the redesigned icons)
 // Ore icons: transparent RS low-poly PNG (rembg, 128px) — replaces emoji color-circles in inventory
