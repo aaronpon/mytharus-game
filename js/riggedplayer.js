@@ -36,6 +36,14 @@ function darken(hex, m) {
   return "#" + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * m))).toString(16).padStart(2, "0")).join("");
 }
 
+// worn-gear tier palettes [base, dark, accent] — matches the live client's GEAR_PAL (bronze/iron/steel)
+const GEAR = {
+  1: ["#b87333", "#8a5526", "#e6b878"],   // bronze
+  2: ["#c8ccd0", "#9aa0a6", "#eef1f4"],   // iron
+  3: ["#9aa6b4", "#71808e", "#e6eef4"],   // steel
+};
+const BLADE = ["#c89058", "#d2d6da", "#aeb8c4"];   // sword blade per tier
+
 // one box → 6 shaded faces pushed into `out`, after (optional) joint rotation + yaw + iso projection.
 function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
   const { x0, x1, y0, y1, z0, z1, hex } = box;
@@ -73,22 +81,18 @@ function projectPt(X, Y, Z, yaw, E, ax, ay) {
   return { x: ax + (rx - ry) * E, y: ay + (rx + ry) * (E / 2) - Z * E * ZSCALE };
 }
 
-export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack = 0) {
+export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack = 0, gear = {}) {
   const skin = colors.skin || "#d8a878", hair = colors.hair || "#5a3a22";
   const shirt = colors.shirt || "#3f74b0", pants = colors.pants || "#4a3a2a";
   const boot = darken(pants, 0.55), belt = "#241c14", eye = "#141414";
   const yaw = (((dir % 8) + 8) % 8) * (Math.PI / 4);
-  // HEAD-TURN: in the front hemisphere the head faces the camera so the face is never seen at a 3/4
-  // angle — both eyes stay FLUSH and full-width with NO protrusion. At profile/back the head matches
-  // the body. Smooth in dir so it also holds through free rotation. off: 0 = face-on (dir 3),
-  // -1 = 3/4-right (dir 2), +1 = 3/4-left (dir 4), ±2 = profile, ±3/4 = back.
-  let off = (((dir - 3) % 8) + 8) % 8; if (off > 4) off -= 8;
-  const aoff = Math.abs(off);
-  const headOff = aoff <= 1 ? 0 : aoff < 2 ? Math.sign(off) * (aoff - 1) * 2 : off;
-  const headYaw = (((3 + headOff) % 8 + 8) % 8) * (Math.PI / 4);
+  // The head follows the BODY — it looks in the direction of travel (so characters facing different
+  // ways look different ways, incl. the 90° profiles), rather than all snapping to face the camera.
+  // The AI face texture handles the 3/4 views; at a true profile you see the side of the head.
+  const headYaw = yaw;
   // show the face texture only while the head's front plane clearly faces the camera (front
   // hemisphere: sin>cos); at profile/back it's edge-on/hidden and the box features take over.
-  const showTex = faceReady && (Math.sin(headYaw) - Math.cos(headYaw) > 0.15);
+  const showTex = faceReady && !gear.helmet && (Math.sin(headYaw) - Math.cos(headYaw) > 0.15);
   const walking = phase >= 0;
   const th = walking ? Math.sin(phase * Math.PI * 2) : 0;              // base swing
   let thL = LEG_A * th, thR = -LEG_A * th;                             // legs opposed
@@ -109,12 +113,14 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1, 0, 8, 4, 3, 9, belt), null, 0, yaw, E, sx, sy);      // hips/belt
   pushBox(faces, box(1, 0, 9, 4, 3, 14, shirt), null, 0, yaw, E, sx, sy);    // torso
   pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, headYaw, E, sx, sy); // head (a touch smaller)
-  pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, headYaw, E, sx, sy);   // hair cap
-  pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, headYaw, E, sx, sy); // hair back (+y = BACK of head)
-  pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, headYaw, E, sx, sy);            // hair fringe over the brow (front)
+  if (!gear.helmet) {   // a helmet replaces the hair
+    pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, headYaw, E, sx, sy);   // hair cap
+    pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, headYaw, E, sx, sy); // hair back (+y = BACK of head)
+    pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, headYaw, E, sx, sy);            // hair fringe over the brow (front)
+  }
   // --- FACE on the -y (FRONT) side. When the AI face texture is loaded and the head faces the camera
   // it is mapped on AFTER the box render (below); otherwise draw the box features (fallback + profile).
-  if (!showTex) {
+  if (!showTex && !gear.helmet) {
     const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
     const F = 0.15;                                                                                 // flush front-y
     pushBox(faces, box(1.66, F, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, headYaw, E, sx, sy);       // L eye white
@@ -135,6 +141,38 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1.45, 0.6, 0, 2.3, 2.4, 2, boot), hipL, thL, yaw, E, sx, sy);     // left boot
   pushBox(faces, box(2.75, 0.65, 2, 3.55, 2.35, 8, pants), hipR, thR, yaw, E, sx, sy); // right leg
   pushBox(faces, box(2.7, 0.6, 0, 3.55, 2.4, 2, boot), hipR, thR, yaw, E, sx, sy);     // right boot
+
+  // --- WORN GEAR (tier: 1 bronze / 2 iron / 3 steel), layered over the base body ---
+  const gpal = (t) => GEAR[t] || GEAR[2];
+  if (gear.legs) { const p = gpal(gear.legs);                                                    // greaves over the legs (swing w/ them)
+    pushBox(faces, box(1.38, 0.58, 2, 2.32, 2.42, 8.1, p[0]), hipL, thL, yaw, E, sx, sy);
+    pushBox(faces, box(2.68, 0.58, 2, 3.62, 2.42, 8.1, p[0]), hipR, thR, yaw, E, sx, sy);
+    pushBox(faces, box(1.38, 0.5, 0, 2.32, 2.5, 2, p[1]), hipL, thL, yaw, E, sx, sy);            // armoured boots
+    pushBox(faces, box(2.68, 0.5, 0, 3.62, 2.5, 2, p[1]), hipR, thR, yaw, E, sx, sy);
+  }
+  if (gear.body) { const p = gpal(gear.body);
+    pushBox(faces, box(0.9, -0.06, 9, 4.1, 3.06, 13.9, p[0]), null, 0, yaw, E, sx, sy);          // chestplate over the torso
+    pushBox(faces, box(0.9, -0.06, 12.9, 4.1, 3.06, 14.15, p[2]), null, 0, yaw, E, sx, sy);      // collar trim
+    pushBox(faces, box(1.75, -0.08, 9.5, 3.25, 0.02, 13, p[2]), null, 0, yaw, E, sx, sy);        // centre ridge
+    pushBox(faces, box(0.05, 0.55, 12.6, 1.2, 2.45, 14.35, p[1]), shoL, aL, yaw, E, sx, sy);     // L pauldron (moves w/ arm)
+    pushBox(faces, box(3.8, 0.55, 12.6, 4.95, 2.45, 14.35, p[1]), shoR, aR, yaw, E, sx, sy);     // R pauldron
+  }
+  if (gear.helmet) { const p = gpal(gear.helmet);                                                // full great-helm (covers face+hair)
+    pushBox(faces, box(1.06, 0.06, 16.4, 3.94, 2.94, 18.4, p[0]), null, 0, headYaw, E, sx, sy);  // crown/dome
+    pushBox(faces, box(1.06, 0.08, 14.1, 3.94, 2.94, 16.4, p[0]), null, 0, headYaw, E, sx, sy);  // helm shell (face+sides+back)
+    pushBox(faces, box(1.1, 0.02, 15.6, 3.9, 0.14, 16.15, "#17171b"), null, 0, headYaw, E, sx, sy); // visor slit (dark, across the eyes)
+    pushBox(faces, box(2.42, 0.0, 14.4, 2.58, 0.16, 16.3, p[1]), null, 0, headYaw, E, sx, sy);   // nasal bar
+    pushBox(faces, box(1.06, 0.06, 18.2, 3.94, 2.94, 18.8, p[2]), null, 0, headYaw, E, sx, sy);  // crest ridge
+  }
+  if (gear.weapon) { const bl = BLADE[gear.weapon - 1] || BLADE[1];
+    const gd = gear.weapon >= 3 ? "#7e8a98" : gear.weapon === 2 ? "#9aa0a4" : "#8a6038";
+    // held in the right fist (z~8); blade points UP so it reads as "weapon drawn". Attached to
+    // shoR+aR so it swings with the arm and chops through the attack animation.
+    pushBox(faces, box(4.16, 1.05, 7.4, 4.6, 1.75, 9.1, "#5a3e22"), shoR, aR, yaw, E, sx, sy);   // grip
+    pushBox(faces, box(3.95, 0.8, 9.1, 4.8, 2.0, 9.7, gd), shoR, aR, yaw, E, sx, sy);            // crossguard
+    pushBox(faces, box(4.22, 1.15, 9.7, 4.54, 1.65, 16.3, bl), shoR, aR, yaw, E, sx, sy);        // blade
+    pushBox(faces, box(4.27, 1.2, 16.3, 4.49, 1.6, 17.0, bl), shoR, aR, yaw, E, sx, sy);         // blade point
+  }
 
   faces.sort((a, b) => (a.d - b.d) || (a.z - b.z));
   for (const f of faces) {
