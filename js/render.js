@@ -1,9 +1,9 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=133"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=134"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
-import { BUILDING_MODELS } from "./buildingmodels.js?v=78";
+import { BUILDING_MODELS } from "./buildingmodels.js?v=79";
 import { hash2 } from "./noise.js?v=78";
 import { DEFAULT_LOOK } from "./looks.js?v=78";
 
@@ -17,7 +17,7 @@ for (const model of ["cottage", "elderhouse", "bank", "store", "armory", "apothe
   for (const face of ["sw", "se"]) {
     const rec = { img: new Image(), ready: false };
     rec.img.onload = () => { rec.ready = true; };
-    rec.img.src = `img/buildings/${model}_${face}.png?v=5`;
+    rec.img.src = `img/buildings/${model}_${face}.png?v=6`;
     BUILDING_SPRITES[model][face] = rec;
   }
 }
@@ -126,7 +126,7 @@ const HOUSE_THEME = {
   armory:  { wall: "#9aa0a6", wallR: "#7b8187", base: "#5d6368", roof: "#33363c", roofR: "#3e4248", roofE: "#26282c", door: "#3a3a40", trim: "#c4c8cc", glass: "#ffd27a", post: "#abb1b7", sign: "armory", awning: ["#36393e", "#c4c8cc"], finial: "#c4c8cc", flat: true, winStyle: "tall" },
   apothecary: { wall: "#b9c8a4", wallR: "#99a986", base: "#6d7c5e", roof: "#3a3046", roofR: "#463a54", roofE: "#2c2436", door: "#4a3a5c", trim: "#ece4cc", glass: "#c8f0a0", post: "#c4cfae", sign: "apothecary", awning: ["#5a3a7c", "#ece4cc"], finial: "#b88ae0", flat: true, winStyle: "square" }, // the Potions Master's herbalist shop — sage walls, plum roof, glowing green glass
   church:  { wall: "#c9cbd2", wallR: "#a7aab2", base: "#7c7f88", roof: "#3a4152", roofR: "#2f3543", roofE: "#242935", door: "#5a4326", trim: "#e8e2d0", glass: "#a8c8f0", post: "#d6d8dc", sign: "church", finial: "#e6c64e", spire: true, arch: true, winStyle: "tall" }, // grey stone temple — slate hip roof, belfry + tapering spire with a gilded orb (no cross), tall arched blue-glass windows, lunette over the door
-  lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#ffcf6a", post: "#5a3c22", logs: true, awning: ["#30522d", "#caa45a"], winStyle: "square", roofStyle: "gable", dormer: true },
+  lodge:   { wall: "#7e5a34", wallR: "#664628", base: "#4e3420", roof: "#3f6a3a", roofR: "#30522d", roofE: "#24401f", door: "#4a3018", trim: "#caa45a", glass: "#ffcf6a", post: "#5a3c22", logs: true, winStyle: "square", roofStyle: "gable", dormer: true }, // no awning — canopy removed (sprite + procedural fallback)
   hut:     { wall: "#b8a888", wallR: "#9a8c6e", base: "#6e6450", roof: "#5a5e64", roofR: "#45484e", roofE: "#34363a", door: "#3a3128", trim: "#cabfa0", glass: "#ffcf6a", post: "#8a7e64", winStyle: "wide", roofStyle: "hip" },
 };
 
@@ -628,15 +628,12 @@ export class Renderer {
       ctx.save(); ctx.strokeStyle = "#e03434"; ctx.lineWidth = Math.max(2, 2.2 * z); ctx.globalAlpha = 0.8; ctx.lineCap = "round";
       ctx.beginPath();
       for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
-        if (!inPvpZone(gx, gy)) continue;
-        const so = !inPvpZone(gx, gy + 1), no = !inPvpZone(gx, gy - 1), ea = !inPvpZone(gx + 1, gy), we = !inPvpZone(gx - 1, gy);
-        if (!(so || no || ea || we)) continue;
+        // ONLY the town-facing border between the Wilderness PvP zone and its safe buffer — NOT the
+        // map-edge / open-water flanks of the arm (stroking those made the line look like it wrapped the whole map).
+        if (!inPvpZone(gx, gy) || inPvpZone(gx, gy + 1)) continue; // a PvP tile whose south (town-side) neighbour is the safe zone
         const wpt = gridToWorld(gx, gy), s = cam.worldToScreen(wpt.x, wpt.y);
         const cx = Math.round(s.x), cy = Math.round(s.y), hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
-        if (so) { ctx.moveTo(cx - hw, cy); ctx.lineTo(cx, cy + hh); } // SW edge (toward gy+1)
-        if (ea) { ctx.moveTo(cx + hw, cy); ctx.lineTo(cx, cy + hh); } // SE edge (toward gx+1)
-        if (no) { ctx.moveTo(cx, cy - hh); ctx.lineTo(cx + hw, cy); } // NE edge (toward gy-1)
-        if (we) { ctx.moveTo(cx - hw, cy); ctx.lineTo(cx, cy - hh); } // NW edge (toward gx-1)
+        ctx.moveTo(cx - hw, cy); ctx.lineTo(cx, cy + hh); // SW edge (toward gy+1) — the safe↔PvP separator
       }
       ctx.stroke(); ctx.restore();
     }

@@ -826,8 +826,9 @@ class MytharusRoom extends Room {
       // knockback away from the attacker (respecting collisions)
       const kx = mob.x - lp.x, ky = mob.y - lp.y, kl = Math.hypot(kx, ky) || 1;
       const nx = mob.x + (kx / kl) * 0.5, ny = mob.y + (ky / kl) * 0.5;
-      if (!this.world.isSolid(Math.round(nx), Math.round(mob.y))) mob.x = nx;
-      if (!this.world.isSolid(Math.round(mob.x), Math.round(ny))) mob.y = ny;
+      const ob = (xx, yy) => this.world.onBuilding && this.world.onBuilding(xx, yy); // knockback must respect building footprints too, else a hit can shove a mob onto a house roof (mirrors the wander/chase collision below)
+      if (!this.world.isSolid(Math.round(nx), Math.round(mob.y)) && !ob(Math.round(nx), Math.round(mob.y))) mob.x = nx;
+      if (!this.world.isSolid(Math.round(mob.x), Math.round(ny)) && !ob(Math.round(mob.x), Math.round(ny))) mob.y = ny;
       if (mob.hp <= 0) {
         const def = MOB_TYPES[mob.type] || MOB_TYPES.wolf;
         const type = mob.type;

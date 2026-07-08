@@ -52,10 +52,10 @@ export function pieceBiome(mapId) {             // a piece's primary biome (for 
 // PvP zones — players can damage each other only inside these rectangles. The whole
 // North arm (the Wilderness + Lava Pit) is PvP.
 export const PVP_ZONES = [
-  // 2-row SAFE buffer on the town side (y 34-35): you step INTO the Wilderness arm before PvP starts,
-  // so a mis-click across the border can't get you ganked on the doorstep. The red boundary line is
-  // drawn client-side where a PvP tile borders a safe one (render.js); the server shares this rect.
-  { x: MAP_BANDS[1], y: 0, w: MAP_BANDS[2] - MAP_BANDS[1], h: MAP_BANDS[1] - 2, name: "Wilderness" },
+  // 5-row SAFE buffer on the town side (y 31-35): you step several tiles INTO the Wilderness arm before
+  // PvP starts, so a mis-click across the border can't get you ganked on the doorstep. The red boundary
+  // line is drawn client-side ONLY where a PvP tile borders this safe buffer (render.js); server shares this rect.
+  { x: MAP_BANDS[1], y: 0, w: MAP_BANDS[2] - MAP_BANDS[1], h: MAP_BANDS[1] - 5, name: "Wilderness" },
 ];
 export function inPvpZone(x, y) {
   for (const z of PVP_ZONES) if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return true;

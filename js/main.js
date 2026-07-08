@@ -1,4 +1,4 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=133";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=134";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer } from "./render.js?v=180";
 import { Net } from "./net.js?v=128";
@@ -2814,7 +2814,7 @@ function renderInventory() {
   const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
   const cell = (ico, name, qty, kind, id) => {
     let html = invItem(ico, name, qty, kind, id);
-    if (invSellMode) { const sv = sellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', `data-sell="1" title="Sell ${name} for 🪙${sv}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">$${sv}</div></div>`; } } // store open: mark sellable items + show price (badge + hover tooltip)
+    { const sv = bagSellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', `data-sell="1" title="Sell ${name} for 🪙${sv}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">$${sv}</div></div>`; } } // store open: mark sellable items + show price (badge + hover tooltip)
     if (invCookMode && (kind === "fish" || (kind === "material" && id === "meat"))) { html = html.replace('class="inv-item bag', `title="Cook ${name}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">COOK</div></div>`; } // fire tapped: mark the raw stacks (tap = cook one, the normal path)
     return { key: kind + ":" + id, html };
   };
@@ -2866,7 +2866,7 @@ function renderInventory() {
   for (const st of overflow) { let f = slots.indexOf(null); if (f < 0) { f = slots.length; slots.push(null); } slots[f] = st; }
   invSlots = slots.map((st) => st ? st.key : null);
   const grid = slots.map((st, i) => st ? st.html.replace('class="inv-item', `data-slot="${i}" class="inv-item`) : `<div class="inv-item bag empty-cell" data-slot="${i}"></div>`).join("");
-  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${coinImg(inv.money || 0)} ${fmtGold(inv.money || 0)}${inv.bankCoins ? ` <span style="color:#9fd0ff;font-size:12px">🏦 ${fmtGold(inv.bankCoins)}</span>` : ""}</div>`;
+  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${coinImg(inv.money || 0)} ${fmtGold(inv.money || 0)}</div>`; // carried coins only — bank balance shows in the Bank UI, not the backpack
   invBody.innerHTML = coinHdr + equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
@@ -3968,7 +3968,7 @@ invBody.addEventListener("click", (e) => {
   if (worn && worn.dataset.kind) { equipInventory(worn.dataset.kind, worn.dataset.id); return; }
   const cell = e.target.closest(".inv-item");
   if (!cell) return;
-  if (invSellMode && cell.dataset.sell === "1" && cell.dataset.kind) { sellOne(cell.dataset.kind, cell.dataset.id); return; } // store open: tap a sellable backpack item to sell one
+  if (cell.dataset.sell === "1" && cell.dataset.kind) { sellOne(cell.dataset.kind, cell.dataset.id); return; } // a cell marked sellable for the current shop (store goods or arms-shop gear) -> tap to sell one
   if (cell.dataset.tool) { invPick = (invPick === cell.dataset.tool) ? null : cell.dataset.tool; renderInventory(); flash(invPick ? "Now tap a hotbar slot to place it" : "Cancelled"); return; } // touch: pick a tool, then tap a slot
   if (cell.dataset.kind) equipInventory(cell.dataset.kind, cell.dataset.id);
 });
@@ -4014,10 +4014,10 @@ const shopEl = document.getElementById("shop");
 const shopBody = document.getElementById("shop-body");
 const shopCash = document.getElementById("shop-cash");
 let shopOpenedAt = 0;
-let shopMode = "general", invSellMode = false; // "general" = Shopkeeper · "potions" = Potions Master · invSellMode = store open -> a manually opened backpack also marks sellables (the shop panel has its own Sell section)
+let shopMode = "general", invSellMode = false; // shopMode: "general" Shopkeeper · "potions" Potions Master. invSellMode: false | true (store open -> sell materials/produce from the backpack) | "gear" (Armourer open -> sell owned weapons/armour from the backpack)
 const shopTitleEl = shopEl.querySelector(".inv-head span");
 let proxAnchor = null; // tile where a proximity panel (shop/potions/trader/bank) opened — the loop auto-closes it if you walk away
-function closeProxPanels() { if (!shopEl.classList.contains("hidden")) closeShop(); if (!traderEl.classList.contains("hidden")) closeTrader(); if (!bankEl.classList.contains("hidden")) closeBank(); proxAnchor = null; }
+function closeProxPanels() { const wasGear = invSellMode === "gear"; if (!shopEl.classList.contains("hidden")) closeShop(); if (!traderEl.classList.contains("hidden")) closeTrader(); if (!bankEl.classList.contains("hidden")) closeBank(); if (wasGear && invEl && !invEl.classList.contains("hidden")) toggleInventory(false); proxAnchor = null; } // walking away from the Armourer also closes a gear-sell backpack so gear can't be sold after you leave
 // ONE unified store GUI: the #shop panel holds BOTH a Buy section (wares) and a Sell section
 // (your sellable stacks) — the separate backpack no longer opens alongside it.
 function openShop() { shopMode = "general"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
@@ -4032,6 +4032,14 @@ function sellValue(kind, id) {
   if (kind === "cooked") return id === "fish" ? SELL.cookedFish : SELL.cookedMeat;
   return SELL[id]; // wood/stone/berry/meat/flint
 }
+// what a BACKPACK cell sells for, given the current shop context (0 = not sellable here):
+//   invSellMode === true   -> general store: materials / produce / fish
+//   invSellMode === "gear" -> arms shop: owned weapons / armour / pickaxes at half their buy price
+function bagSellValue(kind, id) {
+  if (invSellMode === "gear") return GEAR_KINDS[kind] ? Math.floor(gearTable(kind)[(+id) - 1].price * 0.5) : 0;
+  if (invSellMode) return GEAR_KINDS[kind] ? 0 : (sellValue(kind, id) || 0);
+  return 0;
+}
 // map a shop (kind,id) to the server economy item id
 function econId(kind, id) {
   if (kind === "produce") return "p_" + id;
@@ -4040,6 +4048,7 @@ function econId(kind, id) {
   return id; // material
 }
 function sellOne(kind, id) {
+  if (GEAR_KINDS[kind]) { sellGear(kind, (+id) - 1); return; } // arms shop: gear sells through sellGear (half price; updates ownership + worn tier)
   const have = kind === "produce" ? inv.produce[id] : kind === "fish" ? inv.fish[id]
     : kind === "cooked" ? (id === "fish" ? inv.cookedFish : inv.cookedMeat) : inv[id];
   if (have <= 0) return;
@@ -4126,8 +4135,8 @@ const traderEl = document.getElementById("trader");
 const traderBody = document.getElementById("trader-body");
 const traderCash = document.getElementById("trader-cash");
 let traderOpenedAt = 0;
-function openTrader() { proxAnchor = { x: player.gx, y: player.gy }; renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); }
-function closeTrader() { proxAnchor = null; traderEl.classList.add("hidden"); }
+function openTrader() { invSellMode = "gear"; proxAnchor = { x: player.gx, y: player.gy }; renderTrader(); traderEl.classList.remove("hidden"); traderOpenedAt = performance.now(); } // "gear" -> owned weapons/armour become sellable from the backpack; the panel itself is buy/equip only
+function closeTrader() { invSellMode = false; proxAnchor = null; traderEl.classList.add("hidden"); }
 const GEAR_KINDS = {
   weapon: { tbl: WEAPONS, owned: "weaponsOwned", tier: "weaponTier", ico: (t) => WEAPON_IMG(t) },
   pick:   { tbl: PICKS,   owned: "picksOwned",   tier: "pickTier",   ico: (t) => PICK_IMG(t) },
@@ -4149,9 +4158,8 @@ function gearCell(kind, idx) {
   const state = !owned ? `<div class="ii-price">$${fmtGold(item.price)}</div>`
     : eq ? `<div class="ii-eq">Worn ✓ <span style="color:var(--ui-dim)">(tap off)</span></div>`
     : `<div class="ii-eq" style="color:var(--ui-dim)">${isWeapon ? "owned" : "tap to wear"}</div>`;
-  const sell = owned ? `<button class="gear-sell" data-kind="${kind}" data-idx="${idx}">sell $${fmtGold(Math.floor(item.price * 0.5))}</button>` : "";
-  // dmg/armour stat numbers intentionally hidden — show item + price only
-  return `<div class="inv-item ${owned ? "owned" : "clickable"}" data-kind="${kind}" data-idx="${idx}"><div class="ii-ico">${ico}</div><div class="ii-name">${item.name}</div>${state}${sell}</div>`;
+  // dmg/armour stat numbers intentionally hidden — show item + price only. Selling moved OUT of the shop: sell owned gear from your backpack (Sell button below opens it).
+  return `<div class="inv-item ${owned ? "owned" : "clickable"}" data-kind="${kind}" data-idx="${idx}"><div class="ii-ico">${ico}</div><div class="ii-name">${item.name}</div>${state}</div>`;
 }
 function renderTrader() {
   traderCash.textContent = "$" + inv.money;
@@ -4163,7 +4171,8 @@ function renderTrader() {
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
   traderBody.innerHTML =
     `<div class="inv-section-title">Weapons &amp; Pickaxes${dim("tap to buy · wield from the hotbar")}</div><div class="inv-grid">${weapons}${picks}</div>` +
-    `<div class="inv-section-title">Armour${dim("tap to buy / wear · tap again to remove")}</div><div class="inv-grid">${helmets}${bodies}${legs}</div>`;
+    `<div class="inv-section-title">Armour${dim("tap to buy / wear · tap again to remove")}</div><div class="inv-grid">${helmets}${bodies}${legs}</div>` +
+    `<div class="shop-sellall-row"><button class="shop-allbtn" data-act="sellgear">🎒 Sell weapons &amp; armour — open your backpack</button></div>`;
 }
 function gearAction(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
@@ -4179,13 +4188,15 @@ function sellGear(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
   const i = owned.indexOf(tier); if (i < 0) return;
   econAct("econ_sellgear", { kind, idx }); // server pays half + the snapshot updates ownership/worn tier
-  flash(`Sold ${item.name} (+$${Math.floor(item.price * 0.5)})`); updateHud(); renderTrader();
+  flash(`Sold ${item.name} (+$${Math.floor(item.price * 0.5)})`); updateHud();
+  if (traderEl && !traderEl.classList.contains("hidden")) renderTrader();
+  if (invEl && !invEl.classList.contains("hidden")) renderInventory(); // gear can be sold from the backpack now — refresh it
 }
 document.getElementById("trader-close").addEventListener("click", closeTrader);
 traderEl.addEventListener("click", (e) => { if (e.target === traderEl && performance.now() - traderOpenedAt > 300) closeTrader(); });
 traderBody.addEventListener("click", (e) => {
-  const sell = e.target.closest(".gear-sell");
-  if (sell) { e.stopPropagation(); sellGear(sell.dataset.kind, +sell.dataset.idx); return; }
+  const sg = e.target.closest('[data-act="sellgear"]');
+  if (sg) { e.stopPropagation(); toggleInventory(true); flash("Tap a weapon or armour piece in your pack to sell it"); return; } // sell from the backpack — invSellMode is "gear" while the Armourer is open
   const cell = e.target.closest(".inv-item");
   if (cell && cell.dataset.kind) gearAction(cell.dataset.kind, +cell.dataset.idx);
 });
