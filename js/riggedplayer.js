@@ -45,7 +45,7 @@ const GEAR = {
 const BLADE = ["#c89058", "#8b9299", "#dfe4e8"];   // sword blade per tier: bronze / iron (darker) / steel (white)
 
 // one box → 6 shaded faces pushed into `out`, after (optional) joint rotation + yaw + iso projection.
-function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
+function pushBox(out, box, pivot, theta, yaw, E, ax, ay, dBias = 0) {
   const { x0, x1, y0, y1, z0, z1, hex } = box;
   const cy = Math.cos(theta), sy = Math.sin(theta);
   const cw = Math.cos(yaw), sw = Math.sin(yaw), E2 = E / 2;
@@ -75,7 +75,7 @@ function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
   ];
   for (const [idx, sf] of FACES) {
     const p = idx.map((i) => C[i]);
-    out.push({ pts: p, d: (p[0].d + p[1].d + p[2].d + p[3].d) / 4, z: (p[0].z + p[1].z + p[2].z + p[3].z) / 4, fill: shade(hex, sf) });
+    out.push({ pts: p, d: (p[0].d + p[1].d + p[2].d + p[3].d) / 4 + dBias, z: (p[0].z + p[1].z + p[2].z + p[3].z) / 4, fill: shade(hex, sf) });
   }
 }
 
@@ -94,10 +94,10 @@ function projP(X, Y, Z, pivot, theta, yaw, E, ax, ay) {
 }
 // extrude an arbitrary cross-section polygon (in the y-z plane) between two x slabs -> a SHAPED tool
 // head (curved axe blade, tapered pick spike) instead of a boxy stack. section = [[y,z],...] CCW.
-function pushPrism(out, section, xa, xb, pivot, theta, yaw, E, ax, ay, hex) {
+function pushPrism(out, section, xa, xb, pivot, theta, yaw, E, ax, ay, hex, dBias = 0) {
   const F = section.map(([y, z]) => projP(xb, y, z, pivot, theta, yaw, E, ax, ay));
   const B = section.map(([y, z]) => projP(xa, y, z, pivot, theta, yaw, E, ax, ay));
-  const avg = (a) => ({ d: a.reduce((s, p) => s + p.d, 0) / a.length, z: a.reduce((s, p) => s + p.z, 0) / a.length });
+  const avg = (a) => ({ d: a.reduce((s, p) => s + p.d, 0) / a.length + dBias, z: a.reduce((s, p) => s + p.z, 0) / a.length });
   let m = avg(F); out.push({ pts: F, d: m.d, z: m.z, fill: shade(hex, "right") });          // outer face
   m = avg(B); out.push({ pts: B.slice().reverse(), d: m.d, z: m.z, fill: shade(hex, "left") }); // inner face
   for (let i = 0; i < section.length; i++) {                                                   // side walls (thickness/edges)
@@ -144,7 +144,13 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     aL = -0.15; thL *= 0.5; thR *= 0.5;
   }
   const hipL = { y: 1.5, z: HIP_Z }, hipR = { y: 1.5, z: HIP_Z };
-  const shoL = { y: 1.5, z: SHO_Z }, shoR = { x: 4.2, y: 1.5, z: SHO_Z };
+  const shoL = { x: 0.6, y: 1.5, z: SHO_Z }, shoR = { x: 4.2, y: 1.5, z: SHO_Z };
+  // NEAR/FAR arm depth bias: painter's-sort by average face depth can't resolve the thin arm against the
+  // torso/waist, so the near arm shows the body through it while swinging. Bias each arm's faces by whether
+  // its shoulder is the near one at this facing — near arm drawn firmly in front, far arm firmly behind.
+  const _sd = (x, y) => { const cw = Math.cos(yaw), sw = Math.sin(yaw); return (MCX + (x - MCX) * cw - (y - MCY) * sw) + (MCY + (x - MCX) * sw + (y - MCY) * cw); };
+  const ARM_BIAS = 2.4, rNear = _sd(4.2, 1.5) >= _sd(0.6, 1.5);
+  const biasR = rNear ? ARM_BIAS : -ARM_BIAS, biasL = rNear ? -ARM_BIAS : ARM_BIAS;
   // RS-STYLE WOODCUTTING CHOP (axe): wind the axe up over the right shoulder, then drive it DOWN and
   // ACROSS into the tree in front — a diagonal strike, like OSRS woodcutting. Not a flat overhead drop,
   // not a sideways bat swing. aR gives the overhead->forward arc; hphi cocks it out then sweeps it across.
@@ -184,10 +190,10 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     pushBox(faces, box(2.14, 0.1, 14.7, 2.86, 0.22, 14.88, mouth), null, 0, headYaw, E, sx, sy);    // mouth
   }
   // --- limbs (rigid, joint-rotated) — SLIM: ~0.8 wide × ~1.7 deep sticks (were full-depth slabs) ---
-  pushBox(faces, box(0.25, 0.65, 8, 1.0, 2.35, 14, shirt), shoL, aL, yaw, E, sx, sy);  // left arm
-  pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy);// left hand
-  pushBox(faces, box(4.0, 0.65, 8, 4.75, 2.35, 14, shirt), shoR, aR, yaw, E, sx, sy);  // right arm
-  pushBox(faces, box(4.0, 0.65, 7.9, 4.75, 2.35, 8.7, skin), shoR, aR, yaw, E, sx, sy);// right hand
+  pushBox(faces, box(0.25, 0.65, 8, 1.0, 2.35, 14, shirt), shoL, aL, yaw, E, sx, sy, biasL);  // left arm
+  pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy, biasL);// left hand
+  pushBox(faces, box(4.0, 0.65, 8, 4.75, 2.35, 14, shirt), shoR, aR, yaw, E, sx, sy, biasR);  // right arm
+  pushBox(faces, box(4.0, 0.65, 7.9, 4.75, 2.35, 8.7, skin), shoR, aR, yaw, E, sx, sy, biasR);// right hand
   // shoulder caps: STATIC plugs at each shoulder joint so the rigid arm doesn't open a gap (background
   // showing through) when it rotates up/forward during a swing.
   pushBox(faces, box(3.88, 0.5, 12.3, 4.82, 2.5, 14.25, shirt), null, 0, yaw, E, sx, sy); // right shoulder
@@ -209,8 +215,8 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     pushBox(faces, box(0.9, -0.06, 9, 4.1, 3.06, 13.9, p[0]), null, 0, yaw, E, sx, sy);          // chestplate over the torso
     pushBox(faces, box(0.9, -0.06, 12.9, 4.1, 3.06, 14.15, p[2]), null, 0, yaw, E, sx, sy);      // collar trim
     pushBox(faces, box(1.75, -0.08, 9.5, 3.25, 0.02, 13, p[2]), null, 0, yaw, E, sx, sy);        // centre ridge
-    pushBox(faces, box(0.05, 0.55, 12.6, 1.2, 2.45, 14.35, p[1]), shoL, aL, yaw, E, sx, sy);     // L pauldron (moves w/ arm)
-    pushBox(faces, box(3.8, 0.55, 12.6, 4.95, 2.45, 14.35, p[1]), shoR, aR, yaw, E, sx, sy);     // R pauldron
+    pushBox(faces, box(0.05, 0.55, 12.6, 1.2, 2.45, 14.35, p[1]), shoL, aL, yaw, E, sx, sy, biasL);     // L pauldron (moves w/ arm)
+    pushBox(faces, box(3.8, 0.55, 12.6, 4.95, 2.45, 14.35, p[1]), shoR, aR, yaw, E, sx, sy, biasR);     // R pauldron
   }
   if (gear.helmet) { const p = gpal(gear.helmet);                                                // full great-helm (covers face+hair)
     pushBox(faces, box(1.06, 0.06, 16.4, 3.94, 2.94, 18.4, p[0]), null, 0, headYaw, E, sx, sy);  // crown/dome
@@ -227,33 +233,33 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     const tt = gear.toolTier || 2;
     const mS = gear.tool === "pick" ? (["#c08040", "#8b9299", "#d4dade"][tt - 1] || "#b9c0c7") : "#b9c0c7"; // iron darker than steel
     const mH = gear.tool === "pick" ? (["#e6b878", "#b3b9bf", "#eff3f6"][tt - 1] || "#e6eaee") : "#e6eaee";
-    pushBox(faces, box(4.27, -2.6, 8.02, 4.47, 2.2, 8.5, wood), shoR, aR, yaw, E, sx, sy);        // handle (through the fist, forward)
-    pushBox(faces, box(4.27, -2.6, 8.34, 4.47, 2.2, 8.5, woodHi), shoR, aR, yaw, E, sx, sy);      // handle top highlight
+    pushBox(faces, box(4.27, -2.6, 8.02, 4.47, 2.2, 8.5, wood), shoR, aR, yaw, E, sx, sy, biasR);        // handle (through the fist, forward)
+    pushBox(faces, box(4.27, -2.6, 8.34, 4.47, 2.2, 8.5, woodHi), shoR, aR, yaw, E, sx, sy, biasR);      // handle top highlight
     const xa = 4.2, xb = 4.5;                                    // thin slab the shaped head is extruded through
     if (gear.headSection) {
       // custom head from the tool editor (or a saved config): a cross-section polygon + optional edge/tip
       // highlight, extruded through the same slab. Lets the shape be designed without touching this code.
-      pushBox(faces, box(4.24, -2.9, 7.9, 4.46, -1.9, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy);       // socket
-      pushPrism(faces, gear.headSection, xa, xb, shoR, aR, yaw, E, sx, sy, mS);
-      for (const e of (gear.headEdges || [])) pushPrism(faces, e, xa - 0.02, xb + 0.02, shoR, aR, yaw, E, sx, sy, mH);
+      pushBox(faces, box(4.24, -2.9, 7.9, 4.46, -1.9, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy, biasR);       // socket
+      pushPrism(faces, gear.headSection, xa, xb, shoR, aR, yaw, E, sx, sy, mS, biasR);
+      for (const e of (gear.headEdges || [])) pushPrism(faces, e, xa - 0.02, xb + 0.02, shoR, aR, yaw, E, sx, sy, mH, biasR);
     } else if (gear.tool === "axe") {
       // AXE blade — shape designed in the tool editor (gamevoxel/tooledit).
-      pushBox(faces, box(4.24, -2.55, 7.9, 4.46, -1.85, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy); // poll (haft block)
-      pushPrism(faces, [[-2.50, 8.25], [-2.50, 8.70], [-4.40, 8.70], [-4.45, 7.95], [-4.75, 6.45], [-3.20, 6.40], [-3.55, 8.00], [-2.50, 7.95]], xa, xb, shoR, aR, yaw, E, sx, sy, mS);
+      pushBox(faces, box(4.24, -2.55, 7.9, 4.46, -1.85, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy, biasR); // poll (haft block)
+      pushPrism(faces, [[-2.50, 8.25], [-2.50, 8.70], [-4.40, 8.70], [-4.45, 7.95], [-4.75, 6.45], [-3.20, 6.40], [-3.55, 8.00], [-2.50, 7.95]], xa, xb, shoR, aR, yaw, E, sx, sy, mS, biasR);
     } else {
       // PICK head — shape designed in the tool editor (gamevoxel/tooledit).
-      pushBox(faces, box(4.24, -2.9, 7.9, 4.46, -1.9, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy); // eye/socket joining haft to head
-      pushPrism(faces, [[-2.50, 11.20], [-3.30, 9.15], [-3.30, 7.15], [-2.55, 4.75], [-2.90, 7.20], [-2.90, 9.10]], xa, xb, shoR, aR, yaw, E, sx, sy, mS);
+      pushBox(faces, box(4.24, -2.9, 7.9, 4.46, -1.9, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy, biasR); // eye/socket joining haft to head
+      pushPrism(faces, [[-2.50, 11.20], [-3.30, 9.15], [-3.30, 7.15], [-2.55, 4.75], [-2.90, 7.20], [-2.90, 9.10]], xa, xb, shoR, aR, yaw, E, sx, sy, mS, biasR);
     }
   } else if (gear.tool === "rod") {
-    pushBox(faces, box(4.3, -1.0, 8.08, 4.46, 2.1, 8.42, wood), shoR, aR, yaw, E, sx, sy);        // rod butt (grip)
-    pushBox(faces, box(4.33, -7.8, 8.16, 4.43, -1.0, 8.34, woodHi), shoR, aR, yaw, E, sx, sy);    // long tapered tip, forward
+    pushBox(faces, box(4.3, -1.0, 8.08, 4.46, 2.1, 8.42, wood), shoR, aR, yaw, E, sx, sy, biasR);        // rod butt (grip)
+    pushBox(faces, box(4.33, -7.8, 8.16, 4.43, -1.0, 8.34, woodHi), shoR, aR, yaw, E, sx, sy, biasR);    // long tapered tip, forward
   } else if (gear.weapon) { const bl = BLADE[gear.weapon - 1] || BLADE[1];
     const gd = gear.weapon >= 3 ? "#7e8a98" : gear.weapon === 2 ? "#9aa0a4" : "#8a6038";
-    pushBox(faces, box(4.22, 1.15, 8.04, 4.56, 2.45, 8.48, "#5a3e22"), shoR, aR, yaw, E, sx, sy); // grip (in the fist)
-    pushBox(faces, box(4.03, 0.85, 7.82, 4.74, 1.2, 8.72, gd), shoR, aR, yaw, E, sx, sy);         // crossguard
-    pushBox(faces, box(4.3, -4.9, 8.12, 4.48, 0.85, 8.42, bl), shoR, aR, yaw, E, sx, sy);         // blade (forward, horizontal)
-    pushBox(faces, box(4.32, -5.7, 8.16, 4.46, -4.9, 8.38, bl), shoR, aR, yaw, E, sx, sy);        // point
+    pushBox(faces, box(4.22, 1.15, 8.04, 4.56, 2.45, 8.48, "#5a3e22"), shoR, aR, yaw, E, sx, sy, biasR); // grip (in the fist)
+    pushBox(faces, box(4.03, 0.85, 7.82, 4.74, 1.2, 8.72, gd), shoR, aR, yaw, E, sx, sy, biasR);         // crossguard
+    pushBox(faces, box(4.3, -4.9, 8.12, 4.48, 0.85, 8.42, bl), shoR, aR, yaw, E, sx, sy, biasR);         // blade (forward, horizontal)
+    pushBox(faces, box(4.32, -5.7, 8.16, 4.46, -4.9, 8.38, bl), shoR, aR, yaw, E, sx, sy, biasR);        // point
   }
 
   faces.sort((a, b) => (a.d - b.d) || (a.z - b.z));
