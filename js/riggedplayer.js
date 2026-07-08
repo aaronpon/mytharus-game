@@ -105,9 +105,10 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     aL = 0.35 * Math.sin(p * Math.PI);                 // left arm braces
     thL *= 0.4; thR *= 0.4;                             // legs mostly plant during the swing
   }
-  // FISHING: the rod is held out low-forward and steady (no overhead chop); a gentle cast dip if swinging.
+  // FISHING: the rod is already held out horizontally forward; lift it a touch and hold steady, with a
+  // gentle cast dip if swinging.
   if (gear.tool === "rod") {
-    aR = -1.15 - (attack > 0 ? Math.sin(Math.max(0, Math.min(1, attack)) * Math.PI) * 0.5 : 0);
+    aR = -0.5 - (attack > 0 ? Math.sin(Math.max(0, Math.min(1, attack)) * Math.PI) * 0.45 : 0);
     aL = -0.15; thL *= 0.5; thR *= 0.5;
   }
   const hipL = { y: 1.5, z: HIP_Z }, hipR = { y: 1.5, z: HIP_Z };
@@ -170,32 +171,32 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     pushBox(faces, box(2.42, 0.0, 14.4, 2.58, 0.16, 16.3, p[1]), null, 0, headYaw, E, sx, sy);   // nasal bar
     pushBox(faces, box(1.06, 0.06, 18.2, 3.94, 2.94, 18.8, p[2]), null, 0, headYaw, E, sx, sy);  // crest ridge
   }
-  // --- HELD TOOL / WEAPON, gripped in the right fist and extending DOWN from it. Kept entirely BELOW
-  // the shoulder pivot so the whole item stays colinear with the arm (it reads as genuinely held, and
-  // never counter-rotates about the pivot); the chop from `attack` arcs it up-and-over. On shoR+aR. ---
+  // --- HELD TOOL / WEAPON. The handle runs HORIZONTALLY (along -y, forward) and passes THROUGH the
+  // fist (gripped in the middle, like a real display transform — not stuck to the fingertips); the head
+  // is at the front end. On shoR+aR, so the overhead swing arcs the head up-and-over for the chop. ---
   const wood = "#7a4f2a", woodHi = "#9c6c3a";
   if (gear.tool === "axe" || gear.tool === "pick") {
     const tt = gear.toolTier || 2;
     const mS = gear.tool === "pick" ? (["#c08040", "#cfd4d8", "#9fb0c0"][tt - 1] || "#b9c0c7") : "#b9c0c7";
     const mH = gear.tool === "pick" ? (["#e6b878", "#eef1f4", "#cdd8e2"][tt - 1] || "#e6eaee") : "#e6eaee";
-    pushBox(faces, box(4.26, 1.0, 1.8, 4.5, 1.5, 8.6, wood), shoR, aR, yaw, E, sx, sy);           // shaft (fist down to the head)
-    pushBox(faces, box(4.26, 1.0, 1.8, 4.37, 1.5, 8.6, woodHi), shoR, aR, yaw, E, sx, sy);        // shaft highlight
+    pushBox(faces, box(4.27, -2.6, 8.02, 4.47, 2.2, 8.5, wood), shoR, aR, yaw, E, sx, sy);        // handle (through the fist, forward)
+    pushBox(faces, box(4.27, -2.6, 8.34, 4.47, 2.2, 8.5, woodHi), shoR, aR, yaw, E, sx, sy);      // handle top highlight
     if (gear.tool === "axe") {
-      pushBox(faces, box(4.02, -0.5, 2.0, 4.44, 0.98, 4.4, mS), shoR, aR, yaw, E, sx, sy);        // axe head (blade forward, at the tip)
-      pushBox(faces, box(4.02, -0.5, 2.0, 4.44, 0.98, 3.0, mH), shoR, aR, yaw, E, sx, sy);        // blade edge highlight
+      pushBox(faces, box(4.1, -3.5, 7.35, 4.46, -2.3, 9.3, mS), shoR, aR, yaw, E, sx, sy);        // axe head (vertical blade at the front)
+      pushBox(faces, box(4.1, -3.5, 7.35, 4.46, -3.05, 9.3, mH), shoR, aR, yaw, E, sx, sy);       // blade edge highlight
     } else {
-      pushBox(faces, box(3.5, 0.95, 2.0, 5.25, 1.5, 2.9, mS), shoR, aR, yaw, E, sx, sy);          // pick crossbar (at the tip)
-      pushBox(faces, box(3.5, 0.95, 2.0, 3.95, 1.5, 2.9, mH), shoR, aR, yaw, E, sx, sy);          // one lit tip
+      pushBox(faces, box(4.1, -3.3, 6.7, 4.46, -2.5, 9.9, mS), shoR, aR, yaw, E, sx, sy);         // pick head (points up+down at the front)
+      pushBox(faces, box(4.1, -3.3, 9.1, 4.46, -2.5, 9.9, mH), shoR, aR, yaw, E, sx, sy);         // lit lower point
     }
   } else if (gear.tool === "rod") {
-    pushBox(faces, box(4.3, 1.26, 8, 4.46, 1.5, 12.5, wood), shoR, aR, yaw, E, sx, sy);           // rod butt (held out by the fishing pose)
-    pushBox(faces, box(4.33, 1.29, 12.5, 4.43, 1.47, 18, woodHi), shoR, aR, yaw, E, sx, sy);      // tapered tip
+    pushBox(faces, box(4.3, -1.0, 8.08, 4.46, 2.1, 8.42, wood), shoR, aR, yaw, E, sx, sy);        // rod butt (grip)
+    pushBox(faces, box(4.33, -7.8, 8.16, 4.43, -1.0, 8.34, woodHi), shoR, aR, yaw, E, sx, sy);    // long tapered tip, forward
   } else if (gear.weapon) { const bl = BLADE[gear.weapon - 1] || BLADE[1];
     const gd = gear.weapon >= 3 ? "#7e8a98" : gear.weapon === 2 ? "#9aa0a4" : "#8a6038";
-    pushBox(faces, box(4.18, 1.0, 6.6, 4.58, 1.7, 8.4, "#5a3e22"), shoR, aR, yaw, E, sx, sy);     // grip (at the fist)
-    pushBox(faces, box(3.95, 0.75, 6.1, 4.8, 1.95, 6.7, gd), shoR, aR, yaw, E, sx, sy);           // crossguard
-    pushBox(faces, box(4.22, 1.1, 0.9, 4.54, 1.6, 6.1, bl), shoR, aR, yaw, E, sx, sy);            // blade (points down)
-    pushBox(faces, box(4.27, 1.15, 0.3, 4.49, 1.55, 0.9, bl), shoR, aR, yaw, E, sx, sy);          // point
+    pushBox(faces, box(4.22, 1.15, 8.04, 4.56, 2.45, 8.48, "#5a3e22"), shoR, aR, yaw, E, sx, sy); // grip (in the fist)
+    pushBox(faces, box(4.03, 0.85, 7.82, 4.74, 1.2, 8.72, gd), shoR, aR, yaw, E, sx, sy);         // crossguard
+    pushBox(faces, box(4.3, -4.9, 8.12, 4.48, 0.85, 8.42, bl), shoR, aR, yaw, E, sx, sy);         // blade (forward, horizontal)
+    pushBox(faces, box(4.32, -5.7, 8.16, 4.46, -4.9, 8.38, bl), shoR, aR, yaw, E, sx, sy);        // point
   }
 
   faces.sort((a, b) => (a.d - b.d) || (a.z - b.z));
