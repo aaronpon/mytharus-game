@@ -33,12 +33,13 @@
       <label>Pants<input type="color" id="c-pants" value="#4a3a2a"></label>
       <button id="anim" class="on">Walking ▶</button>
       <button id="mode" class="on">Legs: Rigid sticks</button>
+      <button id="spin">Auto-spin ○</button>
     </div>
   </div>
 
   <div class="card">
     <div class="big">
-      <div><canvas id="hero" width="220" height="300"></canvas><div class="cap">rotates through 8 directions</div></div>
+      <div><canvas id="hero" width="220" height="300" style="cursor:ew-resize;touch-action:none"></canvas><div class="cap">👆 drag to rotate — fully 3D, any angle</div></div>
     </div>
   </div>
 
@@ -51,7 +52,7 @@
 <script type="module">
 import { voxelSprite8, WALK_FRAMES } from "./js/voxel.js";
 import { buildPlayerModel, PLAYER_LEG_H, PLAYER_GAIT } from "./js/playermodel.js";
-import { drawRiggedPlayer } from "./js/riggedplayer.js";
+import { drawRiggedPlayer } from "./js/riggedplayer.js?v=4";
 
 const colors = { skin: "#d8a878", hair: "#5a3a22", shirt: "#3f74b0", pants: "#4a3a2a" };
 let walking = true, mode = "rigid", t0 = performance.now();
@@ -70,15 +71,34 @@ function blit(ctx, dir, E, frame) {
   }
 }
 
-const heroCtx = document.getElementById("hero").getContext("2d");
+const heroCanvas = document.getElementById("hero");
+const heroCtx = heroCanvas.getContext("2d");
+let spin = 3;                 // continuous facing in dir-units (3 = face-on); the model is fully 3D
+let dragging = false, lastX = 0, autoSpin = false;
+
 function frame() {
   const t = (performance.now() - t0) / 1000;
-  const dir = walking ? Math.floor(t * 0.9) % 8 : 0;
-  const wf = walking ? 1 + (Math.floor(t * 9) % WALK_FRAMES) : 0;
-  blit(heroCtx, dir, 12, wf);
+  if (autoSpin && !dragging) spin += 0.02;               // idle turntable
+  heroCtx.clearRect(0, 0, heroCanvas.width, heroCanvas.height);
+  const cx = heroCanvas.width / 2, cy = heroCanvas.height * 0.84;
+  if (mode === "rigid") {
+    const phase = walking ? (t * 0.9) % 1 : -1;          // continuous walk cycle
+    drawRiggedPlayer(heroCtx, cx, cy, 12, spin, phase, colors);
+  } else {
+    const wf = walking ? 1 + (Math.floor(t * 9) % WALK_FRAMES) : 0;
+    const name = `player_${colors.skin}_${colors.hair}_${colors.shirt}_${colors.pants}`;
+    const spr = voxelSprite8(name, buildPlayerModel(colors), (((Math.round(spin) % 8) + 8) % 8), 12, wf, PLAYER_LEG_H, PLAYER_GAIT);
+    heroCtx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
+  }
   requestAnimationFrame(frame);
 }
 frame();
+
+heroCanvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; try { heroCanvas.setPointerCapture(e.pointerId); } catch (_) {} });
+heroCanvas.addEventListener("pointermove", (e) => { if (!dragging) return; spin += (e.clientX - lastX) * 0.025; lastX = e.clientX; });
+heroCanvas.addEventListener("pointerup", () => { dragging = false; });
+heroCanvas.addEventListener("pointercancel", () => { dragging = false; });
+document.getElementById("spin").addEventListener("click", (e) => { autoSpin = !autoSpin; e.target.classList.toggle("on", autoSpin); e.target.textContent = autoSpin ? "Auto-spin ⟳" : "Auto-spin ○"; });
 
 function drawDirs() {
   const host = document.getElementById("dirs");

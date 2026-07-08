@@ -86,13 +86,18 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, yaw, E, sx, sy);            // hair fringe over the brow (front)
   // --- FACE on the -y (FRONT) side, protruding past the head front plane y=0.2 so it sorts on top ---
   const eyeW = "#efe9dd", brow = darken(hair, 0.6), nose = darken(skin, 0.9), mouth = "#8a4f47";
-  // eyes: normally FLUSH (clean at face-on + profile). At the two 3/4 / 45° views, protrude ONLY the
-  // eye furthest from the camera (the one that would otherwise fold away into the head edge) so it
-  // stays visible — the near eye and all other angles keep flush, so no profile blob.
-  const nd = ((dir % 8) + 8) % 8;
-  const FLUSH = 0.15, PROT = -0.22;                 // front-y: flush vs protruded
-  const lFront = (nd === 2) ? PROT : FLUSH;         // dir 2 (3/4-right): the LEFT eye is the far one
-  const rFront = (nd === 4) ? PROT : FLUSH;         // dir 4 (3/4-left): the RIGHT eye is the far one
+  // eyes: FLUSH at face-on and at profile; through the 3/4 range the eye FURTHEST from the camera is
+  // pushed forward so it can't fold away into the receding head edge. This is CONTINUOUS in yaw, so it
+  // holds at every angle while the model is freely rotated (not just the 8 iso steps), and it tapers
+  // to zero at face-on (not needed) and at profile (would blob). Only active while the face hemisphere
+  // is toward the camera. strength = |cos 2·yaw|: 0 at 45/135/225°, peaks (=1) at the 90/180° 3/4 views.
+  const inFront = yaw >= Math.PI / 4 - 1e-3 && yaw <= 5 * Math.PI / 4 + 1e-3;
+  const strength = inFront ? Math.abs(Math.cos(2 * yaw)) : 0;
+  const leftFar = (Math.cos(yaw) + Math.sin(yaw)) > 0;   // the receding (far) eye at this yaw
+  const FLUSH = 0.15, DEEP = -0.42;                       // front-y: flush vs fully protruded
+  const prot = FLUSH + (DEEP - FLUSH) * strength;
+  const lFront = leftFar ? prot : FLUSH;
+  const rFront = leftFar ? FLUSH : prot;
   pushBox(faces, box(1.66, lFront, 15.72, 2.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);        // L eye white
   pushBox(faces, box(1.82, lFront - 0.02, 15.85, 2.2, 0.18, 16.28, eye), null, 0, yaw, E, sx, sy);  // L pupil
   pushBox(faces, box(2.66, rFront, 15.72, 3.34, 0.2, 16.42, eyeW), null, 0, yaw, E, sx, sy);        // R eye white
