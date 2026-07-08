@@ -214,6 +214,7 @@ function spawnPour(tx, ty) {
 }
 
 function swing(tool) {
+  player.swingMax = tool === "pick" ? 0.5 : 0.3; // mining is a slower down-hold-up strike
   player.swingT = player.swingMax; player.swingTool = tool;
   const s = { axe: "chop", pick: "mine", sword: "swing", hand: "swing" }[tool];
   if (s) playSfx(s);

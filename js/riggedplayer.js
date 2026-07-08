@@ -166,6 +166,18 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     shoR.hphi = 0.5 * rise - 0.95 * Math.pow(fall, 1.3);   // cock out to the side, then sweep across the body
     thL *= 0.4; thR *= 0.4;                                // legs plant through the swing
   }
+  // MINING (pick): wind up overhead, drive DOWN onto the rock, HOLD there a beat (feels like it bit in),
+  // then lift back up for the next strike.
+  if (attack > 0 && gear.tool === "pick") {
+    const p = Math.max(0, Math.min(1, attack));
+    const L = (a, b, t) => a + (b - a) * t;
+    if (p < 0.25) aR = L(0, -2.3, p / 0.25);               // wind up overhead
+    else if (p < 0.44) aR = L(-2.3, -0.35, (p - 0.25) / 0.19); // drive down onto the rock (fast)
+    else if (p < 0.72) aR = -0.35;                         // HOLD on the rock
+    else aR = L(-0.35, 0, (p - 0.72) / 0.28);              // lift back up
+    aL = 0.28 * Math.sin(p * Math.PI);                     // off hand braces
+    thL *= 0.4; thR *= 0.4;                                // legs plant
+  }
 
   const faces = [];
   const box = (x0, y0, z0, x1, y1, z1, hex) => ({ x0, y0, z0, x1, y1, z1, hex });
@@ -197,10 +209,13 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   pushBox(faces, box(0.25, 0.65, 7.9, 1.0, 2.35, 8.7, skin), shoL, aL, yaw, E, sx, sy, biasL);// left hand
   pushBox(faces, box(4.0, 0.65, 8, 4.75, 2.35, 14, shirt), shoR, aR, yaw, E, sx, sy, biasR);  // right arm
   pushBox(faces, box(4.0, 0.65, 7.9, 4.75, 2.35, 8.7, skin), shoR, aR, yaw, E, sx, sy, biasR);// right hand
-  // shoulder caps: STATIC plugs at each shoulder joint so the rigid arm doesn't open a gap (background
-  // showing through) when it rotates up/forward during a swing.
-  pushBox(faces, box(3.88, 0.5, 12.3, 4.82, 2.5, 14.25, shirt), null, 0, yaw, E, sx, sy); // right shoulder
-  pushBox(faces, box(0.18, 0.5, 12.3, 1.12, 2.5, 14.25, shirt), null, 0, yaw, E, sx, sy);  // left shoulder
+  // shoulder caps: plug the joint ONLY during a swing, when the arm rotates up/forward far enough to open
+  // a gap. During walking the arm barely moves, so drawing them then just made a static block glitch at
+  // the shoulder. Bias each with its arm so it sorts consistently.
+  if (attack > 0) {
+    pushBox(faces, box(3.88, 0.5, 12.3, 4.82, 2.5, 14.25, shirt), null, 0, yaw, E, sx, sy, biasR); // right shoulder
+    pushBox(faces, box(0.18, 0.5, 12.3, 1.12, 2.5, 14.25, shirt), null, 0, yaw, E, sx, sy, biasL);  // left shoulder
+  }
   pushBox(faces, box(1.45, 0.65, 2, 2.25, 2.35, 8, pants), hipL, thL, yaw, E, sx, sy); // left leg
   pushBox(faces, box(1.45, 0.6, 0, 2.3, 2.4, 2, boot), hipL, thL, yaw, E, sx, sy);     // left boot
   pushBox(faces, box(2.75, 0.65, 2, 3.55, 2.35, 8, pants), hipR, thR, yaw, E, sx, sy); // right leg
