@@ -118,12 +118,17 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   }
   const hipL = { y: 1.5, z: HIP_Z }, hipR = { y: 1.5, z: HIP_Z };
   const shoL = { y: 1.5, z: SHO_Z }, shoR = { x: 4.2, y: 1.5, z: SHO_Z };
-  // SIDEWAYS SWING: for the axe (tree chop) the strike comes ACROSS the body, not straight down —
-  // sweep the right shoulder horizontally so the arm arcs in laterally through the swing. The
-  // sagittal aR still supplies the overhead-to-down arc; hphi adds the cross component (a diagonal chop).
-  if (attack > 0 && (gear.tool === "axe" || gear.tool === "sword")) {
+  // RS-STYLE WOODCUTTING CHOP (axe): wind the axe up over the right shoulder, then drive it DOWN and
+  // ACROSS into the tree in front — a diagonal strike, like OSRS woodcutting. Not a flat overhead drop,
+  // not a sideways bat swing. aR gives the overhead->forward arc; hphi cocks it out then sweeps it across.
+  if (attack > 0 && gear.tool === "axe") {
     const p = Math.max(0, Math.min(1, attack));
-    shoR.hphi = -0.9 * Math.sin(p * Math.PI * 0.92 + 0.08);   // wind out to the side, then sweep across
+    const rise = Math.min(1, p / 0.28);                    // quick wind-up over the shoulder (first ~28%)
+    const fall = Math.max(0, (p - 0.28) / 0.72);           // then the chop drives through the rest
+    aR = -2.3 * rise + 1.2 * Math.pow(fall, 1.4);          // overhead (-2.3) -> forward-down strike (~-1.1)
+    aL = 0.4 * Math.sin(p * Math.PI);                      // off hand braces
+    shoR.hphi = 0.5 * rise - 0.95 * Math.pow(fall, 1.3);   // cock out to the side, then sweep across the body
+    thL *= 0.4; thR *= 0.4;                                // legs plant through the swing
   }
 
   const faces = [];
