@@ -2144,10 +2144,10 @@ export class Renderer {
         dir = (idx + 2) & 7;                                                          // -> voxel facing
         pl._vdir = dir;
       } else if (pl.swingT > 0) {
-        dir = [3, 5, 1, 7][(pl.facing | 0) & 3];                                      // gathering/attacking: face the tapped resource/target
+        dir = [4, 6, 2, 0][(pl.facing | 0) & 3];                                      // gathering/attacking: face the tapped resource/target
         pl._vdir = dir;
       } else {
-        dir = (pl._vdir != null) ? pl._vdir : [3, 5, 1, 7][(pl.facing | 0) & 3];      // idle: hold last, else face camera
+        dir = (pl._vdir != null) ? pl._vdir : [4, 6, 2, 0][(pl.facing | 0) & 3];      // idle: hold last, else face camera
       }
       const phase = pl.moving ? (pl.animT * 1.4) % 1 : -1;
       const attack = (pl.swingT > 0 && pl.swingMax) ? Math.max(0, Math.min(1, 1 - pl.swingT / pl.swingMax)) : 0;

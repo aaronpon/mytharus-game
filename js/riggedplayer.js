@@ -49,12 +49,17 @@ function pushBox(out, box, pivot, theta, yaw, E, ax, ay) {
   const { x0, x1, y0, y1, z0, z1, hex } = box;
   const cy = Math.cos(theta), sy = Math.sin(theta);
   const cw = Math.cos(yaw), sw = Math.sin(yaw), E2 = E / 2;
+  const hp = (pivot && pivot.hphi) || 0, ch = Math.cos(hp), sh = Math.sin(hp);   // optional HORIZONTAL swing about the shoulder
   const C = [];
   for (let i = 0; i < 8; i++) {
-    const X = (i & 4) ? x1 : x0, Y0 = (i & 2) ? y1 : y0, Z0 = (i & 1) ? z1 : z0;
+    let X = (i & 4) ? x1 : x0; const Y0 = (i & 2) ? y1 : y0, Z0 = (i & 1) ? z1 : z0;
     // sagittal joint rotation about the pivot (y,z), rigid — the limb tilts as one stick
     let Y = Y0, Z = Z0;
-    if (pivot) { const dy = Y0 - pivot.y, dz = Z0 - pivot.z; Y = pivot.y + dy * cy - dz * sy; Z = pivot.z + dy * sy + dz * cy; }
+    if (pivot) {
+      const dy = Y0 - pivot.y, dz = Z0 - pivot.z; Y = pivot.y + dy * cy - dz * sy; Z = pivot.z + dy * sy + dz * cy;
+      // then an optional horizontal sweep about the shoulder's vertical axis (sideways swings, e.g. tree chop)
+      if (hp) { const hx = X - pivot.x, hy = Y - pivot.y; X = pivot.x + hx * ch - hy * sh; Y = pivot.y + hx * sh + hy * ch; }
+    }
     // yaw about the model's vertical axis (8 facings)
     const rx = MCX + (X - MCX) * cw - (Y - MCY) * sw, ry = MCY + (X - MCX) * sw + (Y - MCY) * cw;
     C.push({ sx: ax + (rx - ry) * E, sy: ay + (rx + ry) * E2 - Z * E * ZSCALE, d: rx + ry, z: Z }); // ZSCALE: shorter build, anchored at the feet
