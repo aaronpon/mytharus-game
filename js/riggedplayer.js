@@ -18,7 +18,7 @@ let faceImg = null, faceReady = false;
 if (typeof Image !== "undefined") {
   faceImg = new Image();
   faceImg.onload = () => { faceReady = true; };
-  try { faceImg.src = new URL("./face.png?v=2", import.meta.url).href; } catch (_) {}
+  try { faceImg.src = new URL("./face.png?v=3", import.meta.url).href; } catch (_) {}
 }
 
 function shade(hex, face, f = 1) {
