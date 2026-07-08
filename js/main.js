@@ -2142,7 +2142,7 @@ function refreshCustomSel() {
 function buildCustomizer() {
   if (!customOpts) return;
   customOpts.innerHTML = "";
-  for (const key of ["skin", "hair", "hairStyle", "shirt", "pants"]) {
+  for (const key of ["skin", "hair", "shirt", "pants"]) {
     const row = document.createElement("div"); row.className = "cust-row";
     const lbl = document.createElement("div"); lbl.className = "cust-label"; lbl.textContent = LOOK_LABELS[key];
     const sws = document.createElement("div"); sws.className = "cust-swatches";
@@ -3902,7 +3902,7 @@ function buildWardrobe() {
   const x = document.createElement("button"); x.textContent = "✕"; x.style.cssText = "background:#5a4a30;border:none;color:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;"; x.addEventListener("click", closeWardrobe); head.appendChild(x);
   box.appendChild(head);
   wardrobeCv = document.createElement("canvas"); wardrobeCv.width = 130; wardrobeCv.height = 140; wardrobeCv.style.cssText = "display:block;margin:0 auto 10px;background:#3a4a2c;border-radius:8px;"; box.appendChild(wardrobeCv);
-  for (const key of ["skin", "hair", "hairStyle", "shirt", "pants"]) {
+  for (const key of ["skin", "hair", "shirt", "pants"]) {
     const row = document.createElement("div"); row.style.cssText = "margin:7px 0;";
     const lbl = document.createElement("div"); lbl.textContent = LOOK_LABELS[key]; lbl.style.cssText = "font-size:12px;color:#cbb;margin-bottom:4px;"; row.appendChild(lbl);
     const sws = document.createElement("div"); sws.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
