@@ -1,8 +1,8 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=133";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=180";
+import { Renderer, whenFaceReady } from "./render.js?v=180";
 import { Net } from "./net.js?v=128";
-import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=79";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=78";
@@ -2124,6 +2124,7 @@ const avatarCanvas = document.getElementById("avatar");
 const customOpts = document.getElementById("custom-opts");
 function drawAvatar() {
   if (!avatarCanvas) return;
+  if (!drawAvatar._hooked) { drawAvatar._hooked = true; whenFaceReady(() => drawAvatar()); } // redraw once the face texture loads
   const g = avatarCanvas.getContext("2d");
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, avatarCanvas.width, avatarCanvas.height);
@@ -2447,6 +2448,8 @@ const DASH_UPDATES = [
 ];
 function dashRenderChar(canvas, appearance) {
   if (!canvas || typeof renderer === "undefined" || !renderer) return;
+  dashRenderChar._last = { canvas, appearance };  // redraw the dashboard avatar once the face texture loads
+  if (!dashRenderChar._hooked) { dashRenderChar._hooked = true; whenFaceReady(() => { const l = dashRenderChar._last; if (l) dashRenderChar(l.canvas, l.appearance); }); }
   const g = canvas.getContext("2d");
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height);
   const pc = renderer.ctx, pd = renderer.dpr;
@@ -3885,6 +3888,7 @@ friendsEl.addEventListener("click", (e) => {
 let wardrobeEl = null, wardrobeCv = null;
 function drawWardrobePreview() {
   if (!wardrobeCv) return;
+  if (!drawWardrobePreview._hooked) { drawWardrobePreview._hooked = true; whenFaceReady(() => drawWardrobePreview()); } // redraw once the face texture loads
   const g = wardrobeCv.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wardrobeCv.width, wardrobeCv.height);
   const pc = renderer.ctx, pd = renderer.dpr; renderer.ctx = g; renderer.dpr = 1;
   renderer._player(wardrobeCv.width / 2, wardrobeCv.height - 16, 2.6, { facing: 0, moving: false, animT: 0, appearance: player.appearance, swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0 });

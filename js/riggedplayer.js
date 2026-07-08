@@ -14,12 +14,15 @@ const ZSCALE = 0.70;                 // vertical squash: shorter/stockier build 
 // FACE texture (AI-generated, Imagen). Mapped onto the head's front plane — the head-turn keeps that
 // plane facing the camera through the front hemisphere, so it reads as a real face. Loads async and
 // falls back to the drawn box features until ready / at profile+back angles.
-let faceImg = null, faceReady = false;
+let faceImg = null, faceReady = false, faceCbs = [];
 if (typeof Image !== "undefined") {
   faceImg = new Image();
-  faceImg.onload = () => { faceReady = true; };
+  faceImg.onload = () => { faceReady = true; faceCbs.forEach((f) => f()); faceCbs = []; };
   try { faceImg.src = new URL("./face.png?v=4", import.meta.url).href; } catch (_) {}
 }
+// one-shot previews (dashboard/customizer/wardrobe) draw before the face texture loads; let them
+// register a redraw so the face appears once it's ready (fires immediately if already loaded).
+export function whenFaceReady(cb) { if (faceReady) cb(); else faceCbs.push(cb); }
 
 function shade(hex, face, f = 1) {
   const n = parseInt(hex.slice(1), 16);

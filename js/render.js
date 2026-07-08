@@ -5,8 +5,9 @@ import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { BUILDING_MODELS } from "./buildingmodels.js?v=78";
 import { hash2 } from "./noise.js?v=78";
-import { DEFAULT_LOOK } from "./looks.js?v=78";
-import { drawRiggedPlayer } from "./riggedplayer.js?v=1"; // EXPERIMENT: rigged voxel character
+import { DEFAULT_LOOK } from "./looks.js?v=79";
+import { drawRiggedPlayer, whenFaceReady } from "./riggedplayer.js?v=1"; // EXPERIMENT: rigged voxel character
+export { whenFaceReady };
 
 // AI-generated painterly building sprites — drawn in place of the procedural quads for
 // non-enterable buildings. Two orientations per model: _sw (door on the left/front wall)
