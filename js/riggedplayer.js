@@ -199,11 +199,22 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     pushBox(faces, box(4.27, -2.6, 8.02, 4.47, 2.2, 8.5, wood), shoR, aR, yaw, E, sx, sy);        // handle (through the fist, forward)
     pushBox(faces, box(4.27, -2.6, 8.34, 4.47, 2.2, 8.5, woodHi), shoR, aR, yaw, E, sx, sy);      // handle top highlight
     if (gear.tool === "axe") {
-      pushBox(faces, box(4.1, -3.5, 7.35, 4.46, -2.3, 9.3, mS), shoR, aR, yaw, E, sx, sy);        // axe head (vertical blade at the front)
-      pushBox(faces, box(4.1, -3.5, 7.35, 4.46, -3.05, 9.3, mH), shoR, aR, yaw, E, sx, sy);       // blade edge highlight
+      // AXE BIT: a socket at the haft, then a blade that FLARES to a tall cutting edge at the front —
+      // the widening front profile reads as a hatchet blade rather than a flat plate.
+      pushBox(faces, box(4.14, -2.85, 7.7, 4.42, -2.15, 8.9, darken(mS, 0.82)), shoR, aR, yaw, E, sx, sy); // haft socket (grips the handle top)
+      pushBox(faces, box(4.12, -3.25, 7.5, 4.44, -2.7, 9.1, mS), shoR, aR, yaw, E, sx, sy);               // blade body (tapers back to the haft)
+      pushBox(faces, box(4.1, -3.7, 7.05, 4.46, -3.15, 9.55, mS), shoR, aR, yaw, E, sx, sy);              // flared cutting edge (tall, at the front)
+      pushBox(faces, box(4.08, -3.82, 7.05, 4.48, -3.55, 9.55, mH), shoR, aR, yaw, E, sx, sy);            // bright edge bevel
     } else {
-      pushBox(faces, box(4.1, -3.3, 6.7, 4.46, -2.5, 9.9, mS), shoR, aR, yaw, E, sx, sy);         // pick head (points up+down at the front)
-      pushBox(faces, box(4.1, -3.3, 9.1, 4.46, -2.5, 9.9, mH), shoR, aR, yaw, E, sx, sy);         // lit lower point
+      // OSRS-STYLE CURVED PICK: a central boss at the haft with two crescent arms that curve FORWARD to
+      // points — one up, one down. The short staircase of boxes reads as a curve rather than a straight bar.
+      pushBox(faces, box(4.13, -2.4, 7.5, 4.43, -1.9, 8.9, darken(mS, 0.82)), shoR, aR, yaw, E, sx, sy);  // central boss (over the handle)
+      pushBox(faces, box(4.12, -2.7, 8.3, 4.44, -2.2, 9.1, mS), shoR, aR, yaw, E, sx, sy);                // upper arm (forward+up)
+      pushBox(faces, box(4.11, -3.2, 8.7, 4.45, -2.7, 9.6, mS), shoR, aR, yaw, E, sx, sy);
+      pushBox(faces, box(4.1, -3.75, 9.2, 4.46, -3.2, 9.95, mH), shoR, aR, yaw, E, sx, sy);               // upper point (lit)
+      pushBox(faces, box(4.12, -2.7, 7.3, 4.44, -2.2, 8.1, mS), shoR, aR, yaw, E, sx, sy);                // lower arm (forward+down)
+      pushBox(faces, box(4.11, -3.2, 6.8, 4.45, -2.7, 7.7, mS), shoR, aR, yaw, E, sx, sy);
+      pushBox(faces, box(4.1, -3.75, 6.45, 4.46, -3.2, 7.2, mH), shoR, aR, yaw, E, sx, sy);               // lower point (lit)
     }
   } else if (gear.tool === "rod") {
     pushBox(faces, box(4.3, -1.0, 8.08, 4.46, 2.1, 8.42, wood), shoR, aR, yaw, E, sx, sy);        // rod butt (grip)
