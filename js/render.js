@@ -2144,7 +2144,12 @@ export class Renderer {
         dir = (idx + 2) & 7;                                                          // -> voxel facing
         pl._vdir = dir;
       } else if (pl.swingT > 0) {
-        dir = [4, 6, 2, 0][(pl.facing | 0) & 3];                                      // gathering/attacking: face the tapped resource/target
+        if (pl._ft) {                                                                 // exact tile of the tapped resource -> face it in full 8-dir (incl. 45° diagonals)
+          const idx = ((Math.round(Math.atan2(pl._ft.y - pl.gy, pl._ft.x - pl.gx) / (Math.PI / 4)) % 8) + 8) % 8;
+          dir = (idx + 2) & 7;
+        } else {
+          dir = [4, 6, 2, 0][(pl.facing | 0) & 3];                                    // remotes (no target tile): fall back to 4-dir facing
+        }
         pl._vdir = dir;
       } else {
         dir = (pl._vdir != null) ? pl._vdir : [4, 6, 2, 0][(pl.facing | 0) & 3];      // idle: hold last, else face camera
@@ -2286,8 +2291,8 @@ export class Renderer {
   // wielded sword, unique per tier (bronze / iron / steel)
   _sword(ox, oy, z, tier, angle) {
     const ctx = this.ctx;
-    const blade = ["#c89058", "#d2d6da", "#aeb8c4"][tier - 1] || "#d2d6da";
-    const guard = tier >= 3 ? "#7e8a98" : tier === 2 ? "#9aa0a4" : "#8a6038";
+    const blade = ["#c89058", "#8b9299", "#dfe4e8"][tier - 1] || "#8b9299"; // iron darker than steel (steel near-white)
+    const guard = tier >= 3 ? "#b8c0c8" : tier === 2 ? "#6f767d" : "#8a6038";
     const len = (13 + tier * 4) * z;
     ctx.save(); ctx.translate(ox, oy); ctx.rotate(angle);
     ctx.fillStyle = "#5a3e22"; ctx.fillRect(-1.4 * z, -4 * z, 2.8 * z, 5 * z);  // grip

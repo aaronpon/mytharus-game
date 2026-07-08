@@ -343,11 +343,12 @@ function startGather(x, y, kind) {
   gathering = { x, y, kind, ore: prop.ore || null, dur: gatherDur(kind, prop), t: 0, swingAt: 0 };
 }
 function tickGather(dt) {
-  if (!gathering) return;
+  if (!gathering) { player._ft = null; return; }
   const g = gathering;
-  if (!inRange(g.x, g.y)) { if (!player.nav) gathering = null; return; } // walked away / never arrived
-  if (!gatherKindAt(g)) { gathering = null; return; }                    // resource already gone
+  if (!inRange(g.x, g.y)) { if (!player.nav) { gathering = null; player._ft = null; } return; } // walked away / never arrived
+  if (!gatherKindAt(g)) { gathering = null; player._ft = null; return; }                    // resource already gone
   player.facing = g.x < Math.round(player.gx) ? 1 : g.x > Math.round(player.gx) ? 2 : g.y < Math.round(player.gy) ? 3 : 0;
+  player._ft = { x: g.x, y: g.y }; // exact resource tile -> the model faces it in full 8-dir (incl. diagonals) while chopping/mining
   g.t += dt; g.swingAt -= dt;
   if (g.swingAt <= 0) { swing(gatherToolFor(g.kind)); if (net.sendGatherSwing) net.sendGatherSwing(gatherToolFor(g.kind)); shakeProp(g.x, g.y); g.swingAt = 0.55; } // periodic swing animation (broadcast so others see the chop/mine)
   if (g.t >= g.dur) {
