@@ -186,6 +186,10 @@ export class Net {
     room.onMessage("ge_box", (m) => { if (this.onGeMine) this.onGeMine(m); });         // a counterparty filled my offer -> box changed
     room.onMessage("ge_note", (m) => { if (this.onGeNote) this.onGeNote(m); });
     room.onMessage("ge_error", (m) => { if (this.onGeError) this.onGeError(m); });
+    room.onMessage("myth_config", (m) => { if (this.onMythConfig) this.onMythConfig(m); });       // bond<->MYTH: spender/token/chain/decimals/fee the client must approve
+    room.onMessage("myth_listings", (m) => { if (this.onMythListings) this.onMythListings(m); });  // the MYTH bond book (+ mine)
+    room.onMessage("myth_mine", (m) => { if (this.onMythMine) this.onMythMine(m); });              // my MYTH listings
+    room.onMessage("myth_note", (m) => { if (this.onMythNote) this.onMythNote(m); });              // listed / cancelled / bought
     room.onMessage("mobkill", (m) => { if (this.onMobKill) this.onMobKill(m); });
     room.onMessage("hitsplat", (m) => { if (this.onHitSplat) this.onHitSplat(m); }); // server-rolled damage for the hit splat
     room.onMessage("mobattack", (m) => { if (this.onMobAttack) this.onMobAttack(m); });
@@ -272,6 +276,12 @@ export class Net {
   sendGeQuery(item) { if (this.connected && this.room) this.room.send("ge_query", { item }); }
   sendGePrices(items) { if (this.connected && this.room) this.room.send("ge_prices", { items }); } // bulk guide/buy/sell for the grid
   sendGeMine() { if (this.connected && this.room) this.room.send("ge_mine", {}); }
+  // bond <-> MYTH marketplace (on-chain settlement; the server gates every op on the MYTH_* env)
+  sendMythConfig() { if (this.connected && this.room) this.room.send("myth_config", {}); }
+  sendMythListings() { if (this.connected && this.room) this.room.send("myth_listings", {}); }
+  sendMythList(qty, priceUnits) { if (this.connected && this.room) this.room.send("myth_list", { qty, priceUnits: String(priceUnits) }); }
+  sendMythCancel(id) { if (this.connected && this.room) this.room.send("myth_cancel", { id }); }
+  sendMythBuy(id) { if (this.connected && this.room) this.room.send("myth_buy", { id }); }
   sendMintBond(account, qty) { if (this.connected && this.room) this.room.send("admin_mintbond", { account, qty }); } // admin-gated server-side
   sendAttackMob(id) {
     if (this.connected && this.room) this.room.send("attackmob", { id });
