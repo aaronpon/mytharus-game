@@ -117,7 +117,14 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     aL = -0.15; thL *= 0.5; thR *= 0.5;
   }
   const hipL = { y: 1.5, z: HIP_Z }, hipR = { y: 1.5, z: HIP_Z };
-  const shoL = { y: 1.5, z: SHO_Z }, shoR = { y: 1.5, z: SHO_Z };
+  const shoL = { y: 1.5, z: SHO_Z }, shoR = { x: 4.2, y: 1.5, z: SHO_Z };
+  // SIDEWAYS SWING: for the axe (tree chop) the strike comes ACROSS the body, not straight down —
+  // sweep the right shoulder horizontally so the arm arcs in laterally through the swing. The
+  // sagittal aR still supplies the overhead-to-down arc; hphi adds the cross component (a diagonal chop).
+  if (attack > 0 && (gear.tool === "axe" || gear.tool === "sword")) {
+    const p = Math.max(0, Math.min(1, attack));
+    shoR.hphi = -0.9 * Math.sin(p * Math.PI * 0.92 + 0.08);   // wind out to the side, then sweep across
+  }
 
   const faces = [];
   const box = (x0, y0, z0, x1, y1, z1, hex) => ({ x0, y0, z0, x1, y1, z1, hex });
