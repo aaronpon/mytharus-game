@@ -233,11 +233,9 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
       pushPrism(faces, gear.headSection, xa, xb, shoR, aR, yaw, E, sx, sy, mS);
       for (const e of (gear.headEdges || [])) pushPrism(faces, e, xa - 0.02, xb + 0.02, shoR, aR, yaw, E, sx, sy, mH);
     } else if (gear.tool === "axe") {
-      // AXE modelled on the icon: a single-bit hatchet — upper horn, a forward-bulging curved cutting
-      // edge, a lower beard, and a small poll where the head meets the haft.
+      // AXE blade — shape designed in the tool editor (gamevoxel/tooledit).
       pushBox(faces, box(4.24, -2.55, 7.9, 4.46, -1.85, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy); // poll (haft block)
-      pushPrism(faces, [[-2.5, 8.9], [-3.7, 9.8], [-4.5, 9.1], [-4.72, 8.0], [-4.4, 6.9], [-3.6, 6.3], [-2.5, 7.7]], xa, xb, shoR, aR, yaw, E, sx, sy, mS); // blade
-      pushPrism(faces, [[-4.5, 9.1], [-4.72, 8.0], [-4.4, 6.9], [-4.55, 6.82], [-4.9, 8.0], [-4.66, 9.18]], xa - 0.02, xb + 0.02, shoR, aR, yaw, E, sx, sy, mH); // cutting-edge bevel
+      pushPrism(faces, [[-2.50, 8.25], [-2.50, 8.70], [-4.40, 8.70], [-4.45, 7.95], [-4.75, 6.45], [-3.20, 6.40], [-3.55, 8.00], [-2.50, 7.95]], xa, xb, shoR, aR, yaw, E, sx, sy, mS);
     } else {
       // PICK: a T-shaped head — a straight vertical head bar crossing the end of the haft, tapering to a
       // sharp point at the TOP and BOTTOM (not the forward-splayed V it was before).
