@@ -1016,6 +1016,7 @@ class MytharusRoom extends Room {
       if (econ.skillLvl(a, "farming") < (CROPS[crop].lvl || 1)) return false; // RS-style: each seed needs a Farming level (client pre-checks for the friendly message; this is the authority)
       a.inv.crops = a.inv.crops || {};
       if (a.inv.crops[key]) return false;               // a crop already grows here
+      if (!(a.inv.tilled || {})[key]) return false;     // can only plant on soil YOU tilled (which must be a farm plot)
       if (!econ.plantSeed(a, crop)) return false;       // consumes a seed you actually own
       const nowP = Date.now();
       a.inv.crops[key] = { crop, plantAt: nowP, ripeAt: nowP + (CROPS[crop].stages - 1) * CROPS[crop].daysPerStage * GROW_UNIT };
@@ -1028,7 +1029,7 @@ class MytharusRoom extends Room {
       const key = cropKey(p, m); if (!key) return false;            // in-bounds + beside the player
       const [tx, ty] = key.split(",").map(Number);
       const g = this.world.ground[this.world.idx(tx, ty)];
-      if (g !== T.GRASS && g !== T.DIRT) return false;              // can't till water / stone / cave floor / etc.
+      if (g !== T.FARMLAND) return false;                          // farming ONLY on dedicated farm plots
       a.inv.tilled = a.inv.tilled || {};
       if (a.inv.tilled[key]) return false;                          // already tilled
       a.inv.tilled[key] = 1;

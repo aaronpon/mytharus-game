@@ -1,6 +1,6 @@
-import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=132";
+import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=133";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=178";
+import { Renderer } from "./render.js?v=180";
 import { Net } from "./net.js?v=128";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -1918,7 +1918,7 @@ function toolWorksOnTile(tool, t) {
   if (!activeWorld.inBounds(t.x, t.y)) return false;
   const i = activeWorld.idx(t.x, t.y);
   const g = activeWorld.ground[i], prop = activeWorld.props[i];
-  if (tool === "hoe") return (g === T.GRASS || g === T.DIRT) && !prop;
+  if (tool === "hoe") return g === T.FARMLAND && !prop; // farming only on dedicated farm plots
   if (tool === "seed") return g === T.TILLED && !activeWorld.crops.has(i);
   if (tool === "can") return activeWorld.crops.has(i);
   if (tool === "axe") return prop && prop.type === "tree";
@@ -3271,7 +3271,7 @@ function applyEconSnapshot(s) {
     const nk = new Set(), til = s.tilled || {}, scr = s.crops || {};
     for (const k in til) { const i = keyToIdx(k); if (i >= 0) { if (world.ground[i] !== T.TILLED) world.ground[i] = T.TILLED; nk.add(i); } }
     for (const k in scr) { const i = keyToIdx(k), c = scr[k]; if (i >= 0 && c && CROPS[c.crop]) { world.ground[i] = T.TILLED; world.crops.set(i, { crop: c.crop, plantAt: c.plantAt, ripeAt: c.ripeAt, stage: 0, watered: !!c.watered }); nk.add(i); } }
-    for (const i of serverFarmKeys) if (!nk.has(i)) { world.crops.delete(i); if (world.ground[i] === T.TILLED) world.ground[i] = T.DIRT; }
+    for (const i of serverFarmKeys) if (!nk.has(i)) { world.crops.delete(i); if (world.ground[i] === T.TILLED) world.ground[i] = T.FARMLAND; } // revert to the farm plot (re-tillable), not path dirt
     serverFarmKeys = nk;
   }
   updateHud(); pruneSeedSlots(); updateHotbar(); // a seed stack that hit 0 on the server clears its hotbar slot here (no "0" stub)

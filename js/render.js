@@ -1,5 +1,5 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
-import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=132"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
+import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=133"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
 import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -192,6 +192,7 @@ const TEX = {
   dock:     { base: "#9c763f", grid: "rgba(60,40,22,0.6)",  ramp: ["#a07a48", "#977240", "#a8804e", "#8c6838"], feat: "planks", texel: 1.7 },
   tilled:   { base: "#74502e", grid: "rgba(52,36,20,0.5)",  ramp: ["#7a5634", "#6e4c2c", "#7f5d3a", "#684626"], feat: "furrows", texel: 1.7 },
   tilledWet:{ base: "#523820", grid: "rgba(34,22,12,0.5)",  ramp: ["#563c22", "#4e361e", "#5c4126", "#48321c"], feat: "furrows", texel: 1.7 },
+  farmland: { base: "#5a3f26", grid: "rgba(30,20,12,0.55)", ramp: ["#5e4329", "#553b23", "#634830", "#4c3420"], feat: "furrows", texel: 1.9 }, // dedicated farm-plot soil: rich dark, distinct from path dirt + tilled
 };
 
 // face shading with a warm-top / cool-shadow tint for a richer voxel look
@@ -599,6 +600,8 @@ export class Renderer {
         } else if (t === T.TILLED) {
           const c = world.crops.get(i);
           this._texTile(cx, cy, z, c && c.watered ? "tilledWet" : "tilled");
+        } else if (t === T.FARMLAND) {
+          this._texTile(cx, cy, z, "farmland");
         } else if (t === T.SNOW) {
           this._texTile(cx, cy, z, "snow");
           this._snowDetail(cx, cy, z, gx, gy);
@@ -2564,7 +2567,7 @@ export class Renderer {
     const lvl = (o.combatLevel | 0) || 1;
     if (!this._tags) this._tags = new Map(); // name -> {lvl, label}
     let tag = this._tags.get(name);
-    if (!tag || tag.lvl !== lvl) { if (this._tags.size > 400) this._tags.clear(); tag = { lvl, label: `${name}  (${lvl})` }; this._tags.set(name, tag); } // bound the cache across long sessions
+    if (!tag || tag.lvl !== lvl) { if (this._tags.size > 400) this._tags.clear(); tag = { lvl, label: `Lvl ${lvl} ${name}` }; this._tags.set(name, tag); } // bound the cache across long sessions
     ctx.font = `bold ${Math.max(9, 9 * z)}px Cinzel, serif`;
     ctx.textAlign = "center";
     const tw = ctx.measureText(tag.label).width;
