@@ -237,12 +237,9 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
       pushBox(faces, box(4.24, -2.55, 7.9, 4.46, -1.85, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy); // poll (haft block)
       pushPrism(faces, [[-2.50, 8.25], [-2.50, 8.70], [-4.40, 8.70], [-4.45, 7.95], [-4.75, 6.45], [-3.20, 6.40], [-3.55, 8.00], [-2.50, 7.95]], xa, xb, shoR, aR, yaw, E, sx, sy, mS);
     } else {
-      // PICK: a T-shaped head — a straight vertical head bar crossing the end of the haft, tapering to a
-      // sharp point at the TOP and BOTTOM (not the forward-splayed V it was before).
+      // PICK head — shape designed in the tool editor (gamevoxel/tooledit).
       pushBox(faces, box(4.24, -2.9, 7.9, 4.46, -1.9, 8.7, darken(mS, 0.78)), shoR, aR, yaw, E, sx, sy); // eye/socket joining haft to head
-      pushPrism(faces, [[-3.2, 11.1], [-3.6, 9.9], [-3.6, 6.2], [-3.2, 5.0], [-2.85, 6.2], [-2.85, 9.9]], xa, xb, shoR, aR, yaw, E, sx, sy, mS); // straight head bar (wide T)
-      pushPrism(faces, [[-3.2, 11.1], [-3.6, 9.9], [-3.32, 9.9], [-2.98, 11.0]], xa - 0.02, xb + 0.02, shoR, aR, yaw, E, sx, sy, mH); // top point highlight
-      pushPrism(faces, [[-3.2, 5.0], [-3.6, 6.2], [-3.32, 6.2], [-2.98, 5.1]], xa - 0.02, xb + 0.02, shoR, aR, yaw, E, sx, sy, mH); // bottom point highlight
+      pushPrism(faces, [[-2.50, 11.20], [-3.30, 9.15], [-3.30, 7.15], [-2.55, 4.75], [-2.90, 7.20], [-2.90, 9.10]], xa, xb, shoR, aR, yaw, E, sx, sy, mS);
     }
   } else if (gear.tool === "rod") {
     pushBox(faces, box(4.3, -1.0, 8.08, 4.46, 2.1, 8.42, wood), shoR, aR, yaw, E, sx, sy);        // rod butt (grip)
