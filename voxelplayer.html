@@ -42,6 +42,11 @@
       <button id="g-weapon">Weapon: none</button>
       <button id="g-all" class="on">Full set: none</button>
     </div>
+    <div class="row" style="justify-content:center;margin-top:10px">
+      <button id="g-tool">Tool: none</button>
+      <button id="act" class="on">Action loop ▶</button>
+      <span class="cap" style="margin:0">← tool swings chop/mine; rod fishes</span>
+    </div>
   </div>
 
   <div class="card">
@@ -62,8 +67,8 @@ import { buildPlayerModel, PLAYER_LEG_H, PLAYER_GAIT } from "./js/playermodel.js
 import { drawRiggedPlayer } from "./js/riggedplayer.js?v=7";
 
 const colors = { skin: "#d8a878", hair: "#5a3a22", shirt: "#3f74b0", pants: "#4a3a2a" };
-const gear = { helmet: 0, body: 0, legs: 0, weapon: 0 };
-let walking = true, mode = "rigid", t0 = performance.now();
+const gear = { helmet: 0, body: 0, legs: 0, weapon: 0, tool: null, toolTier: 2 };
+let walking = true, mode = "rigid", t0 = performance.now(), actionLoop = true;
 
 // draw the character into ctx at its bottom-centre, in the selected leg mode.
 // frame: 0 = idle, 1..8 = walk frames.
@@ -91,7 +96,10 @@ function frame() {
   const cx = heroCanvas.width / 2, cy = heroCanvas.height * 0.84;
   if (mode === "rigid") {
     const phase = walking ? (t * 0.9) % 1 : -1;          // continuous walk cycle
-    drawRiggedPlayer(heroCtx, cx, cy, 12, spin, phase, colors, 0, gear);
+    // periodic swing so the chop/mine/attack (and fishing dip) animation is visible in the preview
+    const swings = actionLoop && (gear.tool === "axe" || gear.tool === "pick" || gear.tool === "rod" || gear.weapon);
+    const attack = swings ? Math.max(0, Math.sin((t % 1.6) / 1.6 * Math.PI)) : 0;
+    drawRiggedPlayer(heroCtx, cx, cy, 12, spin, phase, colors, attack, gear);
   } else {
     const wf = walking ? 1 + (Math.floor(t * 9) % WALK_FRAMES) : 0;
     const name = `player_${colors.skin}_${colors.hair}_${colors.shirt}_${colors.pants}`;
@@ -125,6 +133,16 @@ document.getElementById("g-all").addEventListener("click", (e) => {
     const b = document.getElementById(id); b.textContent = `${l}: ${TIERNAME[t]}`; b.classList.toggle("on", t > 0);
   }
   e.target.textContent = `Full set: ${TIERNAME[t]}`; e.target.classList.toggle("on", t > 0); drawDirs();
+});
+
+// held-tool cycler: none -> axe -> pick -> rod
+const TOOLS = [null, "axe", "pick", "rod"];
+document.getElementById("g-tool").addEventListener("click", (e) => {
+  const i = (TOOLS.indexOf(gear.tool) + 1) % TOOLS.length; gear.tool = TOOLS[i];
+  e.target.textContent = `Tool: ${gear.tool || "none"}`; e.target.classList.toggle("on", !!gear.tool); drawDirs();
+});
+document.getElementById("act").addEventListener("click", (e) => {
+  actionLoop = !actionLoop; e.target.classList.toggle("on", actionLoop); e.target.textContent = actionLoop ? "Action loop ▶" : "Action off ⏸";
 });
 
 function drawDirs() {

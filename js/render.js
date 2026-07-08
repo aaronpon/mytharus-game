@@ -2148,7 +2148,8 @@ export class Renderer {
       }
       const phase = pl.moving ? (pl.animT * 1.4) % 1 : -1;
       const attack = (pl.swingT > 0 && pl.swingMax) ? Math.max(0, Math.min(1, 1 - pl.swingT / pl.swingMax)) : 0;
-      drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 2.4, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack, { helmet: pl.helmetTier || 0, body: pl.bodyTier || 0, legs: pl.legsTier || 0, weapon: pl.weaponTier || 0 });
+      const heldTool = pl.equip && pl.equip.kind !== "item" ? pl.equip.tool : null;
+      drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 2.4, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack, { helmet: pl.helmetTier || 0, body: pl.bodyTier || 0, legs: pl.legsTier || 0, weapon: pl.weaponTier || 0, tool: heldTool, toolTier: (pl.equip && pl.equip.tier) || pl.pickTier || 0 });
       return;
     }
     const A = pl.appearance || DEFAULT_LOOK;
