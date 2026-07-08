@@ -247,6 +247,7 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   // fist (gripped in the middle, like a real display transform — not stuck to the fingertips); the head
   // is at the front end. On shoR+aR, so the overhead swing arcs the head up-and-over for the chop. ---
   const wood = "#7a4f2a", woodHi = "#9c6c3a";
+  let rodTip = null; // screen pos of the fishing-rod tip, returned so the fishing line can attach to it
   if (gear.tool === "axe" || gear.tool === "pick") {
     const tt = gear.toolTier || 2;
     const mS = gear.tool === "pick" ? (["#c08040", "#8b9299", "#d4dade"][tt - 1] || "#b9c0c7") : "#b9c0c7"; // iron darker than steel
@@ -272,6 +273,7 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   } else if (gear.tool === "rod") {
     pushBox(faces, box(4.3, -1.0, 8.08, 4.46, 2.1, 8.42, wood), shoR, aR, yaw, E, sx, sy, biasR);        // rod butt (grip)
     pushBox(faces, box(4.33, -7.8, 8.16, 4.43, -1.0, 8.34, woodHi), shoR, aR, yaw, E, sx, sy, biasR);    // long tapered tip, forward
+    const t = projP(4.38, -7.8, 8.25, shoR, aR, yaw, E, sx, sy); rodTip = { x: t.sx, y: t.sy };          // screen pos of the rod TIP -> the fishing line starts exactly here
   } else if (gear.weapon) { const bl = BLADE[gear.weapon - 1] || BLADE[1];
     const gd = gear.weapon >= 3 ? "#7e8a98" : gear.weapon === 2 ? "#9aa0a4" : "#8a6038";
     pushBox(faces, box(4.22, 1.15, 8.04, 4.56, 2.45, 8.48, "#5a3e22"), shoR, aR, yaw, E, sx, sy, biasR); // grip (in the fist)
@@ -304,4 +306,5 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     ctx.drawImage(faceImg, 0, 0);
     ctx.restore();
   }
+  return { rodTip };
 }
