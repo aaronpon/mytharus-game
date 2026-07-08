@@ -1,0 +1,150 @@
+// server/myth.js
+// Secure on-chain settlement for bond ⇄ MYTH trades on the Grand Exchange (Monad).
+//
+// SETTLEMENT MODEL (per product spec — the backend NEVER custodies user funds):
+//   A bond BUYER pays in MYTH. When they place their order they sign an ERC-20
+//   approve(SPENDER, exactAmount) authorising our backend (the approved SPENDER) to move
+//   EXACTLY that much of THEIR MYTH — nothing else. On a GE match we settle on-chain:
+//       transferFrom(buyer → seller,   amount − fee)   // proceeds to the bond seller
+//       transferFrom(buyer → treasury, fee)            // platform fee (MYTH_FEE_BPS, default 5%)
+//   Both legs draw from the single allowance. The backend holds no MYTH and can only move
+//   funds a user explicitly approved, up to the approved amount. NOTE: a leaked SPENDER key can
+//   still sweep any OUTSTANDING allowances — so approvals MUST be exact-amount + short-lived, and
+//   the key is a server secret (below).
+//
+// SAFETY RAILS:
+//   * DISABLED by default. Live only when MYTH_ENABLED=1 AND every field below is configured.
+//     Importing this module is always safe; the RPC/wallet clients are built lazily on first
+//     live call, so a mis/un-configured server simply reports "not ready" and never moves funds.
+//   * Idempotent per tradeId within a process. ⚠ BEFORE MAINNET the GE MUST ALSO PERSIST
+//     tradeId→txHash (store.js) and consult it here, so a crash/restart between the two transfer
+//     legs cannot double-pay. In-memory idempotency alone is NOT restart-safe.
+//   * Verify-before-credit: the caller releases the bond ONLY after settle() resolves { ok:true }.
+//   * The SPENDER key (MYTH_SPENDER_KEY) is a server secret — never commit it, never log it. The
+//     spender wallet needs native MON to pay gas for the transferFrom transactions.
+//   * Non-atomic caveat: the two transferFrom legs are separate txs (the spec's no-contract relayer
+//     model). Pre-checks guarantee the fee leg is covered once the seller leg lands, but for strict
+//     atomicity + on-chain fee enforcement a tiny settlement contract is the hardening option.
+//
+// REQUIRED ENV (all must be set to go live):
+//   MYTH_ENABLED=1
+//   MONAD_RPC=https://…            Monad mainnet RPC URL
+//   MONAD_CHAIN_ID=…               Monad mainnet chainId (integer)
+//   MYTH_TOKEN=0x7cE32abE1d4b034C26dcd2eEdeDC007761e5CC00   MYTH ERC-20 (default: deployed address)
+//   MYTH_DECIMALS=18               MYTH token decimals
+//   MYTH_TREASURY=0x…              fee recipient (OPTIONAL — defaults to the spender address)
+//   MYTH_SPENDER_KEY=0x…           backend approved-spender private key (64 hex; needs native MON for gas)
+//   MYTH_FEE_BPS=500               fee in basis points (default 500 = 5%)
+
+import { createPublicClient, createWalletClient, http, erc20Abi, parseUnits, formatUnits, isAddress, getAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+const CFG = {
+  enabled: process.env.MYTH_ENABLED === "1",
+  rpc: process.env.MONAD_RPC || "",
+  chainId: Number(process.env.MONAD_CHAIN_ID || 0),
+  token: process.env.MYTH_TOKEN || "0x7cE32abE1d4b034C26dcd2eEdeDC007761e5CC00",
+  decimals: Number(process.env.MYTH_DECIMALS || 18),
+  treasury: process.env.MYTH_TREASURY || "",
+  feeBps: Math.max(0, Math.min(10_000, Number(process.env.MYTH_FEE_BPS ?? 500))),
+  spenderKey: process.env.MYTH_SPENDER_KEY || "",
+};
+
+// which required fields are missing/invalid (empty array = fully configured)
+function configErrors() {
+  const e = [];
+  if (!CFG.rpc) e.push("MONAD_RPC");
+  if (!(Number.isInteger(CFG.chainId) && CFG.chainId > 0)) e.push("MONAD_CHAIN_ID");
+  if (!isAddress(CFG.token)) e.push("MYTH_TOKEN");
+  if (!(Number.isInteger(CFG.decimals) && CFG.decimals >= 0 && CFG.decimals <= 36)) e.push("MYTH_DECIMALS");
+  if (CFG.treasury && !isAddress(CFG.treasury)) e.push("MYTH_TREASURY"); // optional — defaults to the spender address (fee goes to the spender wallet)
+  if (!/^0x[0-9a-fA-F]{64}$/.test(CFG.spenderKey)) e.push("MYTH_SPENDER_KEY");
+  return e;
+}
+
+export function mythEnabled() { return CFG.enabled && configErrors().length === 0; }
+// operator/status view — safe to expose (never returns the key)
+export function mythStatus() {
+  return { enabled: CFG.enabled, ready: mythEnabled(), missing: CFG.enabled ? configErrors() : ["MYTH_ENABLED"],
+    token: CFG.token, chainId: CFG.chainId, decimals: CFG.decimals, feeBps: CFG.feeBps, spender: safeSpender(), treasury: CFG.treasury || safeSpender() };
+}
+function safeSpender() { try { return /^0x[0-9a-fA-F]{64}$/.test(CFG.spenderKey) ? privateKeyToAccount(CFG.spenderKey).address : null; } catch { return null; } }
+
+let _clients = null, _testClients = null;
+function clients() {
+  if (_testClients) return _testClients; // test-only injection (see __setTestClients); production never sets this, so the gate below always runs live
+  if (!mythEnabled()) throw new Error("MYTH settlement not configured/enabled (" + (CFG.enabled ? configErrors().join(",") : "MYTH_ENABLED") + ")");
+  if (_clients) return _clients;
+  const chain = { id: CFG.chainId, name: "Monad", nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 }, rpcUrls: { default: { http: [CFG.rpc] } } };
+  const account = privateKeyToAccount(CFG.spenderKey);
+  const pub = createPublicClient({ chain, transport: http(CFG.rpc) });
+  const wallet = createWalletClient({ account, chain, transport: http(CFG.rpc) });
+  _clients = { chain, account, pub, wallet, token: getAddress(CFG.token), treasury: getAddress(CFG.treasury || account.address) }; // treasury defaults to the spender wallet
+  return _clients;
+}
+
+// the address users must approve() so the backend can settle their MYTH (null until configured)
+export function spenderAddress() { return safeSpender(); }
+export function toBaseUnits(amountMyth) { return parseUnits(String(amountMyth), CFG.decimals); }
+export function fromBaseUnits(units) { return formatUnits(BigInt(units), CFG.decimals); }
+export function feeSplit(units) { const amt = BigInt(units); const fee = (amt * BigInt(CFG.feeBps)) / 10_000n; return { fee, toSeller: amt - fee }; }
+
+// Pre-flight: does `buyer` currently have BOTH the allowance AND the balance to cover `units`?
+export async function canSettle(buyer, units) {
+  const { pub, account, token } = clients();
+  const owner = getAddress(buyer), amt = BigInt(units);
+  const [allowance, balance] = await Promise.all([
+    pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, account.address] }),
+    pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
+  ]);
+  return { ok: allowance >= amt && balance >= amt, allowance, balance, need: amt };
+}
+
+const _settled = new Map(); // tradeId -> result (in-process idempotency; ⚠ GE must ALSO persist before mainnet)
+export function settledResult(tradeId) { return _settled.get(String(tradeId)) || null; }
+
+// ---- test-only hooks (never invoked in production; the `__` prefix marks them internal) ----
+export function __setTestClients(c) { _testClients = c; }        // inject fake pub/wallet clients to unit-test settle()/canSettle()
+export function __resetForTest() { _testClients = null; _clients = null; _settled.clear(); }
+
+// Settle one matched bond⇄MYTH trade: move `units` of the BUYER's MYTH via their approval —
+// (amount − fee) to the seller, `fee` to the treasury. Idempotent per tradeId. Resolves
+// { ok:true, sellerTx, feeTx } only after the seller leg is confirmed on-chain. Throws on a
+// failed pre-check or a reverted seller leg (the caller must then NOT release the bond).
+export async function settle({ tradeId, buyer, seller, units }) {
+  const id = String(tradeId);
+  if (_settled.has(id)) return _settled.get(id);
+  const { pub, wallet, account, chain, token, treasury } = clients();
+  const from = getAddress(buyer), to = getAddress(seller), amt = BigInt(units);
+  if (!(amt > 0n)) throw new Error("amount<=0");
+  if (from.toLowerCase() === to.toLowerCase()) throw new Error("self_trade");
+  const { fee, toSeller } = feeSplit(amt);
+  const pre = await canSettle(from, amt);
+  if (!pre.ok) throw new Error("insufficient_allowance_or_balance");
+  // seller leg first (the trade's core value), then the fee leg; await each receipt (serialises nonces)
+  const sellerTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, to, toSeller], account, chain });
+  const r1 = await pub.waitForTransactionReceipt({ hash: sellerTx });
+  if (r1.status !== "success") throw new Error("seller_transfer_reverted");
+  let feeTx = null;
+  if (fee > 0n) {
+    try {
+      const h = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, treasury, fee], account, chain });
+      const r2 = await pub.waitForTransactionReceipt({ hash: h });
+      feeTx = r2.status === "success" ? h : { warn: "fee_transfer_reverted", hash: h }; // seller already paid — trade stands; reconcile fee off-band
+    } catch (err) { feeTx = { warn: "fee_transfer_error", error: String(err && err.message || err) }; }
+  }
+  const result = { ok: true, tradeId: id, units: amt.toString(), toSeller: toSeller.toString(), fee: fee.toString(), sellerTx, feeTx };
+  _settled.set(id, result);
+  return result;
+}
+
+// Operator sanity check (run once after configuring): reads symbol/decimals from the configured
+// token + reports the derived spender/treasury so you can confirm the wiring before enabling.
+export async function probe() {
+  const { pub, account, token, treasury } = clients();
+  const [symbol, decimals] = await Promise.all([
+    pub.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }).catch(() => "?"),
+    pub.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }).catch(() => null),
+  ]);
+  return { token, symbol, onchainDecimals: decimals, configuredDecimals: CFG.decimals, spender: account.address, treasury, feeBps: CFG.feeBps, chainId: CFG.chainId };
+}
