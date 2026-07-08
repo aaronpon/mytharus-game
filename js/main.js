@@ -2233,6 +2233,7 @@ async function siweLogin(provider) {
   const accounts = await provider.request({ method: "eth_requestAccounts" });
   const address = accounts && accounts[0];
   if (!address) throw new Error("No wallet account");
+  mythProvider = provider; // keep the connected provider for later MYTH on-chain approvals
   await ensureBase(provider); // help the user add/switch to Base if they're on another network
   const nr = await (await fetch(`${AUTH_BASE}/nonce?t=${Date.now()}`, { cache: "no-store" })).json(); // cache-bust: a cached nonce = "used nonce" on re-login
   if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
@@ -3093,7 +3094,7 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
   const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => COIN + geFmt(t.price)).join(", ")}</div>` : "";
   const bookHtml = `<div style="background:rgba(20,18,10,.5);border:1px solid #4a4026;border-radius:6px;padding:6px 7px;margin:8px 0"><div class="mk-sub" style="color:#f3c63a;margin-bottom:2px">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
   return `<div class="ge-detail">
-    <div class="ge-dhead"><button class="mk-act" data-act="back" style="padding:6px 10px">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${COIN}${geFmt(guide)}</span></div>
+    <div class="ge-dhead"><button class="mk-act" data-act="back" style="padding:6px 10px">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${COIN}${geFmt(guide)}</span>${geItem === "bond" && mythCfg && mythCfg.enabled ? `<button class="mk-act" data-act="myth" style="margin-left:8px" title="Buy or sell bonds for MYTH">⇄ MYTH</button>` : ""}</div>
     <div style="display:flex;gap:6px;margin-bottom:8px">${sideBtn("buy", "Buy", "#2c6c38")}${sideBtn("sell", "Sell", "#8a3a2a")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
     <div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><input id="ge-qty" type="number" min="1" value="1" style="width:74px;padding:6px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
@@ -3139,7 +3140,7 @@ function geSwitchTab(tab) { geTab = tab; document.querySelectorAll(".mk-tab").fo
 function openMarket() {
   if (!net.connected) { toast("🏪 Reconnecting to the server…"); return; } // connection-status guard
   geNav = "produce"; geBackCat = "produce"; geSearch = "";
-  net.sendGePrices(GE_ITEMS); net.sendGeMine();
+  net.sendGePrices(GE_ITEMS); net.sendGeMine(); net.sendMythConfig(); // also learn whether the bond<->MYTH market is live
   renderMarket(); marketEl.classList.remove("hidden");
 }
 function closeMarket() { marketEl.classList.add("hidden"); }
@@ -3167,6 +3168,7 @@ marketBody.addEventListener("click", (e) => {
   }
   const btn = e.target.closest(".mk-act, .ge-slot.empty"); if (!btn) return;
   const act = btn.dataset.act;
+  if (act === "myth") return openMythPanel();
   if (act === "new") { geNav = geBackCat || "produce"; renderMarket(); }
   else if (act === "confirm") {
     const qty = Math.floor(Number((marketBody.querySelector("#ge-qty") || {}).value) || 0);
@@ -3602,9 +3604,121 @@ net.onGeNote = (m) => {
 };
 net.onGeError = (m) => {
   const err = (m && m.error) || "error";
-  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers (max 20)", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell" }[err] || "Exchange action failed";
+  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers (max 20)", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", settle_failed: "MYTH payment failed — check your approval + balance", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
   toast("🏪 " + msg);
 };
+
+// ---------------- bond <-> MYTH marketplace (client) — gated: only usable when the server reports MYTH enabled ----------------
+let mythProvider = null;             // the EIP-1193 provider the user signed in with (set in siweLogin)
+let mythCfg = null;                  // { enabled, spender, token, chainId, decimals, feeBps }
+let mythListings = [], mythMine = [], mythEl = null, mythBusy = false;
+const mythShort = (a) => a ? (a.slice(0, 6) + "…" + a.slice(-4)) : "?";
+function mythUnitsToStr(units) {     // base units -> human decimal (BigInt; no float)
+  const d = (mythCfg && mythCfg.decimals) || 18, s = BigInt(units).toString().padStart(d + 1, "0");
+  const w = s.slice(0, -d) || "0", f = s.slice(-d).replace(/0+$/, "");
+  return f ? (w + "." + f) : w;
+}
+function mythStrToUnits(amount) {    // human decimal -> base units string (no float)
+  const d = (mythCfg && mythCfg.decimals) || 18, parts = String(amount).trim().split(".");
+  const w = parts[0] || "0", fp = ((parts[1] || "") + "0".repeat(d)).slice(0, d);
+  return (BigInt(w) * (10n ** BigInt(d)) + BigInt(fp || "0")).toString();
+}
+const mythPanelOpen = () => !!(mythEl && !mythEl.classList.contains("hidden"));
+net.onMythConfig = (m) => { mythCfg = m || null; if (mythPanelOpen()) renderMythPanel(); if (!marketEl.classList.contains("hidden")) renderMarket(); };
+net.onMythListings = (m) => { mythListings = (m && m.listings) || []; if (m && Array.isArray(m.mine)) mythMine = m.mine; if (mythPanelOpen()) renderMythPanel(); };
+net.onMythMine = (m) => { mythMine = Array.isArray(m) ? m : ((m && m.listings) || []); if (mythPanelOpen()) renderMythPanel(); };
+net.onMythNote = (m) => {
+  if (!m) return;
+  if (m.kind === "bought") flash("Bought " + m.qty + "× Bond with MYTH");
+  else if (m.kind === "listed") flash("Listed your bond for MYTH");
+  else if (m.kind === "cancelled") flash("Listing cancelled — " + m.qty + "× Bond returned");
+  net.sendMythListings();
+};
+function ensureMythEl() {
+  if (mythEl) return mythEl;
+  mythEl = document.createElement("div");
+  mythEl.id = "myth-panel"; mythEl.className = "hidden";
+  mythEl.style.cssText = "position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6)";
+  mythEl.addEventListener("click", (e) => { if (e.target === mythEl) return closeMythPanel(); onMythClick(e); });
+  document.body.appendChild(mythEl);
+  return mythEl;
+}
+function openMythPanel() { ensureMythEl(); mythEl.classList.remove("hidden"); net.sendMythConfig(); net.sendMythListings(); renderMythPanel(); }
+function closeMythPanel() { if (mythEl) mythEl.classList.add("hidden"); }
+function renderMythPanel() {
+  if (!mythEl) return;
+  const enabled = mythCfg && mythCfg.enabled;
+  let body;
+  if (!enabled) body = '<div class="inv-empty">MYTH trading isn\'t live yet.</div>';
+  else {
+    const rows = mythListings.map((l) => {
+      const mine = mythMine.some((x) => x.id === l.id), price = mythUnitsToStr(l.priceUnits);
+      const act = mine
+        ? '<button class="mk-act" data-myth="cancel" data-id="' + l.id + '">Cancel</button>'
+        : '<button class="mk-act" data-myth="buy" data-id="' + l.id + '"' + (l.reserved ? " disabled" : "") + '>' + (l.reserved ? "…" : "Buy") + '</button>';
+      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid #4a3f2a"><span>' + l.qty + '× Bond</span><span style="margin-left:auto">' + price + ' MYTH</span><span style="opacity:.6;font-size:11px">' + (mine ? "yours" : mythShort(l.seller)) + '</span>' + act + '</div>';
+    }).join("");
+    body =
+      '<div style="font-size:12px;opacity:.72;margin-bottom:8px">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
+      '<div style="margin:8px 0;padding:8px;background:#2f2718;border-radius:8px"><div style="font-weight:700;margin-bottom:6px">Sell a bond for MYTH</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input id="myth-qty" type="number" min="1" value="1" style="width:64px"><input id="myth-price" type="text" placeholder="price (MYTH)" style="width:130px"><button class="mk-act" data-myth="list">List</button></div></div>' +
+      '<div style="font-weight:700;margin:10px 0 4px">Listings</div>' + (rows || '<div class="inv-empty">No bonds listed yet.</div>');
+  }
+  mythEl.innerHTML = '<div style="background:#241d12;border:2px solid #8a6a3a;border-radius:12px;max-width:460px;width:92%;max-height:82vh;overflow:auto;padding:16px;color:#f0e6cf;font-family:inherit"><div style="display:flex;align-items:center;margin-bottom:8px"><b style="font-size:17px">Bond ⇄ MYTH</b><button class="mk-act" data-myth="close" style="margin-left:auto">✕</button></div>' + body + '</div>';
+}
+async function onMythClick(e) {
+  const b = e.target.closest("[data-myth]"); if (!b) return;
+  const act = b.dataset.myth;
+  if (act === "close") return closeMythPanel();
+  if (!mythCfg || !mythCfg.enabled) return toast("MYTH trading isn't live");
+  if (mythBusy) return toast("Hold on — a MYTH action is already in progress");
+  if (act === "list") {
+    const qty = Math.floor(Number((document.getElementById("myth-qty") || {}).value) || 0);
+    const priceStr = ((document.getElementById("myth-price") || {}).value || "").trim();
+    if (qty < 1) return toast("Enter a quantity");
+    if (!priceStr) return toast("Enter a MYTH price");
+    if (itemCount("bond") < qty) return toast("You don't have that many bonds");
+    let units; try { units = mythStrToUnits(priceStr); } catch (_) { return toast("Bad price"); }
+    if (!units || units === "0") return toast("Enter a MYTH price");
+    net.sendMythList(qty, units); return;
+  }
+  if (act === "cancel") { net.sendMythCancel(Number(b.dataset.id)); return; }
+  if (act === "buy") { const l = mythListings.find((x) => x.id === Number(b.dataset.id)); if (l) await mythApproveAndBuy(l); }
+}
+const mythHexChain = (id) => "0x" + Number(id).toString(16);
+async function mythSwitchChain(provider) {
+  const hex = mythHexChain(mythCfg.chainId);
+  try { await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] }); }
+  catch (err) {
+    if (err && err.code === 4902) await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, chainName: "Monad", nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 }, rpcUrls: ["https://monad.rpc.blxrbdn.com"] }] });
+    else throw err;
+  }
+}
+async function mythWaitReceipt(provider, hash) {
+  for (let i = 0; i < 60; i++) {
+    try { const r = await provider.request({ method: "eth_getTransactionReceipt", params: [hash] }); if (r && r.blockNumber) return r; } catch (_) {}
+    await new Promise((res) => setTimeout(res, 2000));
+  }
+  throw new Error("approve not confirmed in time");
+}
+async function mythApproveAndBuy(l) {
+  const provider = mythProvider || (typeof window !== "undefined" ? window.ethereum : null);
+  if (!provider) return toast("Connect a wallet first");
+  mythBusy = true;
+  try {
+    const accs = await provider.request({ method: "eth_requestAccounts" });
+    const from = accs && accs[0]; if (!from) { toast("No wallet account"); return; }
+    await mythSwitchChain(provider);
+    // approve(spender, exactAmount) — the ONLY MYTH the backend can ever move
+    const data = "0x095ea7b3" + mythCfg.spender.toLowerCase().replace(/^0x/, "").padStart(64, "0") + BigInt(l.priceUnits).toString(16).padStart(64, "0");
+    flash("Approve the MYTH in your wallet…");
+    const hash = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: mythCfg.token, data }] });
+    flash("Waiting for the approval to confirm…");
+    await mythWaitReceipt(provider, hash);
+    flash("Settling the trade…");
+    net.sendMythBuy(l.id);
+  } catch (err) { toast("Approval cancelled or failed"); }
+  finally { mythBusy = false; }
+}
 
 // ---------------- skills panel ----------------
 const skillsEl = document.getElementById("skills");
