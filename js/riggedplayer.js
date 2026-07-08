@@ -170,31 +170,32 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
     pushBox(faces, box(2.42, 0.0, 14.4, 2.58, 0.16, 16.3, p[1]), null, 0, headYaw, E, sx, sy);   // nasal bar
     pushBox(faces, box(1.06, 0.06, 18.2, 3.94, 2.94, 18.8, p[2]), null, 0, headYaw, E, sx, sy);  // crest ridge
   }
-  // --- HELD TOOL / WEAPON in the right fist. All authored pointing UP from the hand and attached to
-  // shoR+aR, so the arm swing (walk bob + the chop from `attack`, or the fishing pose) carries it. ---
+  // --- HELD TOOL / WEAPON, gripped in the right fist and extending DOWN from it. Kept entirely BELOW
+  // the shoulder pivot so the whole item stays colinear with the arm (it reads as genuinely held, and
+  // never counter-rotates about the pivot); the chop from `attack` arcs it up-and-over. On shoR+aR. ---
   const wood = "#7a4f2a", woodHi = "#9c6c3a";
   if (gear.tool === "axe" || gear.tool === "pick") {
     const tt = gear.toolTier || 2;
     const mS = gear.tool === "pick" ? (["#c08040", "#cfd4d8", "#9fb0c0"][tt - 1] || "#b9c0c7") : "#b9c0c7";
     const mH = gear.tool === "pick" ? (["#e6b878", "#eef1f4", "#cdd8e2"][tt - 1] || "#e6eaee") : "#e6eaee";
-    pushBox(faces, box(4.28, 1.18, 8, 4.5, 1.6, 15.6, wood), shoR, aR, yaw, E, sx, sy);           // shaft
-    pushBox(faces, box(4.28, 1.18, 8, 4.36, 1.6, 15.6, woodHi), shoR, aR, yaw, E, sx, sy);        // shaft highlight
+    pushBox(faces, box(4.26, 1.0, 1.8, 4.5, 1.5, 8.6, wood), shoR, aR, yaw, E, sx, sy);           // shaft (fist down to the head)
+    pushBox(faces, box(4.26, 1.0, 1.8, 4.37, 1.5, 8.6, woodHi), shoR, aR, yaw, E, sx, sy);        // shaft highlight
     if (gear.tool === "axe") {
-      pushBox(faces, box(4.0, -0.4, 13.4, 4.42, 0.95, 15.55, mS), shoR, aR, yaw, E, sx, sy);      // axe head (blade forward)
-      pushBox(faces, box(4.0, -0.4, 14.8, 4.42, 0.95, 15.55, mH), shoR, aR, yaw, E, sx, sy);      // blade edge highlight
+      pushBox(faces, box(4.02, -0.5, 2.0, 4.44, 0.98, 4.4, mS), shoR, aR, yaw, E, sx, sy);        // axe head (blade forward, at the tip)
+      pushBox(faces, box(4.02, -0.5, 2.0, 4.44, 0.98, 3.0, mH), shoR, aR, yaw, E, sx, sy);        // blade edge highlight
     } else {
-      pushBox(faces, box(3.5, 1.12, 14.5, 5.25, 1.66, 15.1, mS), shoR, aR, yaw, E, sx, sy);       // pick crossbar
-      pushBox(faces, box(3.5, 1.12, 14.5, 3.95, 1.66, 15.1, mH), shoR, aR, yaw, E, sx, sy);       // one lit tip
+      pushBox(faces, box(3.5, 0.95, 2.0, 5.25, 1.5, 2.9, mS), shoR, aR, yaw, E, sx, sy);          // pick crossbar (at the tip)
+      pushBox(faces, box(3.5, 0.95, 2.0, 3.95, 1.5, 2.9, mH), shoR, aR, yaw, E, sx, sy);          // one lit tip
     }
   } else if (gear.tool === "rod") {
-    pushBox(faces, box(4.3, 1.26, 8, 4.46, 1.5, 12.5, wood), shoR, aR, yaw, E, sx, sy);           // rod butt
+    pushBox(faces, box(4.3, 1.26, 8, 4.46, 1.5, 12.5, wood), shoR, aR, yaw, E, sx, sy);           // rod butt (held out by the fishing pose)
     pushBox(faces, box(4.33, 1.29, 12.5, 4.43, 1.47, 18, woodHi), shoR, aR, yaw, E, sx, sy);      // tapered tip
   } else if (gear.weapon) { const bl = BLADE[gear.weapon - 1] || BLADE[1];
     const gd = gear.weapon >= 3 ? "#7e8a98" : gear.weapon === 2 ? "#9aa0a4" : "#8a6038";
-    pushBox(faces, box(4.16, 1.05, 7.4, 4.6, 1.75, 9.1, "#5a3e22"), shoR, aR, yaw, E, sx, sy);    // grip
-    pushBox(faces, box(3.95, 0.8, 9.1, 4.8, 2.0, 9.7, gd), shoR, aR, yaw, E, sx, sy);             // crossguard
-    pushBox(faces, box(4.22, 1.15, 9.7, 4.54, 1.65, 16.3, bl), shoR, aR, yaw, E, sx, sy);         // blade
-    pushBox(faces, box(4.27, 1.2, 16.3, 4.49, 1.6, 17.0, bl), shoR, aR, yaw, E, sx, sy);          // blade point
+    pushBox(faces, box(4.18, 1.0, 6.6, 4.58, 1.7, 8.4, "#5a3e22"), shoR, aR, yaw, E, sx, sy);     // grip (at the fist)
+    pushBox(faces, box(3.95, 0.75, 6.1, 4.8, 1.95, 6.7, gd), shoR, aR, yaw, E, sx, sy);           // crossguard
+    pushBox(faces, box(4.22, 1.1, 0.9, 4.54, 1.6, 6.1, bl), shoR, aR, yaw, E, sx, sy);            // blade (points down)
+    pushBox(faces, box(4.27, 1.15, 0.3, 4.49, 1.55, 0.9, bl), shoR, aR, yaw, E, sx, sy);          // point
   }
 
   faces.sort((a, b) => (a.d - b.d) || (a.z - b.z));

@@ -2143,6 +2143,9 @@ export class Renderer {
         const idx = ((Math.round(Math.atan2(mvy, mvx) / (Math.PI / 4)) % 8) + 8) % 8; // world 8-dir
         dir = (idx + 2) & 7;                                                          // -> voxel facing
         pl._vdir = dir;
+      } else if (pl.swingT > 0) {
+        dir = [3, 5, 1, 7][(pl.facing | 0) & 3];                                      // gathering/attacking: face the tapped resource/target
+        pl._vdir = dir;
       } else {
         dir = (pl._vdir != null) ? pl._vdir : [3, 5, 1, 7][(pl.facing | 0) & 3];      // idle: hold last, else face camera
       }
