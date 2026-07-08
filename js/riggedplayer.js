@@ -112,8 +112,8 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   // --- static core (no joint) ---
   pushBox(faces, box(1, 0, 8, 4, 3, 9, belt), null, 0, yaw, E, sx, sy);      // hips/belt
   pushBox(faces, box(1, 0, 9, 4, 3, 14, shirt), null, 0, yaw, E, sx, sy);    // torso
-  pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, headYaw, E, sx, sy); // head (a touch smaller)
-  if (!gear.helmet) {   // a helmet replaces the hair
+  if (!gear.helmet) {   // a helmet fully encloses the head, so skip the skin head + hair under it
+    pushBox(faces, box(1.2, 0.2, 14, 3.8, 2.8, 17.6, skin), null, 0, headYaw, E, sx, sy); // head (a touch smaller)
     pushBox(faces, box(1.2, 0.2, 17.6, 3.8, 2.8, 18.4, hair), null, 0, headYaw, E, sx, sy);   // hair cap
     pushBox(faces, box(1.2, 2.5, 14, 3.8, 2.8, 17.6, darken(hair, 0.9)), null, 0, headYaw, E, sx, sy); // hair back (+y = BACK of head)
     pushBox(faces, box(1.2, 0.2, 17.2, 3.8, 1.0, 17.6, hair), null, 0, headYaw, E, sx, sy);            // hair fringe over the brow (front)
@@ -159,7 +159,7 @@ export function drawRiggedPlayer(ctx, sx, sy, E, dir, phase, colors = {}, attack
   }
   if (gear.helmet) { const p = gpal(gear.helmet);                                                // full great-helm (covers face+hair)
     pushBox(faces, box(1.06, 0.06, 16.4, 3.94, 2.94, 18.4, p[0]), null, 0, headYaw, E, sx, sy);  // crown/dome
-    pushBox(faces, box(1.06, 0.08, 14.1, 3.94, 2.94, 16.4, p[0]), null, 0, headYaw, E, sx, sy);  // helm shell (face+sides+back)
+    pushBox(faces, box(1.06, 0.08, 13.9, 3.94, 2.94, 16.4, p[0]), null, 0, headYaw, E, sx, sy);  // helm shell (face+sides+back, meets the torso)
     pushBox(faces, box(1.1, 0.02, 15.6, 3.9, 0.14, 16.15, "#17171b"), null, 0, headYaw, E, sx, sy); // visor slit (dark, across the eyes)
     pushBox(faces, box(2.42, 0.0, 14.4, 2.58, 0.16, 16.3, p[1]), null, 0, headYaw, E, sx, sy);   // nasal bar
     pushBox(faces, box(1.06, 0.06, 18.2, 3.94, 2.94, 18.8, p[2]), null, 0, headYaw, E, sx, sy);  // crest ridge
