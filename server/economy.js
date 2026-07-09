@@ -160,10 +160,11 @@ export function bankWithdrawCoins(acct, n) {
   if (amt <= 0) return 0;
   acct.inv.bankCoins -= amt; acct.coins += amt; return amt;
 }
-export function buySeed(acct, crop) {
+export function buySeed(acct, crop, qty = 1) {
   const def = CROPS[String(crop)];
-  if (!def || acct.coins < def.seed) return false;
-  acct.coins -= def.seed; acct.inv.seeds[crop] = (acct.inv.seeds[crop] || 0) + 1; return true;
+  const n = Math.max(1, Math.min(1000, Math.floor(Number(qty) || 1))); // bulk buy (shop ×10) — all-or-nothing
+  if (!def || acct.coins < def.seed * n) return false;
+  acct.coins -= def.seed * n; acct.inv.seeds[crop] = (acct.inv.seeds[crop] || 0) + n; return true;
 }
 export function buyGear(acct, kind, idx) {
   const table = gearTable(kind), item = table[idx];

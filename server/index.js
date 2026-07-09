@@ -1143,7 +1143,7 @@ class MytharusRoom extends Room {
     // trade with the NPC stall / blacksmith (uses the same server coins as the market)
     this.onMessage("econ_sell", this.onEcon((p, a, m) => econ.sell(a, String(m.id || ""), m.qty) > 0));
     this.onMessage("econ_sellall", this.onEcon((p, a) => econ.sellAll(a) >= 0));
-    this.onMessage("econ_buyseed", this.onEcon((p, a, m) => econ.buySeed(a, String(m.crop || ""))));
+    this.onMessage("econ_buyseed", this.onEcon((p, a, m) => econ.buySeed(a, String(m.crop || ""), m.qty)));
     const gearKind = (k) => (["weapon", "pick", "helmet", "body", "legs"].includes(k) ? k : "body"); // validate the kind (legacy "armor"/unknown -> body/chestplate)
     this.onMessage("econ_buygear", this.onEcon((p, a, m) => econ.buyGear(a, gearKind(m.kind), m.idx | 0)));
     this.onMessage("econ_sellgear", this.onEcon((p, a, m) => econ.sellGear(a, gearKind(m.kind), m.idx | 0)));

@@ -1366,10 +1366,10 @@ function buySeed() {
   if (!nearBin()) return;
   const s = inv.selectedSeed;
   const cost = CROPS[s].seed;
-  if (inv.money < cost) { flash("Not enough cash"); return; } // precheck vs mirrored balance
+  if (inv.money < cost) { flash("Not enough coins"); return; } // precheck vs mirrored balance
   econAct("econ_buyseed", { crop: s });
   playSfx("buy");
-  flash(`Bought ${CROPS[s].name} seed ($${cost})`);
+  flash(`Bought ${CROPS[s].name} seed (🪙${cost})`);
   updateHud(); updateHotbar();
 }
 
@@ -3244,8 +3244,12 @@ function closeMarket() { marketEl.classList.add("hidden"); }
 document.getElementById("market-btn").addEventListener("click", (e) => { e.stopPropagation(); if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); });
 document.getElementById("market-close").addEventListener("click", closeMarket);
 marketEl.addEventListener("click", (e) => { if (e.target === marketEl) closeMarket(); });
-addEventListener("keydown", (e) => { // Escape closes the GE (chat/wardrobe already honor it — the GE was the odd one out)
-  if (e.key === "Escape" && !marketEl.classList.contains("hidden") && document.activeElement !== chatInputEl) closeMarket();
+addEventListener("keydown", (e) => { // Escape closes whichever trade panel is open (parity with chat/wardrobe)
+  if (e.key !== "Escape" || document.activeElement === chatInputEl) return;
+  if (!marketEl.classList.contains("hidden")) closeMarket();
+  else if (!shopEl.classList.contains("hidden")) closeShop();
+  else if (!traderEl.classList.contains("hidden")) closeTrader();
+  else if (!bankEl.classList.contains("hidden")) closeBank();
 });
 marketBody.addEventListener("input", (e) => {
   if (!e.target) return;
@@ -4267,8 +4271,10 @@ function closeProxPanels() { const wasGear = invSellMode === "gear"; if (!shopEl
 function openShop() { shopMode = "general"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Market"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
 function openPotions() { shopMode = "potions"; invSellMode = true; proxAnchor = { x: player.gx, y: player.gy }; document.body.classList.add("shopping"); if (shopTitleEl) shopTitleEl.textContent = "Potions Master"; renderShop(); shopEl.classList.remove("hidden"); shopOpenedAt = performance.now(); }
 function closeShop() { invSellMode = false; proxAnchor = null; document.body.classList.remove("shopping"); shopEl.classList.add("hidden"); }
-function shopCell(ico, name, qty, price, attrs) {
-  return `<div class="inv-item clickable"${attrs}><div class="ii-ico">${ico}</div><div class="ii-qty">${qty}</div><div class="ii-name">${name}</div><div class="ii-price">$${fmtGold(price)}</div></div>`;
+let shopBuyN = 1;    // seed buy multiplier: 1 | 10
+let shopSellN = 1;   // sell multiplier: 1 | 10 | "all" (of the tapped stack)
+function shopCell(ico, name, ownedQty, price, attrs, cant) { // corner badge = how many YOU OWN (same meaning as sell cells — was the "BUY" label)
+  return `<div class="inv-item clickable${cant ? " cant" : ""}"${attrs}><div class="ii-ico">${ico}</div>${ownedQty > 0 ? `<div class="ii-qty">${ownedQty}</div>` : ""}<div class="ii-name">${name}</div><div class="ii-price">${COIN}${fmtGold(price)}</div></div>`;
 }
 function sellValue(kind, id) {
   if (kind === "produce") return CROPS[id].sell;
@@ -4296,13 +4302,14 @@ function sellOne(kind, id) {
   const have = kind === "produce" ? inv.produce[id] : kind === "fish" ? inv.fish[id]
     : kind === "cooked" ? (id === "fish" ? inv.cookedFish : inv.cookedMeat) : inv[id];
   if (have <= 0) return;
-  econAct("econ_sell", { id: econId(kind, id), qty: 1 }); // server pays + the snapshot updates the counts
+  const n = shopSellN === "all" ? have : Math.min(have, shopSellN); // ×1 / ×10 / whole stack
+  econAct("econ_sell", { id: econId(kind, id), qty: n }); // server pays + the snapshot updates the counts
   updateHud(); renderShop(); if (invEl && !invEl.classList.contains("hidden")) renderInventory(); // refresh the open backpack so the count + price update
 }
 function buyOne(crop) {
-  const cost = CROPS[crop].seed;
-  if (inv.money < cost) { flash("Not enough cash"); return; }
-  econAct("econ_buyseed", { crop });
+  const cost = CROPS[crop].seed * shopBuyN;
+  if (inv.money < cost) { flash("Not enough coins"); return; }
+  econAct("econ_buyseed", { crop, qty: shopBuyN });
   updateHud(); updateHotbar(); renderShop();
 }
 // enumerate the player's sellable stacks (produce / fish / cooked food / flat-sell materials) for the Sell section
@@ -4319,44 +4326,46 @@ function sellableStacks() {
 // a Sell-section cell mirrors a backpack cell (icon + qty badge) + the gold price badge; tap = sell ONE
 function sellCell(s) {
   const nm = String(s.name).replace(/"/g, "&quot;");
-  return `<div class="inv-item bag clickable selling" data-act="sell" data-kind="${s.kind}" data-id="${s.id}" role="button" data-name="${nm}" title="Sell ${nm} for 🪙${s.sv}"><div class="ii-ico">${s.ico}</div><div class="ii-qty">${s.qty}</div><div class="ii-sell">$${s.sv}</div></div>`;
+  return `<div class="inv-item bag clickable selling" data-act="sell" data-kind="${s.kind}" data-id="${s.id}" role="button" data-name="${nm}" title="Sell ${nm} — 🪙${s.sv} each"><div class="ii-ico">${s.ico}</div><div class="ii-qty">${s.qty}</div><div class="ii-sell">${COIN}${s.sv}</div></div>`;
 }
+const shopChip = (label, on, attrs) => `<button class="ge-step${on ? " on" : ""}"${attrs}>${label}</button>`;
 function renderShop() {
-  shopCash.textContent = "$" + inv.money;
+  shopCash.innerHTML = COIN + " " + fmtGold(inv.money);
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
-  // ---- Buy section (wares vary by shopMode) ----
+  // ---- BUY column (wares vary by shopMode) ----
   let buyHtml;
   if (shopMode === "potions") { // Potions Master — apothecary wares (potions moved here, out of the general store)
     buyHtml =
-      `<div class="inv-section-title">Buy — Potions${dim("tap to buy · drink from your backpack")}</div>` +
-      `<div class="inv-grid">${shopCell("💗", "Health Potion", "buy", 90, ' data-act="buypotion" data-id="health"')}${shopCell("💨", "Speed Potion", "buy", 120, ' data-act="buypotion" data-id="speed"')}${shopCell("💪", "Strength Potion", "buy", 120, ' data-act="buypotion" data-id="strength"')}${shopCell("❤️", "Regen Potion", "buy", 80, ' data-act="buypotion" data-id="regen"')}${shopCell("🔥", "Antifire Potion", "craft", 80, ` data-act="buypotion" data-id="antifire" title="Craft: 2× Ember + 1× Venom + $80 — halves fire damage for 60s (you have ${inv.ember | 0} ember, ${inv.venom | 0} venom)"`)}</div>` +
-      `<div style="text-align:center;color:var(--ui-dim);font-size:11px;padding:7px 2px 2px">🔥 Antifire is crafted: 2× Ember + 1× Venom + $80 · halves demon &amp; dragonfire for 60s</div>`;
+      `<div class="inv-section-title" style="margin-top:0">Buy — Potions${dim("tap to buy · drink from your backpack")}</div>` +
+      `<div class="inv-grid">${shopCell("💗", "Health Potion", inv.healthPotion | 0, 90, ' data-act="buypotion" data-id="health"', inv.money < 90)}${shopCell("💨", "Speed Potion", inv.speedPotion | 0, 120, ' data-act="buypotion" data-id="speed"', inv.money < 120)}${shopCell("💪", "Strength Potion", inv.strengthPotion | 0, 120, ' data-act="buypotion" data-id="strength"', inv.money < 120)}${shopCell("❤️", "Regen Potion", inv.regenPotion | 0, 80, ' data-act="buypotion" data-id="regen"', inv.money < 80)}${shopCell("🔥", "Antifire Potion", inv.antifirePotion | 0, 80, ` data-act="buypotion" data-id="antifire" title="Craft: 2× Ember + 1× Venom + 🪙80 — halves fire damage for 60s (you have ${inv.ember | 0} ember, ${inv.venom | 0} venom)"`, inv.money < 80 || (inv.ember | 0) < 2 || (inv.venom | 0) < 1)}</div>` +
+      `<div style="text-align:center;color:var(--ui-dim);font-size:11px;padding:7px 2px 2px">🔥 Antifire is crafted: 2× Ember + 1× Venom + ${COIN}80 · halves demon &amp; dragonfire for 60s</div>`;
   } else {
     const fLvl = lvl("farming");
     // sorted by Farming level (ties by seed price) with a corner level badge — green when plantable,
     // red when locked. Locked seeds dim but stay buyable (planting is the gate, like RS).
     const seedOrder = [...SEED_ORDER].sort((a, b) => ((CROPS[a].lvl || 1) - (CROPS[b].lvl || 1)) || (CROPS[a].seed - CROPS[b].seed));
     const buy = seedOrder.map((c) => {
-      const need = CROPS[c].lvl || 1, locked = fLvl < need;
-      return `<div class="inv-item clickable seed-cell" data-act="buy" data-id="${c}"${locked ? ' style="opacity:.6"' : ""} title="${CROPS[c].name} seed — plant at Farming ${need}"><div class="lvl-badge${locked ? " lk" : ""}">Lv ${need}</div><div class="ii-ico">${CROP_ICO[c]}</div><div class="ii-qty">BUY</div><div class="ii-name">${CROPS[c].name} seed</div><div class="ii-price">$${CROPS[c].seed}</div></div>`;
+      const need = CROPS[c].lvl || 1, locked = fLvl < need, cant = inv.money < CROPS[c].seed * shopBuyN;
+      return `<div class="inv-item clickable seed-cell${cant ? " cant" : ""}" data-act="buy" data-id="${c}"${locked ? ' style="opacity:.6"' : ""} title="${CROPS[c].name} seed — plant at Farming ${need}"><div class="lvl-badge${locked ? " lk" : ""}">Lv ${need}</div><div class="ii-ico">${CROP_ICO[c]}</div>${(inv.seeds[c] | 0) > 0 ? `<div class="ii-qty">${inv.seeds[c]}</div>` : ""}<div class="ii-name">${CROPS[c].name} seed</div><div class="ii-price">${COIN}${CROPS[c].seed * shopBuyN}</div></div>`;
     }).join("");
-    buyHtml = `<div class="inv-section-title">Buy — Seeds${dim("tap to buy one")}</div><div class="inv-grid">${buy}</div>`;
+    buyHtml = `<div class="inv-section-title" style="margin-top:0">Buy — Seeds ${shopChip("×1", shopBuyN === 1, ' data-buyn="1"')}${shopChip("×10", shopBuyN === 10, ' data-buyn="10"')}</div><div class="inv-grid">${buy}</div>`;
   }
-  // ---- Sell section (your sellable stacks, right in the shop panel — no separate backpack) ----
+  // ---- SELL column: your backpack side-by-side — tap a stack to sell ×1/×10/all of it ----
   const sellable = sellableStacks();
   const sellHtml =
-    `<div class="shop-divider"></div>` +
-    `<div class="inv-section-title">Sell${dim("tap an item to sell one")}</div>` +
+    `<div class="inv-section-title" style="margin-top:0">Your backpack — tap to sell ${shopChip("×1", shopSellN === 1, ' data-selln="1"')}${shopChip("×10", shopSellN === 10, ' data-selln="10"')}${shopChip("Stack", shopSellN === "all", ' data-selln="all"')}</div>` +
     (sellable.length
       ? `<div class="inv-grid shop-sell-grid">${sellable.map(sellCell).join("")}</div><div class="shop-sellall-row"><button class="shop-allbtn">💰 Sell all produce</button></div>`
       : `<div class="inv-empty">Nothing to sell — harvest crops, catch fish or gather materials.</div>`);
-  shopBody.innerHTML = buyHtml + sellHtml;
+  shopBody.innerHTML = `<div class="shop-cols"><div class="shop-col">${buyHtml}</div><div class="shop-col shop-col-sell">${sellHtml}</div></div>`;
 }
 document.getElementById("shop-close").addEventListener("click", closeShop);
 shopEl.addEventListener("click", (e) => { if (e.target === shopEl && performance.now() - shopOpenedAt > 300) closeShop(); });
 shopBody.addEventListener("click", (e) => {
   const all = e.target.closest(".shop-allbtn");
   if (all) { sellAll(); renderShop(); return; }
+  const bn = e.target.closest("[data-buyn]"); if (bn) { shopBuyN = Number(bn.dataset.buyn) || 1; renderShop(); return; }
+  const sn = e.target.closest("[data-selln]"); if (sn) { shopSellN = sn.dataset.selln === "all" ? "all" : (Number(sn.dataset.selln) || 1); renderShop(); return; }
   const cell = e.target.closest(".inv-item");
   if (!cell) return;
   if (cell.dataset.act === "sell") sellOne(cell.dataset.kind, cell.dataset.id);
@@ -4366,7 +4375,7 @@ shopBody.addEventListener("click", (e) => {
 const POTION_SHOP = { strength: { cost: 120, item: "strengthPotion", name: "Strength" }, regen: { cost: 80, item: "regenPotion", name: "Regen" }, health: { cost: 90, item: "healthPotion", name: "Health" }, speed: { cost: 120, item: "speedPotion", name: "Speed" }, antifire: { cost: 80, item: "antifirePotion", name: "Antifire", craft: { ember: 2, venom: 1 } } };
 function buyPotion(which) {
   const p = POTION_SHOP[which]; if (!p) return;
-  if (inv.money < p.cost) { flash("Not enough cash"); return; }
+  if (inv.money < p.cost) { flash("Not enough coins"); return; }
   if (p.craft) for (const k in p.craft) if ((inv[k] | 0) < p.craft[k]) { // crafted potions also take ingredients — friendly local hint; the SERVER takes them all-or-nothing
     flash(`Needs ${Object.entries(p.craft).map(([id, n]) => `${n}× ${itemMeta(id).name}`).join(" + ")} + 🪙${p.cost}`); return;
   }
@@ -4394,34 +4403,44 @@ const ownedList = (kind) => inv[gearKindOf(kind).owned];
 const equippedTier = (kind) => player[gearKindOf(kind).tier];
 const setEquipped = (kind, tier) => { player[gearKindOf(kind).tier] = tier; };
 const gearIco = (kind, t) => gearKindOf(kind).ico(t);
+const gearStat = (kind, item) => kind === "weapon" ? `dmg ${item.dmg}` : kind === "pick" ? (item.note || "").replace(" speed", "") : `−${Math.round(item.reduce * 100)}% dmg`;
+const gearMat = (name) => name.split(" ")[0]; // "Iron Chestplate" -> "Iron" (the row label carries the type)
 function gearCell(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1;
-  const ico = gearIco(kind, tier);
   const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
   const isWeapon = kind === "weapon" || kind === "pick"; // weapons/picks are wielded from the hotbar, not "equipped"
-  const state = !owned ? `<div class="ii-price">$${fmtGold(item.price)}</div>`
-    : eq ? `<div class="ii-eq">Worn ✓ <span style="color:var(--ui-dim)">(tap off)</span></div>`
-    : `<div class="ii-eq" style="color:var(--ui-dim)">${isWeapon ? "owned" : "tap to wear"}</div>`;
-  // dmg/armour stat numbers intentionally hidden — show item + price only. Selling moved OUT of the shop: sell owned gear from your backpack (Sell button below opens it).
-  return `<div class="inv-item ${owned ? "owned" : "clickable"}" data-kind="${kind}" data-idx="${idx}"><div class="ii-ico">${ico}</div><div class="ii-name">${item.name}</div>${state}</div>`;
+  const cant = !owned && inv.money < item.price;
+  const state = !owned ? `${COIN}${fmtGold(item.price)}`
+    : eq ? `<span style="color:#e8c860">Worn ✓</span>`
+    : (isWeapon ? "owned" : "tap to wear");
+  return `<button class="ar-cell${owned ? " owned" : ""}${eq ? " worn" : ""}${cant ? " cant" : ""}" data-kind="${kind}" data-idx="${idx}" title="${item.name} — ${gearStat(kind, item)}${owned ? "" : ` · costs ${fmtGold(item.price)} coins`}">${gearIco(kind, tier)}<span class="ar-m"><span class="ar-nm">${gearMat(item.name)}</span><span class="ar-sub">${gearStat(kind, item)} · ${state}</span></span></button>`;
+}
+function armouryRow(label, kind) {
+  return `<div class="ar-row"><span class="ar-lbl">${label}</span>${gearTable(kind).map((_, i) => gearCell(kind, i)).join("")}</div>`;
 }
 function renderTrader() {
-  traderCash.textContent = "$" + inv.money;
-  const weapons = WEAPONS.map((_, i) => gearCell("weapon", i)).join("");
-  const picks = PICKS.map((_, i) => gearCell("pick", i)).join("");
-  const helmets = HELMETS.map((_, i) => gearCell("helmet", i)).join("");
-  const bodies = BODIES.map((_, i) => gearCell("body", i)).join("");
-  const legs = LEGS.map((_, i) => gearCell("legs", i)).join("");
+  traderCash.innerHTML = COIN + " " + fmtGold(inv.money);
   const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
-  traderBody.innerHTML =
-    `<div class="inv-section-title">Weapons &amp; Pickaxes${dim("tap to buy · wield from the hotbar")}</div><div class="inv-grid">${weapons}${picks}</div>` +
-    `<div class="inv-section-title">Armour${dim("tap to buy / wear · tap again to remove")}</div><div class="inv-grid">${helmets}${bodies}${legs}</div>` +
-    `<div class="shop-sellall-row"><button class="shop-allbtn" data-act="sellgear">🎒 Sell weapons &amp; armour — open your backpack</button></div>`;
+  // ---- your OWNED gear, side by side — tap to sell at half price (two-tap confirm) ----
+  const mine = [];
+  for (const kind of Object.keys(GEAR_KINDS)) for (const tier of ownedList(kind)) {
+    const item = gearTable(kind)[tier - 1]; if (!item) continue;
+    const eq = equippedTier(kind) === tier;
+    mine.push(`<button class="ar-cell" data-sellkind="${kind}" data-sellidx="${tier - 1}" title="Sell ${item.name} for ${Math.floor(item.price * 0.5)} coins">${gearIco(kind, tier)}<span class="ar-m"><span class="ar-nm">${gearMat(item.name)} ${label4(kind)}${eq ? " ✓" : ""}</span><span class="ar-sub">sell ${COIN}${fmtGold(Math.floor(item.price * 0.5))}</span></span></button>`);
+  }
+  traderBody.innerHTML = `<div class="shop-cols"><div class="shop-col">` +
+    `<div class="inv-section-title" style="margin-top:0">Buy &amp; Equip${dim("tap twice to buy · owned armour: tap to wear/remove")}</div>` +
+    armouryRow("Swords", "weapon") + armouryRow("Pickaxes", "pick") + armouryRow("Helmets", "helmet") + armouryRow("Chest", "body") + armouryRow("Legs", "legs") +
+    `</div><div class="shop-col shop-col-sell">` +
+    `<div class="inv-section-title" style="margin-top:0">Your gear — tap twice to sell${dim("½ price · ✓ = worn")}</div>` +
+    (mine.length ? `<div class="ar-sellgrid">${mine.join("")}</div>` : `<div class="inv-empty">You don't own any gear yet.</div>`) +
+    `</div></div>`;
 }
+const label4 = (kind) => ({ weapon: "Sword", pick: "Pick", helmet: "Helm", body: "Chest", legs: "Legs" })[kind] || kind;
 function gearAction(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
   if (!owned.includes(tier)) {
-    if (inv.money < item.price) { flash("Not enough cash"); return; }
+    if (inv.money < item.price) { flash("Not enough coins"); return; }
     econAct("econ_buygear", { kind, idx });
     flash(`Bought & equipped ${item.name}`);
   } else if (equippedTier(kind) === tier) { econAct("econ_equipgear", { kind, idx }); flash(`Unequipped ${item.name}`); }
@@ -4432,17 +4451,32 @@ function sellGear(kind, idx) {
   const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
   const i = owned.indexOf(tier); if (i < 0) return;
   econAct("econ_sellgear", { kind, idx }); // server pays half + the snapshot updates ownership/worn tier
-  flash(`Sold ${item.name} (+$${Math.floor(item.price * 0.5)})`); updateHud();
+  flash(`Sold ${item.name} (+🪙${Math.floor(item.price * 0.5)})`); updateHud();
   if (traderEl && !traderEl.classList.contains("hidden")) renderTrader();
   if (invEl && !invEl.classList.contains("hidden")) renderInventory(); // gear can be sold from the backpack now — refresh it
 }
 document.getElementById("trader-close").addEventListener("click", closeTrader);
 traderEl.addEventListener("click", (e) => { if (e.target === traderEl && performance.now() - traderOpenedAt > 300) closeTrader(); });
+// money leaves on these taps (buy full price / sell at half) — first tap arms the cell ("Sure?"), second acts
+function armGearTap(cell, label) {
+  if (cell.dataset.armed) return true;
+  cell.dataset.armed = "1"; cell.classList.add("armed");
+  const sub = cell.querySelector(".ar-sub"), was = sub ? sub.innerHTML : "";
+  if (sub) sub.innerHTML = label;
+  setTimeout(() => { if (cell.isConnected) { delete cell.dataset.armed; cell.classList.remove("armed"); if (sub) sub.innerHTML = was; } }, 2500);
+  return false;
+}
 traderBody.addEventListener("click", (e) => {
-  const sg = e.target.closest('[data-act="sellgear"]');
-  if (sg) { e.stopPropagation(); toggleInventory(true); flash("Tap a weapon or armour piece in your pack to sell it"); return; } // sell from the backpack — invSellMode is "gear" while the Armourer is open
-  const cell = e.target.closest(".inv-item");
-  if (cell && cell.dataset.kind) gearAction(cell.dataset.kind, +cell.dataset.idx);
+  const sell = e.target.closest("[data-sellkind]");
+  if (sell) { if (armGearTap(sell, "tap again to SELL")) sellGear(sell.dataset.sellkind, +sell.dataset.sellidx); return; }
+  const cell = e.target.closest(".ar-cell");
+  if (!cell || !cell.dataset.kind) return;
+  const kind = cell.dataset.kind, idx = +cell.dataset.idx, tier = idx + 1;
+  if (!ownedList(kind).includes(tier)) { // BUYING costs money — arm first; owned gear equips/unequips on a single tap
+    if (inv.money < gearTable(kind)[idx].price) { flash("Not enough coins"); return; }
+    if (!armGearTap(cell, "tap again to BUY")) return;
+  }
+  gearAction(kind, idx);
 });
 
 // ---------------- bank vault (deposit / withdraw items) ----------------
@@ -4481,6 +4515,7 @@ function withdraw(id, qty) {
 }
 function bankCoins(op, n) { // move coins between the carried purse (inv.money) and the safe bank (inv.bankCoins); server is authoritative
   const carried = inv.money || 0, banked = inv.bankCoins || 0;
+  if (n === "N") { const el = document.getElementById("bank-coin-n"); n = Math.floor(Number(el && el.value) || 0); if (n <= 0) { flash("Type an amount first"); return; } } // the custom-amount input
   let amt = (n === "All") ? (op === "deposit" ? carried : banked) : (Math.floor(Number(n)) || 0);
   amt = op === "deposit" ? Math.min(amt, carried) : Math.min(amt, banked);
   if (amt <= 0) { flash(op === "deposit" ? "No coins to deposit" : "No coins banked"); return; }
@@ -4492,32 +4527,43 @@ function bankCell(id, qty, src) {
   const mt = itemMeta(id), nm = String(mt.name).replace(/"/g, "&quot;");
   return `<div class="inv-item bag clickable bank-cell" draggable="true" data-src="${src}" data-id="${id}" data-name="${nm}" title="${nm} ×${qty} — drag or tap to ${src === "bag" ? "deposit" : "withdraw"}"><div class="ii-ico">${mt.ico}</div><div class="ii-qty">${qty}</div></div>`;
 }
+let bankMoveN = "all"; // tap/drag moves this many of a stack: 1 | 10 | 100 | "all"
 function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks between backpack and vault
+  const keepN = String((document.getElementById("bank-coin-n") || {}).value || "").replace(/"/g, ""); // survive re-renders
   const used = bankSlotCount();
   const vaultIds = Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0);
   let vault = vaultIds.map((id) => bankCell(id, inv.bank[id], "vault")).join("");
-  for (let i = vaultIds.length; i < BANK_SLOTS; i++) vault += `<div class="inv-item bag bank-empty"></div>`; // empty slots so capacity is visible
+  for (let i = 0; i < Math.min(BANK_SLOTS - vaultIds.length, 8); i++) vault += `<div class="inv-item bag bank-empty"></div>`; // a FEW empty cells as a drop hint — the 3/64 counter carries capacity (61 empty boxes was noise)
   const bp = bankBackpackIds().map((id) => bankCell(id, itemCount(id), "bag")).join("");
   const cc = inv.money || 0, bc = inv.bankCoins || 0;
   const cbtn = (op, a) => `<button data-cop="${op}" data-cn="${a}" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">${a === "All" ? "All" : a >= 1000 ? a / 1000 + "k" : a}</button>`;
+  const mchip = (v, lbl) => `<button class="ge-step${bankMoveN === v ? " on" : ""}" data-moven="${v}">${lbl}</button>`;
   const coinRow =
     `<div style="background:rgba(40,34,22,.6);border:1px solid #5a4a2c;border-radius:8px;padding:8px 10px;margin-bottom:8px;text-align:center">` +
     `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">${coinImg(cc)} Carried <b>${fmtGold(cc)}</b> &nbsp;·&nbsp; 🏦 Banked <b>${fmtGold(bc)}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
-    `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span></div></div>`;
+    `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span>` +
+    `<span><input id="bank-coin-n" type="number" min="1" placeholder="amount" value="${keepN}" style="width:86px;background:#14160f;border:1px solid var(--ui-edge);color:var(--ui-text);border-radius:4px;padding:3px 6px;font-family:inherit"> ${cbtn("deposit", "N")}${cbtn("withdraw", "N")}</span></div></div>`;
   bankBody.innerHTML =
-    `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move it. Saved server-side.</div>` +
+    `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move ${mchip(1, "×1")}${mchip(10, "×10")}${mchip(100, "×100")}${mchip("all", "All")}. Saved server-side.</div>` +
     coinRow +
     `<div class="bank-cols">` + // vault + backpack side by side (wide panel); stacks back to a column on phones
     `<div class="bank-col"><div class="inv-section-title">Vault — <b>${used} / ${BANK_SLOTS}</b></div><div class="inv-grid bank-zone" data-zone="vault">${vault}</div></div>` +
     `<div class="bank-col bank-col-bag"><div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div></div>` +
     `</div>`;
 }
-function bankMove(src, id) { if (src === "bag") deposit(id, itemCount(id)); else if (src === "vault") withdraw(id, inv.bank[id] || 0); }
+function bankMove(src, id) {
+  const have = src === "bag" ? itemCount(id) : (inv.bank[id] || 0);
+  const n = bankMoveN === "all" ? have : Math.min(have, bankMoveN); // partial moves — you can withdraw 5 of 500 now
+  if (src === "bag") deposit(id, n); else if (src === "vault") withdraw(id, n);
+}
 function openBank() { proxAnchor = { x: player.gx, y: player.gy }; renderBank(); bankEl.classList.remove("hidden"); bankOpenedAt = performance.now(); }
 function closeBank() { proxAnchor = null; bankEl.classList.add("hidden"); }
 document.getElementById("bank-close").addEventListener("click", closeBank);
 bankEl.addEventListener("click", (e) => { if (e.target === bankEl && performance.now() - bankOpenedAt > 300) closeBank(); });
-bankBody.addEventListener("click", (e) => { const cb = e.target.closest("[data-cop]"); if (cb) { e.stopPropagation(); bankCoins(cb.dataset.cop, cb.dataset.cn); } }); // coin deposit/withdraw buttons
+bankBody.addEventListener("click", (e) => {
+  const mv = e.target.closest("[data-moven]"); if (mv) { e.stopPropagation(); bankMoveN = mv.dataset.moven === "all" ? "all" : Number(mv.dataset.moven); renderBank(); return; } // ×1/×10/×100/All move-size chips
+  const cb = e.target.closest("[data-cop]"); if (cb) { e.stopPropagation(); bankCoins(cb.dataset.cop, cb.dataset.cn); } // coin deposit/withdraw buttons
+});
 bankBody.addEventListener("click", (e) => { const c = e.target.closest("[data-id]"); if (!c || bankDragged) return; bankMove(c.dataset.src, c.dataset.id); }); // tap = move whole stack
 // desktop HTML5 drag-and-drop between the two zones
 bankBody.addEventListener("dragstart", (e) => { const c = e.target.closest("[data-id]"); if (!c) { e.preventDefault(); return; } try { e.dataTransfer.setData("text/plain", c.dataset.src + ":" + c.dataset.id); } catch {} c.classList.add("dragging"); });

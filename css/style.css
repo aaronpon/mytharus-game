@@ -204,7 +204,28 @@ canvas#game {
 /* wide bank panel: vault and backpack side by side so the 64-slot grid uses screen WIDTH instead of scrolling */
 #bank .inv-box { width: min(940px, 96vw); }
 #trader .inv-box { width: min(720px, 96vw); } /* Armoury: 5 gear sections × 3 tiers — wider so the grids breathe */
-#trader .inv-grid { grid-template-columns: repeat(3, 1fr); } /* exactly 3 tiers per row, spanning the full panel (auto-fill would leave the cells clustered left) */
+/* ---- Shop + Armoury: buy column and YOUR-ITEMS sell column side by side (bank-style); stacks on phones ---- */
+#shop .inv-box { width: min(880px, 96vw); }
+#trader .inv-box { width: min(900px, 96vw); }
+.shop-cols { display: flex; gap: 16px; align-items: flex-start; }
+.shop-col { flex: 1; min-width: 0; }
+.shop-col-sell { border-left: 1px solid #6b5836; padding-left: 16px; } /* subtle divider between "theirs" and "yours" */
+@media (max-width: 700px) { .shop-cols { flex-direction: column; } .shop-col-sell { border-left: none; padding-left: 0; border-top: 1px solid #6b5836; padding-top: 10px; } }
+.inv-item.cant, .ar-cell.cant { opacity: .45; filter: saturate(.4); } /* can't afford (or missing ingredients) — visible BEFORE tapping */
+/* Armoury: compact labelled rows (icon + material + stat), 3 tiers across */
+.ar-row { display: flex; align-items: stretch; gap: 6px; margin-bottom: 6px; }
+.ar-lbl { flex: 0 0 66px; display: flex; align-items: center; font-size: 10px; color: var(--ui-dim); text-transform: uppercase; letter-spacing: 1.5px; }
+.ar-cell { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; background: #181510; border: 1px solid #3a3228; border-radius: 6px; padding: 5px 8px; cursor: pointer; font-family: inherit; color: var(--ui-text); text-align: left; transition: border-color .12s, background .12s; }
+.ar-cell:hover { border-color: #c9a13a; }
+.ar-cell img { width: 26px !important; height: 26px !important; flex: 0 0 auto; }
+.ar-cell.owned { border-color: var(--accent); }
+.ar-cell.worn { border-color: #c9a13a; background: #241f14; }
+.ar-cell.armed { border-color: #c94b3a; background: #3a201c; }
+.ar-m { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.ar-nm { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar-sub { font-size: 10px; color: var(--ui-dim); font-family: Georgia, serif; } /* wraps to a 2nd line rather than truncating the price */
+.ar-sellgrid { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 640px) { .ar-row { flex-wrap: wrap; } .ar-lbl { flex-basis: 100%; } }
 .bank-cols { display: flex; gap: 14px; align-items: flex-start; }
 .bank-col { flex: 2; min-width: 0; }      /* vault gets ~2/3 of the width: 64 slots lay out ~10 wide × 7 tall */
 .bank-col-bag { flex: 1; }
@@ -298,6 +319,7 @@ button.ge-cat { width: 100%; background: none; font-family: inherit; text-align:
 .ge-frow { display: flex; gap: 4px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .ge-step { padding: 5px 9px; font-size: 12px; background: #3a3326; color: #f0e6cf; border: 1px solid #6a5a38; border-radius: 5px; cursor: pointer; font-family: inherit; transition: border-color .12s, background .12s; }
 .ge-step:hover { background: #46402e; border-color: #8a7648; }
+.ge-step.on { border-color: var(--accent); background: #2a3122; color: #e8efcf; } /* selected mode chip (shop ×1/×10, bank move size) */
 .ge-sides { display: flex; gap: 6px; margin-bottom: 8px; }
 .ge-sides .mk-act { flex: 1; opacity: .5; }
 .ge-sides .mk-act.on { opacity: 1; }
