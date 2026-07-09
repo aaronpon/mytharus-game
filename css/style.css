@@ -265,6 +265,7 @@ canvas#game {
 .ge-bs { display: flex; justify-content: center; gap: 12px; font-size: 12px; color: var(--ui-dim); margin: 6px 0 9px; }
 .ge-bs b { color: #ffe06a; }
 .coin-ico { width: 1em; height: 1em; vertical-align: -0.14em; display: inline-block; } /* low-poly gold coin, sized to the surrounding text */
+.myth-ico { width: 1em; height: 1em; vertical-align: -0.14em; display: inline-block; } /* low-poly purple MYTH token, sized to the surrounding text */
 .ge-acts { display: flex; gap: 7px; }
 .ge-cbuy, .ge-csell { flex: 1; padding: 8px 0; border-radius: 6px; font-family: inherit; font-size: 12px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border: 1px solid; }
 .ge-cbuy { background: #2a3a22; border-color: #5a7a40; color: #cfe6b0; }

@@ -44,6 +44,7 @@ let caveReturn = null;     // where to drop the player when they leave the mine
 let returnPos = null; // where to drop the player when they leave an interior
 const COIN = '<img class="coin-ico" src="img/ui/coin.svg?v=1" alt="coin">'; // low-poly gold coin for panel/DOM text (the 🪙 emoji renders as a flat silver coin on some platforms)
 function coinImg(amount) { return `<img class="coin-ico" src="${coinGraphic(amount)}" alt="coins">`; } // amount-scaled low-poly coin pile for wealth totals
+const MYTH_ICO = '<img class="myth-ico" src="img/ui/myth.png?v=1" alt="MYTH">'; // low-poly purple MYTH token, sized to surrounding text
 const BLD_LABEL = { bank: "Bank", store: "Store", armory: "Armoury", apothecary: "Apothecary", church: "Temple", cottage: "Cottage", cabin: "Cabin", townhouse: "Townhouse" }; // "church" stays the INTERNAL model key (placed buildings persist it in the DB) — only the display name is Temple
 // ---- map: cross of pieces. You're confined to your piece and TELEPORT across connecting
 // edges (handled in stepTile). The current piece = the cell you're standing in. ----
@@ -3141,7 +3142,7 @@ function geSideBar() { // left rail: category browse + My Orders
     ${GE_CATS.map((c) => `<div class="ge-cat${geNav === c.id ? " on" : ""}" data-nav="${c.id}"><span class="ge-ci">${c.ico}</span>${c.label}</div>`).join("")}
     <div class="ge-sh" style="margin-top:14px">Trade</div>
     <div class="ge-cat${geNav === "orders" ? " on" : ""}" data-nav="orders"><span class="ge-ci">📋</span>My Orders${geBoxHas() ? ` <span class="ge-badge">●</span>` : ""}</div>
-    ${(mythCfg && mythCfg.enabled) ? `<div class="ge-cat${geNav === "myth" ? " on" : ""}" data-nav="myth"><span class="ge-ci">⇄</span>MYTH</div>` : ""}
+    ${(mythCfg && mythCfg.enabled) ? `<div class="ge-cat${geNav === "myth" ? " on" : ""}" data-nav="myth"><span class="ge-ci"><img src="img/ui/myth.png?v=1" alt="" style="width:18px;height:18px;vertical-align:middle"></span>Bond</div>` : ""}
   </div>`;
 }
 function geGridHtml(catId) { // a category's items as a card grid (icon, guide price, best buy/sell, BUY/SELL)
@@ -3171,7 +3172,7 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
   const bookHtml = `<div class="ge-book"><div class="mk-sub ge-book-hd">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
   // bond only: a currency tab swaps the whole trade area between the coin order book and the on-chain MYTH market
   const mythOn = geItem === "bond" && mythCfg && mythCfg.enabled;
-  const curTabs = mythOn ? `<div class="ge-sides ge-cur"><button class="mk-act${geCur === "gold" ? " on" : ""}" data-cur="gold">${COIN} Gold</button><button class="mk-act${geCur === "myth" ? " on" : ""}" data-cur="myth">⇄ MYTH</button></div>` : "";
+  const curTabs = mythOn ? `<div class="ge-sides ge-cur"><button class="mk-act${geCur === "gold" ? " on" : ""}" data-cur="gold">${COIN} Gold</button><button class="mk-act${geCur === "myth" ? " on" : ""}" data-cur="myth">${MYTH_ICO} MYTH</button></div>` : "";
   const tradeArea = (mythOn && geCur === "myth") ? mythMarketHtml() : `
     <div class="ge-sides">${sideBtn("buy", "Buy")}${sideBtn("sell", "Sell")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
@@ -3197,7 +3198,7 @@ function geMineHtml() { // My Offers — coin offers + MYTH bond listings SHARE 
       slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price} · ${pct}%</span></div></div><button class="mk-act danger ge-x" data-act="cancel" data-id="${o.id}">✕</button></div>`;
     } else if (it && it.myth) {
       const l = it.myth, price = mythUnitsToStr(l.priceUnits);
-      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta("bond").ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:#c9a0ff">⇄ MYTH</b> Sell ${l.qty}× Bond<br><span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? " disabled" : ""}>✕</button></div>`;
+      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta("bond").ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:#c9a0ff">${MYTH_ICO} MYTH</b> Sell ${l.qty}× Bond<br><span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? " disabled" : ""}>✕</button></div>`;
     } else {
       slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
     }

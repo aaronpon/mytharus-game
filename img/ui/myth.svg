@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- low-poly MYTH token: purple decagon facets over a thick rim (mirrors coin.svg), central 'M' -->
+  <polygon points="24,8.5 36,11.5 43,21.5 42,33.5 33,42.5 21,44.5 10,39.5 5,28.5 8,16.5 15,10.5" fill="#2c1e47"/>
+  <polygon points="24,6 36,9 43,19 42,31 33,40 21,42 10,37 5,26 8,14 15,8" fill="#7c52c4"/>
+  <polygon points="24,24 24,6 36,9" fill="#c4a2f2"/>
+  <polygon points="24,24 36,9 43,19" fill="#b48ce8"/>
+  <polygon points="24,24 43,19 42,31" fill="#a074db"/>
+  <polygon points="24,24 42,31 33,40" fill="#9060cf"/>
+  <polygon points="24,24 33,40 21,42" fill="#8250c4"/>
+  <polygon points="24,24 21,42 10,37" fill="#9060cf"/>
+  <polygon points="24,24 10,37 5,26" fill="#a074db"/>
+  <polygon points="24,24 5,26 8,14" fill="#b48ce8"/>
+  <polygon points="24,24 8,14 15,8" fill="#c4a2f2"/>
+  <polygon points="24,24 15,8 24,6" fill="#d2b6f8"/>
+  <circle cx="24" cy="24" r="9.2" fill="#302152" opacity="0.59"/>
+  <path d="M16 33 L16 16 L24 26 L32 16 L32 33" fill="none" stroke="#f6efff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
