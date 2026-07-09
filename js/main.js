@@ -446,7 +446,7 @@ const inv = {
   seeds: Object.fromEntries(SEED_ORDER.map((c) => [c, STARTER_SEEDS[c] || 0])),
   produce: Object.fromEntries(SEED_ORDER.map((c) => [c, 0])),
   fish: Object.fromEntries(Object.keys(FISH).map((f) => [f, 0])),
-  wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0, bones: 0,
+  wood: 0, stone: 0, coal: 0, iron: 0, gold: 0, berry: 0, meat: 0, flint: 0, bones: 0, bond: 0,
   silk: 0, pelt: 0, venom: 0, ember: 0, ankh: 0, obsidian: 0, // mob drops (spider/yeti/cobra/imp + boss trophies)
   strengthPotion: 0, regenPotion: 0, healthPotion: 0, speedPotion: 0, antifirePotion: 0,
   cookedFish: 0, cookedMeat: 0,
@@ -2923,6 +2923,7 @@ function renderInventory() {
   if (inv.berry) stacks.push(cell(MAT_META.berry.ico, "Berry", inv.berry, "material", "berry"));
   if (inv.meat) stacks.push(cell(MAT_META.meat.ico, "Raw Meat", inv.meat, "material", "meat"));
   if (inv.bones) stacks.push(cell(MAT_META.bones.ico, "Bones", inv.bones, "material", "bones"));
+  if (inv.bond) stacks.push(cell(MAT_META.bond.ico, "Bond", inv.bond, "material", "bond"));
   if (inv.silk) stacks.push(cell(MAT_META.silk.ico, "Silk", inv.silk, "material", "silk"));
   if (inv.pelt) stacks.push(cell(MAT_META.pelt.ico, "Yeti Pelt", inv.pelt, "material", "pelt"));
   if (inv.venom) stacks.push(cell(MAT_META.venom.ico, "Venom Sac", inv.venom, "material", "venom"));
@@ -3319,6 +3320,7 @@ function applyEconSnapshot(s) {
   inv.berry = it.berry || 0; inv.meat = it.meat || 0;
   inv.cookedFish = it.cookedFish || 0; inv.cookedMeat = it.cookedMeat || 0;
   inv.bones = it.bones || 0;
+  inv.bond = it.bond || 0; // Bond (GE/MYTH tradeable) — was missing from the mirror, so itemCount("bond") always read 0
   inv.silk = it.silk || 0; inv.pelt = it.pelt || 0; inv.venom = it.venom || 0;
   inv.ember = it.ember || 0; inv.ankh = it.ankh || 0; inv.obsidian = it.obsidian || 0;
   inv.strengthPotion = it.strengthPotion || 0; inv.regenPotion = it.regenPotion || 0;
