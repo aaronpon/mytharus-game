@@ -770,17 +770,18 @@ export class Renderer {
     // ---- floating "+1 item" texts (rising, fading) ----
     if (env.floaters && env.floaters.length) {
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.font = `bold ${Math.max(11, 12 * z)}px Cinzel, serif`;
-      ctx.lineWidth = 3 * z;
+      ctx.lineWidth = 2.4 * z;
       for (const f of env.floaters) {
         const s = cam.worldToScreen(f.wx, f.wy);
         const y = s.y - (14 + f.z) * z;
         ctx.globalAlpha = Math.max(0, Math.min(1, f.life / f.max));
         if (f.splat) { // RuneScape-style hit splat: irregular spiky blob behind a white number
+          ctx.font = `bold ${Math.max(11, 12 * z)}px Cinzel, serif`; // combat damage — unchanged
           const rx = (9 + f.text.length * 3.5) * z, ry = 10 * z;
           this._hitsplat(s.x, y, rx, ry, f.color);
           ctx.fillStyle = "#fff"; ctx.fillText(f.text, s.x, y);
         } else {
+          ctx.font = `bold ${Math.max(8, 8.5 * z)}px Cinzel, serif`; // resource-gain text — smaller
           ctx.strokeStyle = "#14100c"; ctx.strokeText(f.text, s.x, y);
           ctx.fillStyle = f.color; ctx.fillText(f.text, s.x, y);
         }
