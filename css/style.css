@@ -233,12 +233,7 @@ canvas#game {
 #market input:focus, #market select:focus { outline: none; border-color: var(--accent); }
 #market input::-webkit-outer-spin-button, #market input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 /* ---- bond ⇄ MYTH panel: opens ABOVE the Grand Exchange (z-70 > market z-8), same chrome as every other panel ---- */
-#myth-panel { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 6, 0.55); }
-#myth-panel.hidden { display: none; }
-#myth-panel .inv-box { width: min(460px, 93vw); max-height: 88dvh; } /* dvh: keep the whole panel visible above mobile URL bars */
-#myth-panel input { background: #14160f; border: 1px solid var(--ui-edge); color: var(--ui-text); border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; box-sizing: border-box; }
-#myth-panel input:focus { outline: none; border-color: var(--accent); }
-#myth-panel input::-webkit-outer-spin-button, #myth-panel input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+/* ---- bond ⇄ MYTH market: rendered INSIDE the GE bond detail behind the Gold/MYTH currency tab ---- */
 .myth-note { font-size: 12px; color: var(--ui-dim); margin-bottom: 8px; }
 .myth-sell { margin: 8px 0; padding: 8px; background: #181510; border: 1px solid #3a3228; border-radius: 7px; box-shadow: inset 0 2px 4px #0007; } /* recessed like .inv-item */
 .myth-row { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--ui-edge); font-size: 13px; }
@@ -288,6 +283,7 @@ canvas#game {
 .ge-sides .mk-act.on { opacity: 1; }
 .ge-sides .mk-act.on[data-side="buy"] { background: #2c6c38; }
 .ge-sides .mk-act.on[data-side="sell"] { background: #8a3a2a; }
+.ge-cur .mk-act.on { border-color: #c9a13a; color: #ffe06a; } /* the active currency tab glows gold */
 .ge-book { background: rgba(20, 18, 10, .5); border: 1px solid #4a4026; border-radius: 6px; padding: 6px 7px; margin: 8px 0; }
 .ge-book-hd { color: #f3c63a; margin-bottom: 2px; }
 .ge-total { text-align: center; font-weight: 700; color: #f3c63a; margin: 8px 0; }
@@ -310,10 +306,10 @@ canvas#game {
   .ge-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
   #market .inv-box { width: 96vw; }
   /* iOS zooms into any input under 16px — keep panel inputs at 16 on phones */
-  #market input, #market select, .ge-search, #myth-panel input { font-size: 16px; }
+  #market input, #market select, .ge-search { font-size: 16px; }
   /* comfortable touch targets for the offer chips + actions */
   .ge-step { padding: 8px 12px; }
-  #market .mk-act, #myth-panel .mk-act { padding: 9px 14px; }
+  #market .mk-act { padding: 9px 14px; }
   #market .ge-slot .ge-x { padding: 4px 10px; } /* the corner ✕ stays compact (absolute-positioned over the slot) */
 }
 #quests-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
