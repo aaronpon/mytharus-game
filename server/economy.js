@@ -170,9 +170,8 @@ export function buyGear(acct, kind, idx) {
   const table = gearTable(kind), item = table[idx];
   if (!item) return false;
   const owned = acct.inv[ownedField(kind)], tier = idx + 1;
-  if (owned.includes(tier)) { acct.inv[equipField(kind)] = tier; return true; } // already own -> just equip
   if (acct.coins < item.price) return false;
-  acct.coins -= item.price; owned.push(tier); acct.inv[equipField(kind)] = tier; return true;
+  acct.coins -= item.price; owned.push(tier); acct.inv[equipField(kind)] = tier; return true; // duplicates allowed — buy as many as you like (sellGear removes ONE instance); the new piece is worn
 }
 // ---- potions: buy at the shop, drink for a server-applied buff (effect lives on the room player, in index.js) ----
 export const POTIONS = {

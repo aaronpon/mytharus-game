@@ -4405,15 +4405,12 @@ const setEquipped = (kind, tier) => { player[gearKindOf(kind).tier] = tier; };
 const gearIco = (kind, t) => gearKindOf(kind).ico(t);
 const gearStat = (kind, item) => kind === "weapon" ? `dmg ${item.dmg}` : kind === "pick" ? (item.note || "").replace(" speed", "") : `−${Math.round(item.reduce * 100)}% dmg`;
 const gearMat = (name) => name.split(" ")[0]; // "Iron Chestplate" -> "Iron" (the row label carries the type)
-function gearCell(kind, idx) {
+function gearCell(kind, idx) { // pure SHOP card: always buyable (duplicates allowed) — equipping happens from the backpack
   const item = gearTable(kind)[idx], tier = idx + 1;
-  const owned = ownedList(kind).includes(tier), eq = equippedTier(kind) === tier;
-  const isWeapon = kind === "weapon" || kind === "pick"; // weapons/picks are wielded from the hotbar, not "equipped"
-  const cant = !owned && inv.money < item.price;
-  const state = !owned ? `${COIN}${fmtGold(item.price)}`
-    : eq ? `<span style="color:#e8c860">Worn ✓</span>`
-    : (isWeapon ? "owned" : "tap to wear");
-  return `<button class="ar-cell${owned ? " owned" : ""}${eq ? " worn" : ""}${cant ? " cant" : ""}" data-kind="${kind}" data-idx="${idx}" title="${item.name} — ${gearStat(kind, item)}${owned ? "" : ` · costs ${fmtGold(item.price)} coins`}">${gearIco(kind, tier)}<span class="ar-m"><span class="ar-nm">${gearMat(item.name)}</span><span class="ar-sub">${gearStat(kind, item)} · ${state}</span></span></button>`;
+  const count = ownedList(kind).filter((t) => t === tier).length; // how many copies you own
+  const cant = inv.money < item.price;
+  // stats live in the hover title only (user call: numbers go in the docs, not the cards)
+  return `<button class="ar-cell${cant ? " cant" : ""}" data-kind="${kind}" data-idx="${idx}" title="${item.name} — ${gearStat(kind, item)} · costs ${fmtGold(item.price)} coins">${gearIco(kind, tier)}<span class="ar-m"><span class="ar-nm">${gearMat(item.name)}${count ? ` <span class="ar-ct">×${count}</span>` : ""}</span><span class="ar-sub">${COIN}${fmtGold(item.price)}</span></span></button>`;
 }
 function armouryRow(label, kind) {
   return `<div class="ar-row"><span class="ar-lbl">${label}</span>${gearTable(kind).map((_, i) => gearCell(kind, i)).join("")}</div>`;
@@ -4429,22 +4426,19 @@ function renderTrader() {
     mine.push(`<button class="ar-cell" data-sellkind="${kind}" data-sellidx="${tier - 1}" title="Sell ${item.name} for ${Math.floor(item.price * 0.5)} coins">${gearIco(kind, tier)}<span class="ar-m"><span class="ar-nm">${gearMat(item.name)} ${label4(kind)}${eq ? " ✓" : ""}</span><span class="ar-sub">sell ${COIN}${fmtGold(Math.floor(item.price * 0.5))}</span></span></button>`);
   }
   traderBody.innerHTML = `<div class="shop-cols"><div class="shop-col">` +
-    `<div class="inv-section-title" style="margin-top:0">Buy &amp; Equip${dim("tap twice to buy · owned armour: tap to wear/remove")}</div>` +
+    `<div class="inv-section-title" style="margin-top:0">Buy${dim("tap twice to buy · equip from your backpack")}</div>` +
     armouryRow("Swords", "weapon") + armouryRow("Pickaxes", "pick") + armouryRow("Helmets", "helmet") + armouryRow("Chest", "body") + armouryRow("Legs", "legs") +
     `</div><div class="shop-col shop-col-sell">` +
-    `<div class="inv-section-title" style="margin-top:0">Your gear — tap twice to sell${dim("½ price · ✓ = worn")}</div>` +
+    `<div class="inv-section-title" style="margin-top:0">Your backpack — tap twice to sell${dim("½ price · ✓ = worn")}</div>` +
     (mine.length ? `<div class="ar-sellgrid">${mine.join("")}</div>` : `<div class="inv-empty">You don't own any gear yet.</div>`) +
     `</div></div>`;
 }
 const label4 = (kind) => ({ weapon: "Sword", pick: "Pick", helmet: "Helm", body: "Chest", legs: "Legs" })[kind] || kind;
-function gearAction(kind, idx) {
-  const item = gearTable(kind)[idx], tier = idx + 1, owned = ownedList(kind);
-  if (!owned.includes(tier)) {
-    if (inv.money < item.price) { flash("Not enough coins"); return; }
-    econAct("econ_buygear", { kind, idx });
-    flash(`Bought & equipped ${item.name}`);
-  } else if (equippedTier(kind) === tier) { econAct("econ_equipgear", { kind, idx }); flash(`Unequipped ${item.name}`); }
-  else { econAct("econ_equipgear", { kind, idx }); flash(`Equipped ${item.name}`); }
+function gearAction(kind, idx) { // armoury cards only BUY (duplicates fine) — wearing/removing lives in the backpack
+  const item = gearTable(kind)[idx];
+  if (inv.money < item.price) { flash("Not enough coins"); return; }
+  econAct("econ_buygear", { kind, idx });
+  flash(`Bought & equipped ${item.name}`);
   updateHud(); renderTrader();
 }
 function sellGear(kind, idx) {
@@ -4471,11 +4465,9 @@ traderBody.addEventListener("click", (e) => {
   if (sell) { if (armGearTap(sell, "tap again to SELL")) sellGear(sell.dataset.sellkind, +sell.dataset.sellidx); return; }
   const cell = e.target.closest(".ar-cell");
   if (!cell || !cell.dataset.kind) return;
-  const kind = cell.dataset.kind, idx = +cell.dataset.idx, tier = idx + 1;
-  if (!ownedList(kind).includes(tier)) { // BUYING costs money — arm first; owned gear equips/unequips on a single tap
-    if (inv.money < gearTable(kind)[idx].price) { flash("Not enough coins"); return; }
-    if (!armGearTap(cell, "tap again to BUY")) return;
-  }
+  const kind = cell.dataset.kind, idx = +cell.dataset.idx;
+  if (inv.money < gearTable(kind)[idx].price) { flash("Not enough coins"); return; }
+  if (!armGearTap(cell, "tap again to BUY")) return; // every card tap is a purchase — always arm
   gearAction(kind, idx);
 });
 
@@ -4533,7 +4525,7 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
   const used = bankSlotCount();
   const vaultIds = Object.keys(inv.bank || {}).filter((id) => inv.bank[id] > 0);
   let vault = vaultIds.map((id) => bankCell(id, inv.bank[id], "vault")).join("");
-  for (let i = 0; i < Math.min(BANK_SLOTS - vaultIds.length, 8); i++) vault += `<div class="inv-item bag bank-empty"></div>`; // a FEW empty cells as a drop hint — the 3/64 counter carries capacity (61 empty boxes was noise)
+  for (let i = vaultIds.length; i < BANK_SLOTS; i++) vault += `<div class="inv-item bag bank-empty"></div>`; // always show all 64 slots (user preference: full capacity visible)
   const bp = bankBackpackIds().map((id) => bankCell(id, itemCount(id), "bag")).join("");
   const cc = inv.money || 0, bc = inv.bankCoins || 0;
   const cbtn = (op, a) => `<button data-cop="${op}" data-cn="${a}" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">${a === "All" ? "All" : a >= 1000 ? a / 1000 + "k" : a}</button>`;
@@ -4542,7 +4534,7 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
     `<div style="background:rgba(40,34,22,.6);border:1px solid #5a4a2c;border-radius:8px;padding:8px 10px;margin-bottom:8px;text-align:center">` +
     `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">${coinImg(cc)} Carried <b>${fmtGold(cc)}</b> &nbsp;·&nbsp; 🏦 Banked <b>${fmtGold(bc)}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
     `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span>` +
-    `<span><input id="bank-coin-n" type="number" min="1" placeholder="amount" value="${keepN}" style="width:86px;background:#14160f;border:1px solid var(--ui-edge);color:var(--ui-text);border-radius:4px;padding:3px 6px;font-family:inherit"> ${cbtn("deposit", "N")}${cbtn("withdraw", "N")}</span></div></div>`;
+    `<span><input id="bank-coin-n" type="number" min="1" placeholder="amount" value="${keepN}" style="width:86px;background:#14160f;border:1px solid var(--ui-edge);color:var(--ui-text);border-radius:4px;padding:3px 6px;font-family:inherit"> <button data-cop="deposit" data-cn="N" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">Deposit</button><button data-cop="withdraw" data-cn="N" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">Withdraw</button></span></div></div>`;
   bankBody.innerHTML =
     `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move ${mchip(1, "×1")}${mchip(10, "×10")}${mchip(100, "×100")}${mchip("all", "All")}. Saved server-side.</div>` +
     coinRow +
