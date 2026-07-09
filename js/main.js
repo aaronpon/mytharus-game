@@ -2211,23 +2211,23 @@ function sessionToLogin() {
 const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
 window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); renderMobileWalletHelp(); checkHomeNetwork(); } });
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
-watchHomeNetwork(); setTimeout(checkHomeNetwork, 900); // proactively get an already-connected wallet onto Base on the home screen
+watchHomeNetwork(); setTimeout(checkHomeNetwork, 900); // proactively get an already-connected wallet onto Monad on the home screen
 
-// If the wallet isn't on Base, prompt to switch — and if Base isn't added, add it (EIP-3326/3085).
+// If the wallet isn't on Monad, prompt to switch — and if Monad isn't added, add it (EIP-3326/3085).
 // Best-effort: login itself is chain-agnostic (personal_sign), so a decline still lets them in.
-async function ensureBase(provider) {
-  const BASE = "0x2105"; // 8453
+const MONAD_CHAIN = "0x8f"; // 143 — Monad mainnet
+async function ensureMonad(provider) {
   try {
-    if ((await provider.request({ method: "eth_chainId" })) === BASE) return;
-    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE }] });
+    if ((await provider.request({ method: "eth_chainId" })) === MONAD_CHAIN) return;
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: MONAD_CHAIN }] });
   } catch (e) {
     const code = e && (e.code || (e.data && e.data.originalError && e.data.originalError.code));
     if (code === 4902) { // chain not in the wallet -> add it (adding also switches)
       try {
         await provider.request({ method: "wallet_addEthereumChain", params: [{
-          chainId: BASE, chainName: "Base",
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: ["https://mainnet.base.org"], blockExplorerUrls: ["https://basescan.org"],
+          chainId: MONAD_CHAIN, chainName: "Monad",
+          nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 },
+          rpcUrls: ["https://rpc.monad.xyz"], blockExplorerUrls: ["https://monadvision.com"],
         }] });
       } catch { /* declined adding — proceed (auth is chain-agnostic) */ }
     } /* else declined switching — proceed */
@@ -2245,11 +2245,11 @@ async function checkHomeNetwork() {
     if (!provider) return;
     const accts = await provider.request({ method: "eth_accounts" });   // silent — no popup when not connected
     if (!accts || !accts.length) return;                                // not connected yet -> handled at Connect
-    if ((await provider.request({ method: "eth_chainId" })) === "0x2105") { if (loginNote) loginNote.textContent = ""; return; }
+    if ((await provider.request({ method: "eth_chainId" })) === MONAD_CHAIN) { if (loginNote) loginNote.textContent = ""; return; }
     _netBusy = true;
-    await ensureBase(provider);                                         // wrong network -> prompt switch, or add Base
-    const ok = (await provider.request({ method: "eth_chainId" })) === "0x2105";
-    if (loginNote) loginNote.textContent = ok ? "" : "Wrong network — switch your wallet to Base to play.";
+    await ensureMonad(provider);                                        // wrong network -> prompt switch, or add Monad
+    const ok = (await provider.request({ method: "eth_chainId" })) === MONAD_CHAIN;
+    if (loginNote) loginNote.textContent = ok ? "" : "Wrong network — switch your wallet to Monad to play.";
   } catch { /* best-effort */ } finally { _netBusy = false; }
 }
 function watchHomeNetwork() {
@@ -2264,11 +2264,11 @@ async function siweLogin(provider) {
   const accounts = await provider.request({ method: "eth_requestAccounts" });
   const address = accounts && accounts[0];
   if (!address) throw new Error("No wallet account");
-  await ensureBase(provider); // help the user add/switch to Base if they're on another network
+  await ensureMonad(provider); // help the user add/switch to Monad if they're on another network
   const nr = await (await fetch(`${AUTH_BASE}/nonce?t=${Date.now()}`, { cache: "no-store" })).json(); // cache-bust: a cached nonce = "used nonce" on re-login
   if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
   const issuedAt = new Date().toISOString(), exp = new Date(Date.now() + 600000).toISOString();
-  const message = `${location.host} wants you to sign in with your Ethereum account:\n${address}\n\nSign in to Mytharus.\n\nURI: ${location.origin}\nVersion: 1\nChain ID: 8453\nNonce: ${nr.nonce}\nIssued At: ${issuedAt}\nExpiration Time: ${exp}`;
+  const message = `${location.host} wants you to sign in with your Ethereum account:\n${address}\n\nSign in to Mytharus.\n\nURI: ${location.origin}\nVersion: 1\nChain ID: 143\nNonce: ${nr.nonce}\nIssued At: ${issuedAt}\nExpiration Time: ${exp}`;
   const signature = await provider.request({ method: "personal_sign", params: [message, address] });
   const vr = await (await fetch(`${AUTH_BASE}/verify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, signature }) })).json();
   if (!vr || !vr.ok || !vr.token) throw new Error((vr && vr.error) || "Verification failed");
