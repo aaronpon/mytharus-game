@@ -188,7 +188,7 @@ const TEX = {
   snow:     { base: "#edf2f6", grid: "rgba(160,178,196,0.32)", ramp: ["#f0f4f8", "#e9eef3", "#f3f6fa", "#e4ebf0"], feat: "snow", texel: 1.6 },
   dgrass:   { base: "#2f4a2c", grid: "rgba(18,30,16,0.42)", ramp: ["#324e2f", "#2d4629", "#355230", "#2a4226"], feat: "grass", texel: 1.7 },
   charcoal: { base: "#3a322e", grid: "rgba(16,12,10,0.42)", ramp: ["#3e362f", "#362e2a", "#423a33", "#322b27"], feat: "charcoal", texel: 1.7 },
-  cave:     { base: "#2b2826", grid: "rgba(10,8,6,0.5)",    ramp: ["#2f2c29", "#272422", "#33302d", "#231f1d"], feat: "dirt", texel: 1.6 },
+  cave:     { base: "#1e1c1b", grid: "rgba(8,6,4,0.55)",   ramp: ["#211f1d", "#1b1918", "#242220", "#191614"], feat: "dirt", texel: 1.6 },
   wood:     { base: "#9c7142", grid: "rgba(64,44,24,0.5)",  ramp: ["#a07748", "#977040", "#a67e4e", "#8e6539"], feat: "planks", texel: 1.7 },
   dock:     { base: "#9c763f", grid: "rgba(60,40,22,0.6)",  ramp: ["#a07a48", "#977240", "#a8804e", "#8c6838"], feat: "planks", texel: 1.7 },
   tilled:   { base: "#74502e", grid: "rgba(52,36,20,0.5)",  ramp: ["#7a5634", "#6e4c2c", "#7f5d3a", "#684626"], feat: "furrows", texel: 1.7 },
@@ -814,8 +814,14 @@ export class Renderer {
       ctx.fillStyle = `rgba(${amb.r},${amb.g},${amb.b},${amb.a})`;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
     }
-    // ---- cosy interior lighting: warm pool of light around the room, darker corners ----
-    if (env.inside) {
+    // ---- the Mines: cold, dim gloom (NOT the cosy warm pool) — keeps the floor dark, corners darker, still navigable ----
+    if (env.inCave) {
+      const lg = ctx.createRadialGradient(cam.vw / 2, cam.vh * 0.46, cam.vh * 0.12, cam.vw / 2, cam.vh * 0.46, cam.vh * 0.78);
+      lg.addColorStop(0, "rgba(6,8,14,0.12)"); lg.addColorStop(0.5, "rgba(5,6,11,0.28)"); lg.addColorStop(1, "rgba(2,3,6,0.6)");
+      ctx.fillStyle = lg; ctx.fillRect(0, 0, cam.vw, cam.vh);
+    }
+    // ---- cosy interior lighting (houses): warm pool of light around the room, darker corners ----
+    else if (env.inside) {
       const lg = ctx.createRadialGradient(cam.vw / 2, cam.vh * 0.46, cam.vh * 0.12, cam.vw / 2, cam.vh * 0.46, cam.vh * 0.7);
       lg.addColorStop(0, "rgba(255,210,140,0.16)"); lg.addColorStop(0.55, "rgba(40,28,16,0)"); lg.addColorStop(1, "rgba(10,6,2,0.5)");
       ctx.fillStyle = lg; ctx.fillRect(0, 0, cam.vw, cam.vh);

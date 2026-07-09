@@ -1,6 +1,6 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=134";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer, whenFaceReady } from "./render.js?v=182";
+import { Renderer, whenFaceReady } from "./render.js?v=183";
 import { Net } from "./net.js?v=129";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=79";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
