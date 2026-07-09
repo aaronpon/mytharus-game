@@ -805,6 +805,8 @@ class MytharusRoom extends Room {
       const sf = this.world.safe;
       const rx = sf ? Math.round((sf.x0 + sf.x1) / 2) : SPAWN.x, ry = sf ? Math.round((sf.y0 + sf.y1) / 2) : SPAWN.y;
       p.health = 100; p.x = rx; p.y = ry; p.inside = false; p.vx = 0; p.vy = 0; p.moving = false; p.mt = Date.now(); // stop dead-reckoning at the spawn
+      { const acct = this.accts.get(client && client.sessionId); if (acct) p.prayerMax = Math.max(1, Math.min(65535, econ.skillLvl(acct, "prayer"))); }
+      p.prayerPoints = p.prayerMax; p.prayers = 0; // death restores prayer points to full and turns off active prayers
       if (client) { this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); client.send("died", { by: by || "" }); } // reset anti-teleport tracker
     };
     // PvE mob damage is SERVER-AUTHORITATIVE — the mob AI in updateMobs() rolls the hit, applies
@@ -1134,6 +1136,7 @@ class MytharusRoom extends Room {
       const near = Math.hypot(lp.x - alt.x, lp.y - alt.y) <= 2.2
         || (p.inside && Math.hypot(lp.x - CHURCH_ALTAR.x, lp.y - CHURCH_ALTAR.y) <= 2.2); // kneeling in the nave
       if (!near) return;
+      const acct = this.accts.get(client.sessionId); if (acct) p.prayerMax = Math.max(1, Math.min(65535, econ.skillLvl(acct, "prayer"))); // fill to the CURRENT Prayer level's max, never a stale value
       p.prayerPoints = p.prayerMax;
       client.send("prayer", { kind: "recharge", points: p.prayerPoints }); // client flash: "Your prayer points are restored"
     });

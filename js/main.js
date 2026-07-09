@@ -3637,8 +3637,7 @@ net.onMythNote = (m) => {
 function ensureMythEl() {
   if (mythEl) return mythEl;
   mythEl = document.createElement("div");
-  mythEl.id = "myth-panel"; mythEl.className = "hidden";
-  mythEl.style.cssText = "position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6)";
+  mythEl.id = "myth-panel"; mythEl.className = "hidden"; // chrome lives in css/style.css (same overlay pattern as #market etc.)
   mythEl.addEventListener("click", (e) => { if (e.target === mythEl) return closeMythPanel(); onMythClick(e); });
   document.body.appendChild(mythEl);
   return mythEl;
@@ -3656,14 +3655,14 @@ function renderMythPanel() {
       const act = mine
         ? '<button class="mk-act" data-myth="cancel" data-id="' + l.id + '">Cancel</button>'
         : '<button class="mk-act" data-myth="buy" data-id="' + l.id + '"' + (l.reserved ? " disabled" : "") + '>' + (l.reserved ? "…" : "Buy") + '</button>';
-      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid #4a3f2a"><span>' + l.qty + '× Bond</span><span style="margin-left:auto">' + price + ' MYTH</span><span style="opacity:.6;font-size:11px">' + (mine ? "yours" : mythShort(l.seller)) + '</span>' + act + '</div>';
+      return '<div class="myth-row"><span class="ii-ico">' + itemMeta("bond").ico + '</span><span>' + l.qty + '× Bond</span><span class="myth-price">' + price + ' MYTH</span><span class="myth-who">' + (mine ? "yours" : mythShort(l.seller)) + '</span>' + act + '</div>';
     }).join("");
     body =
-      '<div style="font-size:12px;opacity:.72;margin-bottom:8px">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
-      '<div style="margin:8px 0;padding:8px;background:#2f2718;border-radius:8px"><div style="font-weight:700;margin-bottom:6px">Sell a bond for MYTH</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input id="myth-qty" type="number" min="1" value="1" style="width:64px"><input id="myth-price" type="text" placeholder="price (MYTH)" style="width:130px"><button class="mk-act" data-myth="list">List</button></div></div>' +
-      '<div style="font-weight:700;margin:10px 0 4px">Listings</div>' + (rows || '<div class="inv-empty">No bonds listed yet.</div>');
+      '<div class="myth-note">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
+      '<div class="myth-sell"><div class="inv-section-title" style="margin-top:0">Sell a bond for MYTH</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input id="myth-qty" type="number" min="1" value="1" style="width:64px"><input id="myth-price" type="text" placeholder="price (MYTH)" style="width:130px"><button class="mk-act" data-myth="list">List</button></div></div>' +
+      '<div class="inv-section-title">Listings</div>' + (rows || '<div class="inv-empty">No bonds listed yet.</div>');
   }
-  mythEl.innerHTML = '<div style="background:#241d12;border:2px solid #8a6a3a;border-radius:12px;max-width:460px;width:92%;max-height:82vh;overflow:auto;padding:16px;color:#f0e6cf;font-family:inherit"><div style="display:flex;align-items:center;margin-bottom:8px"><b style="font-size:17px">Bond ⇄ MYTH</b><button class="mk-act" data-myth="close" style="margin-left:auto">✕</button></div>' + body + '</div>';
+  mythEl.innerHTML = '<div class="inv-box"><div class="inv-head"><span>Bond ⇄ MYTH</span><button data-myth="close" title="Close">✕</button></div>' + body + '</div>';
 }
 async function onMythClick(e) {
   const b = e.target.closest("[data-myth]"); if (!b) return;
