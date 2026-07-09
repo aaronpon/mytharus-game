@@ -98,6 +98,9 @@ function clients() {
 
 // the ADDRESS the buyer must approve(): the MythSettlement contract (atomic mode) or the backend EOA (relayer)
 export function spenderAddress() { return isAddress(CFG.settlement) ? getAddress(CFG.settlement) : safeSpender(); }
+// The wallet whose on-chain NONCE settlement consumes = the spender EOA (it signs every settle tx, in both
+// relayer + atomic-contract modes). All nodes share this key, so it's the cross-node settle-lock key.
+export function settleLockKey() { return "myth-settle:" + (safeSpender() || "none"); }
 // MythSettlement.settle(bytes32 tradeId, address buyer, address seller, uint256 amount) — atomic 95/5 split
 const SETTLE_ABI = [{ type: "function", name: "settle", stateMutability: "nonpayable", inputs: [{ name: "tradeId", type: "bytes32" }, { name: "buyer", type: "address" }, { name: "seller", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] }];
 const tradeKey = (id) => keccak256(toBytes(String(id))); // stable bytes32 for the on-chain event

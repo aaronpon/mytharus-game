@@ -148,6 +148,17 @@ export function withExchange(mutator) {
   return run;
 }
 
+// Serialise a critical section per key. SQLite is single-process, so an in-memory promise chain is the whole
+// story (multi-node prod uses pg.js's Postgres advisory lock). Used to serialise MYTH on-chain settlement.
+const settleChains = new Map();
+export function withSettleLock(key, fn) {
+  const k = String(key);
+  const prev = settleChains.get(k) || Promise.resolve();
+  const run = prev.then(fn, fn);                     // run after the previous settle for this key (regardless of its outcome)
+  settleChains.set(k, run.then(() => {}, () => {})); // keep the chain alive past success OR failure
+  return run;
+}
+
 // ---- cross-world session lock (API parity with pg.js; SQLite deployments are single-world dev/test) ----
 export async function acquireWorldSession(name, world, ttlMs) { // always steals the seat (kick old session)
   const d = init(), now = Date.now();

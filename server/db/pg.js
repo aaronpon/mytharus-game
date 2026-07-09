@@ -271,6 +271,32 @@ export async function releaseWorldSession(name, world) {
 }
 
 // Transactional read-modify-write of the Grand Exchange row (multi-node-safe primitive).
+// Cluster-wide advisory lock: only ONE connection across ALL nodes holds a given key at a time. Session-
+// scoped on a dedicated pooled connection, released in finally (+ Postgres frees it automatically if the
+// backend/connection dies). Used to serialise on-chain MYTH settlement across world nodes so the shared
+// spender wallet's tx nonce can never collide / double-pay (audit NEW-H1).
+function advisoryKeyInts(s) { // deterministic 2x signed int32 from a string -> pg_advisory_lock(int4, int4)
+  let a = 0x811c9dc5 | 0, b = 0x1000193 | 0;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca77); }
+  return [a | 0, b | 0];
+}
+export async function withSettleLock(key, fn) {
+  const p = await init();
+  const [k1, k2] = advisoryKeyInts(String(key));
+  const client = await p.connect();
+  let locked = false, cleanUnlock = false;
+  try {
+    await client.query("SELECT pg_advisory_lock($1, $2)", [k1, k2]); // blocks until this node acquires it
+    locked = true;
+    return await fn();
+  } finally {
+    if (locked) { try { await client.query("SELECT pg_advisory_unlock($1, $2)", [k1, k2]); cleanUnlock = true; } catch {} }
+    // if we locked but couldn't unlock, the SESSION still holds it — destroy the connection (release(true)) so it
+    // never returns to the pool carrying a leaked lock that would wedge every future settle. Else pool it back.
+    try { client.release(locked && !cleanUnlock ? true : undefined); } catch {}
+  }
+}
+
 // Locks the single exchange row with SELECT ... FOR UPDATE so concurrent GE ops on ANY node serialise
 // (fine: the GE is not high-frequency). `mutator(data)` returns { data, result }; we persist + return result.
 export async function withExchange(mutator) {

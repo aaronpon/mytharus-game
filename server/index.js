@@ -1484,11 +1484,12 @@ class MytharusRoom extends Room {
       let ms;
       try { ms = await runOnExchange((x) => mythbond.markSettling(x.mythbook, listingId, rv.tradeId, null, Date.now())); } catch (e) { ms = { error: "busy" }; }
       if (!ms || ms.error) { await release(); return client.send("ge_error", { error: "busy" }); }
-      // 3) SETTLE on-chain OFF the lock. Serialise settles on THIS node so concurrent buys don't collide on the
-      //    spender nonce (audit NEW-H1). onSent records the seller-leg tx hash for reconciliation.
+      // 3) SETTLE on-chain OFF the lock. Serialise settles per-node (mythSettleChain) AND cluster-wide via a
+      //    Postgres advisory lock (store.withSettleLock, keyed by the spender wallet) so concurrent buys on ANY
+      //    node can't collide on the spender nonce / double-pay (audit NEW-H1). onSent records the seller-leg tx hash.
       const onSent = async (sellerTx) => { try { await runOnExchange((x) => mythbond.markSettling(x.mythbook, listingId, rv.tradeId, sellerTx, Date.now())); } catch (e) {} };
       let settleErr = null, definitive = true;
-      const doSettle = () => myth.settle({ tradeId: rv.tradeId, buyer: rv.buyerAddr, seller: rv.sellerAddr, units: rv.priceUnits, onSent });
+      const doSettle = () => store.withSettleLock(myth.settleLockKey(), () => myth.settle({ tradeId: rv.tradeId, buyer: rv.buyerAddr, seller: rv.sellerAddr, units: rv.priceUnits, onSent }));
       const p = mythSettleChain.then(doSettle, doSettle); mythSettleChain = p.catch(() => {});
       try { await p; } catch (e) { settleErr = (e && e.message) || String(e); definitive = !(e && e.definitive === false); }
       // 4) DEFINITIVE failure (no funds moved) -> release the reservation. UNKNOWN outcome -> LEAVE it settling so
