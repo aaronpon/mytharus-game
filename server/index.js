@@ -935,6 +935,16 @@ class MytharusRoom extends Room {
       if (!p || !acct) return; // guests have no economy
       if (handler(p, acct, m || {}) !== false) this.afterEcon(client, p, acct);
     };
+    // Bank actions (deposit/withdraw/move-coins) are human clicks, not a hot loop — cap them TIGHTER
+    // than the 60/s econ flood (5/sec) so a script can't machine-gun the bank. Keyed per ACCOUNT (survives reconnects).
+    this.bankWin = new Map(); // acct.name -> { t, n }
+    this._bankFlood = (acct) => {
+      const now = Date.now();
+      const r = this.bankWin.get(acct.name);
+      if (!r || now - r.t > 1000) { this.bankWin.set(acct.name, { t: now, n: 1 }); return false; }
+      return ++r.n > 5; // >5 bank actions/sec -> silently drop the excess
+    };
+    this.onBank = (handler) => this.onEcon((p, a, m) => this._bankFlood(a) ? false : handler(p, a, m));
     // item SOURCES — server decides the amount (client only names the kind). Until the
     // world is server-owned (phase 3 can verify a real tree/crop/fish exists), these are
     // additionally cooldown-limited so they can't be spammed to mint items.
@@ -1168,9 +1178,9 @@ class MytharusRoom extends Room {
       if (id === "seed" && !a.inv.seedGift) { a.inv.seedGift = true; econ.give(a, "s_turnip", 1); } // Maren's starter turnip seed (once)
       return ok;
     }));
-    this.onMessage("econ_deposit", this.onEcon((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
-    this.onMessage("econ_withdraw", this.onEcon((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
-    this.onMessage("econ_bankcoins", this.onEcon((p, a, m) => { // move coins carried<->banked (server-authoritative; bank coins are death-safe)
+    this.onMessage("econ_deposit", this.onBank((p, a, m) => econ.deposit(a, String(m.id || ""), m.qty) > 0));
+    this.onMessage("econ_withdraw", this.onBank((p, a, m) => econ.withdraw(a, String(m.id || ""), m.qty) > 0));
+    this.onMessage("econ_bankcoins", this.onBank((p, a, m) => { // move coins carried<->banked (server-authoritative; bank coins are death-safe)
       const op = String(m.op || ""), n = Math.floor(Number(m.n) || 0);
       if (n <= 0) return false;
       // Can't stash carried coins into the death-safe bank while in a dangerous realm — otherwise you
