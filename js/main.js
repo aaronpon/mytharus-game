@@ -3208,8 +3208,7 @@ function geMineHtml() { // My Offers — coin offers + MYTH bond listings SHARE 
       slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta("bond").ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:#c9a0ff">${MYTH_ICO} MYTH</b> Sell ${l.qty}× Bond<br><span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? ' disabled title="A buyer is paying — can\'t cancel mid-settlement"' : ' aria-label="Cancel this listing"'}>✕</button></div>`;
     }
   }
-  const free = GE_SLOTS - items.length;
-  if (free > 0) slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>${free > 1 ? `<div class="ge-more mk-sub">${free - 1} more free slot${free > 2 ? "s" : ""}</div>` : ""}`;
+  for (let i = items.length; i < GE_SLOTS; i++) slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`; // show EVERY free slot as its own box (all slots visible at once)
   const box = geMine.box || { coins: 0, items: {} };
   const chips = [];
   if ((box.coins | 0) > 0) chips.push(`<span class="ge-chip">${coinImg(box.coins)} ${fmtGold(box.coins)}</span>`);
@@ -3771,8 +3770,8 @@ function mythMarketHtml() { // the MYTH Market tab: swap box + sell form + listi
     return '<div class="myth-row"><span class="ii-ico">' + itemMeta("bond").ico + '</span><div class="myth-l"><span>' + l.qty + '× Bond</span><span class="mk-sub">' + mythFmt(unitOf(l)) + '/ea · seller nets ' + mythFmt(parseFloat(nets)) + '</span></div><span class="myth-price">' + price + ' MYTH</span><span class="myth-who">' + (mine ? "yours" : mythShort(l.seller)) + '</span>' + act + '</div>';
   }).join("");
   return '<div id="myth-status" style="color:#c9a0ff;font-weight:700;text-align:center;min-height:1.2em">' + (mythStatusMsg ? "⏳ " + mythStatusMsg : "") + '</div>' +
-    '<div class="myth-note">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
-    '<div class="myth-sell myth-swap"><div class="inv-section-title" style="margin-top:0">Get MYTH</div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="mk-sub" style="flex:1;min-width:150px">Swap MON → MYTH on Uniswap — opens in a new tab, use the same wallet</span><button class="mk-act" data-myth="swap">⇄ Swap on Uniswap ↗</button></div></div>' +
+    '<div class="myth-note">Buy and list your bonds for MYTH.</div>' +
+    '<div class="myth-swap" style="margin:8px 0"><button class="mk-act" data-myth="swap">Get MYTH ↗</button></div>' +
     '<div class="myth-sell"><div class="inv-section-title" style="margin-top:0">Sell a bond for MYTH — you have ' + itemCount("bond") + '</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input id="myth-qty" type="number" min="0" value="' + itemCount("bond") + '" style="width:64px"><input id="myth-price" type="text" placeholder="price (MYTH)" style="width:130px"><button class="mk-act" data-myth="list">List</button></div></div>' +
     '<div class="inv-section-title">Listings</div>' + (rows || '<div class="inv-empty">No bonds listed yet.</div>');
 }

@@ -283,14 +283,14 @@ button.ge-cat { width: 100%; background: none; font-family: inherit; text-align:
 .myth-l { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; } /* qty + unit-price/fee sub-line in a listing row */
 #market .inv-box { width: min(1040px, 96vw); height: min(720px, 90vh); height: min(720px, 90dvh); display: flex; flex-direction: column; overflow: hidden; } /* FIXED size: the panel no longer grows/shrinks with the item count — the body scrolls inside it. dvh: mobile URL bars shrink vh space */
 .ge-wrap { display: flex; height: 100%; }
-.ge-side { width: 168px; flex-shrink: 0; border-right: 1px solid #6b5836; padding-right: 8px; margin-right: 12px; position: sticky; top: 0; align-self: flex-start; } /* sticky: the category list stays put while the item grid scrolls (#market-body is the scroller) */
+.ge-side { width: 168px; flex-shrink: 0; padding-right: 8px; position: sticky; top: 0; align-self: flex-start; } /* sticky: the category list stays put while the item grid scrolls (#market-body is the scroller) */
 .ge-sh { font-size: 10px; letter-spacing: 2px; color: var(--ui-dim); text-transform: uppercase; margin: 4px 8px 7px; }
 .ge-cat { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px; color: var(--ui-text); font-size: 14px; cursor: pointer; margin-bottom: 3px; border: 1px solid transparent; }
 .ge-cat:hover { background: #20251c; }
 .ge-cat.on { background: #2a3122; border-color: var(--accent); color: #e8efcf; }
 .ge-ci { width: 20px; text-align: center; filter: saturate(.7); }
 .ge-badge { color: #6fce58; font-size: 9px; margin-left: auto; }
-.ge-main { flex: 1; min-width: 0; }
+.ge-main { flex: 1; min-width: 0; border-left: 1px solid #6b5836; padding-left: 12px; } /* the category divider lives here so it spans the FULL menu height (ge-side is content-height for its sticky categories) */
 .ge-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .ge-search { flex: 1; background: #14160f; border: 1px solid var(--ui-edge); color: var(--ui-text); border-radius: 6px; padding: 9px 12px; font-family: inherit; font-size: 14px; }
 .ge-search:focus { outline: none; border-color: var(--accent); }
@@ -342,6 +342,7 @@ button.ge-cat { width: 100%; background: none; font-family: inherit; text-align:
 /* phones: the left rail becomes a horizontal, swipeable category bar on top (a 116px rail ate a third of the screen) */
 @media (max-width: 620px) {
   .ge-wrap { flex-direction: column; }
+  .ge-main { border-left: none; padding-left: 0; } /* on phones the divider is horizontal (ge-side border-bottom), so drop the vertical one */
   .ge-side { display: flex; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; border-right: none; border-bottom: 1px solid #6b5836; padding: 0 26px 8px 0; margin: 0 0 10px; gap: 5px; position: static;
     -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); } /* right-edge fade = "more chips this way"; trailing padding keeps the last chip clear of the fade at full scroll */
   button.ge-cat { width: auto; } /* chips size to their label on phones (the 100% desktop width would stack them) */
