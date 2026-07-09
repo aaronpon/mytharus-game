@@ -2262,9 +2262,12 @@ function watchHomeNetwork() {
 }
 async function siweLogin(provider) {
   const accounts = await provider.request({ method: "eth_requestAccounts" });
-  const address = accounts && accounts[0];
+  let address = accounts && accounts[0];
   if (!address) throw new Error("No wallet account");
   await ensureMonad(provider); // help the user add/switch to Monad if they're on another network
+  // the network switch/add can change the active account in some wallets — re-read it so the SIWE message
+  // address matches the account that actually signs (else the wallet refuses: "address does not match").
+  try { const cur = await provider.request({ method: "eth_accounts" }); if (cur && cur[0]) address = cur[0]; } catch { /* keep the connected address */ }
   const nr = await (await fetch(`${AUTH_BASE}/nonce?t=${Date.now()}`, { cache: "no-store" })).json(); // cache-bust: a cached nonce = "used nonce" on re-login
   if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
   const issuedAt = new Date().toISOString(), exp = new Date(Date.now() + 600000).toISOString();
