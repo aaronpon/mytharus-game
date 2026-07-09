@@ -2213,6 +2213,42 @@ window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.d
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
 watchHomeNetwork(); setTimeout(checkHomeNetwork, 900); // proactively get an already-connected wallet onto Monad on the home screen
 
+// EIP-55 checksum the wallet address for the SIWE message. Phantom (and other strict wallets) refuse to
+// display the signature request unless the Address field is checksummed ("address does not match ...").
+// Self-contained keccak-256 (no deps; the client build is dependency-free) — validated vs test vectors.
+function keccak256(bytes) {
+  const MASK = (1n << 64n) - 1n, rotl = (x, n) => { n %= 64n; return n ? (((x << n) | (x >> (64n - n))) & MASK) : x; };
+  const RC = [0x0000000000000001n, 0x0000000000008082n, 0x800000000000808an, 0x8000000080008000n, 0x000000000000808bn, 0x0000000080000001n, 0x8000000080008081n, 0x8000000000008009n, 0x000000000000008an, 0x0000000000000088n, 0x0000000080008009n, 0x000000008000000an, 0x000000008000808bn, 0x800000000000008bn, 0x8000000000008089n, 0x8000000000008003n, 0x8000000000008002n, 0x8000000000000080n, 0x000000000000800an, 0x800000008000000an, 0x8000000080008081n, 0x8000000000008080n, 0x0000000080000001n, 0x8000000080008008n];
+  const rOff = [[0, 36, 3, 41, 18], [1, 44, 10, 45, 2], [62, 6, 43, 15, 61], [28, 55, 25, 21, 56], [27, 20, 39, 8, 14]];
+  const A = Array.from({ length: 5 }, () => [0n, 0n, 0n, 0n, 0n]), rate = 136;
+  const f = () => { for (let r = 0; r < 24; r++) {
+    const C = [0n, 0n, 0n, 0n, 0n]; for (let x = 0; x < 5; x++) C[x] = A[x][0] ^ A[x][1] ^ A[x][2] ^ A[x][3] ^ A[x][4];
+    const D = [0n, 0n, 0n, 0n, 0n]; for (let x = 0; x < 5; x++) D[x] = C[(x + 4) % 5] ^ rotl(C[(x + 1) % 5], 1n);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) A[x][y] ^= D[x];
+    const B = Array.from({ length: 5 }, () => [0n, 0n, 0n, 0n, 0n]);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) B[y][(2 * x + 3 * y) % 5] = rotl(A[x][y], BigInt(rOff[x][y]));
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) A[x][y] = B[x][y] ^ ((~B[(x + 1) % 5][y] & MASK) & B[(x + 2) % 5][y]);
+    A[0][0] ^= RC[r];
+  } };
+  const len = bytes.length, padded = new Uint8Array(Math.ceil((len + 1) / rate) * rate);
+  padded.set(bytes); padded[len] ^= 0x01; padded[padded.length - 1] ^= 0x80;
+  for (let off = 0; off < padded.length; off += rate) {
+    for (let i = 0; i < rate; i += 8) { let lane = 0n; for (let b = 7; b >= 0; b--) lane = (lane << 8n) | BigInt(padded[off + i + b]); const li = i / 8; A[li % 5][Math.floor(li / 5)] ^= lane; }
+    f();
+  }
+  const o = []; for (let li = 0; li < 25 && o.length < 32; li++) { let lane = A[li % 5][Math.floor(li / 5)]; for (let b = 0; b < 8; b++) { o.push(Number(lane & 0xffn)); lane >>= 8n; } }
+  let out = ""; for (let i = 0; i < 32; i++) out += ("0" + o[i].toString(16)).slice(-2); return out;
+}
+function toChecksumAddress(addr) {
+  try {
+    const a = String(addr).toLowerCase().replace(/^0x/, "");
+    if (!/^[0-9a-f]{40}$/.test(a)) return addr;
+    const h = keccak256(new TextEncoder().encode(a));
+    let out = "0x"; for (let i = 0; i < 40; i++) out += parseInt(h[i], 16) >= 8 ? a[i].toUpperCase() : a[i];
+    return out;
+  } catch { return addr; }
+}
+
 // If the wallet isn't on Monad, prompt to switch — and if Monad isn't added, add it (EIP-3326/3085).
 // Best-effort: login itself is chain-agnostic (personal_sign), so a decline still lets them in.
 const MONAD_CHAIN = "0x8f"; // 143 — Monad mainnet
@@ -2268,6 +2304,7 @@ async function siweLogin(provider) {
   // the network switch/add can change the active account in some wallets — re-read it so the SIWE message
   // address matches the account that actually signs (else the wallet refuses: "address does not match").
   try { const cur = await provider.request({ method: "eth_accounts" }); if (cur && cur[0]) address = cur[0]; } catch { /* keep the connected address */ }
+  address = toChecksumAddress(address); // SIWE requires an EIP-55 checksummed address (Phantom rejects lowercase)
   const nr = await (await fetch(`${AUTH_BASE}/nonce?t=${Date.now()}`, { cache: "no-store" })).json(); // cache-bust: a cached nonce = "used nonce" on re-login
   if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
   const issuedAt = new Date().toISOString(), exp = new Date(Date.now() + 600000).toISOString();
