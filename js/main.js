@@ -3604,7 +3604,7 @@ net.onGeNote = (m) => {
 };
 net.onGeError = (m) => {
   const err = (m && m.error) || "error";
-  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", too_many_reserves: "Too many pending MYTH buys — finish or wait", settle_failed: "MYTH payment failed — check your approval + balance", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
+  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", too_many_reserves: "Too many pending MYTH buys — finish or wait", settle_failed: "MYTH payment failed — check your approval + balance", settle_pending: "Payment is confirming on-chain — check your ‘My Orders’ box shortly", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
   toast("🏪 " + msg);
 };
 
@@ -3689,9 +3689,10 @@ async function mythSwitchChain(provider) {
   const hex = mythHexChain(mythCfg.chainId);
   try { await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] }); }
   catch (err) {
-    if (err && err.code === 4902) { // chain not in the wallet -> add it using the server-provided rpc/name (audit NEW-L2)
-      const rpc = (mythCfg && mythCfg.rpc) || "https://monad.rpc.blxrbdn.com", name = (mythCfg && mythCfg.chainName) || "Monad";
-      await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, chainName: name, nativeCurrency: { name, symbol: "MON", decimals: 18 }, rpcUrls: [rpc] }] });
+    if (err && err.code === 4902) { // chain not in the wallet -> add it with the server-provided rpc(s)/name (audit NEW-L2)
+      const rpcs = (mythCfg && mythCfg.rpcs && mythCfg.rpcs.length) ? mythCfg.rpcs : [(mythCfg && mythCfg.rpc) || "https://monad.rpc.blxrbdn.com"];
+      const name = (mythCfg && mythCfg.chainName) || "Monad";
+      await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, chainName: name, nativeCurrency: { name, symbol: "MON", decimals: 18 }, rpcUrls: rpcs }] });
     } else throw err;
   }
 }
@@ -3715,12 +3716,15 @@ async function mythApproveAndBuy(l) {
     // approve(spender, exactAmount) — the ONLY MYTH the backend can ever move
     const data = "0x095ea7b3" + mythCfg.spender.toLowerCase().replace(/^0x/, "").padStart(64, "0") + BigInt(l.priceUnits).toString(16).padStart(64, "0");
     flash("Approve the MYTH in your wallet…");
-    const hash = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: mythCfg.token, data }] });
+    let hash;
+    try { hash = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: mythCfg.token, data }] }); }
+    catch (e) { return toast(e && e.code === 4001 ? "Approval rejected" : "Wallet/RPC error — approval not sent, nothing charged"); } // rejected or RPC down -> we NEVER told the server to settle
     flash("Waiting for the approval to confirm…");
-    await mythWaitReceipt(provider, hash);
+    try { await mythWaitReceipt(provider, hash); }
+    catch (e) { return toast("Network/RPC issue — couldn't confirm the approval. Check your wallet before retrying (don't re-approve if it already went through)."); } // do NOT settle if we can't confirm on-chain
     flash("Settling the trade…");
-    net.sendMythBuy(l.id);
-  } catch (err) { toast("Approval cancelled or failed"); }
+    net.sendMythBuy(l.id); // ONLY after the approval is confirmed on-chain — an RPC failure above stops here, no settlement
+  } catch (err) { toast("Couldn't complete the swap — try again"); }
   finally { mythBusy = false; }
 }
 

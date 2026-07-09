@@ -1421,7 +1421,7 @@ class MytharusRoom extends Room {
     this.onMessage("myth_config", (client) => { // client asks what to approve (spender/token/chain/decimals)
       if (this._flood(client)) return;
       const s = myth.mythStatus();
-      client.send("myth_config", { enabled: s.ready, spender: s.spender, token: s.token, chainId: s.chainId, decimals: s.decimals, feeBps: s.feeBps, rpc: s.rpc, chainName: s.chainName });
+      client.send("myth_config", { enabled: s.ready, spender: s.spender, token: s.token, chainId: s.chainId, decimals: s.decimals, feeBps: s.feeBps, rpc: s.rpc, rpcs: s.rpcs, chainName: s.chainName });
     });
     this.onMessage("myth_listings", async (client) => {
       if (this._flood(client)) return;

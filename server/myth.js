@@ -41,7 +41,7 @@
 //                                  the 95/5 split (all-or-nothing, fee enforced on-chain). Deploy it with the
 //                                  settler = MYTH_SPENDER_KEY's address. Unset -> the two-tx relayer fallback.
 
-import { createPublicClient, createWalletClient, http, erc20Abi, parseUnits, formatUnits, isAddress, getAddress, keccak256, toBytes } from "viem";
+import { createPublicClient, createWalletClient, http, fallback, erc20Abi, parseUnits, formatUnits, isAddress, getAddress, keccak256, toBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 const CFG = {
@@ -76,19 +76,22 @@ export function mythStatus() {
   return { enabled: CFG.enabled, ready: mythEnabled(), missing: CFG.enabled ? configErrors() : ["MYTH_ENABLED"],
     token: CFG.token, chainId: CFG.chainId, decimals: CFG.decimals, feeBps: CFG.feeBps, spender: spenderAddress(), treasury: CFG.treasury || safeSpender(),
     settlement: isAddress(CFG.settlement) ? getAddress(CFG.settlement) : null, atomic: isAddress(CFG.settlement), // in atomic mode `spender` is the contract; the client approves whatever `spender` we report
-    rpc: CFG.rpc, chainName: process.env.MYTH_CHAIN_NAME || "Monad" }; // rpc/name so the client adds the RIGHT chain (audit NEW-L2)
+    rpc: rpcList()[0] || CFG.rpc, rpcs: rpcList(), chainName: process.env.MYTH_CHAIN_NAME || "Monad" }; // rpc(s)/name so the client adds the RIGHT chain with backups (audit NEW-L2)
 }
 function safeSpender() { try { return /^0x[0-9a-fA-F]{64}$/.test(CFG.spenderKey) ? privateKeyToAccount(CFG.spenderKey).address : null; } catch { return null; } }
+const rpcList = () => CFG.rpc.split(",").map((s) => s.trim()).filter(Boolean); // MONAD_RPC may be a comma-separated list; viem fails over to the next on error
 
 let _clients = null, _testClients = null;
 function clients() {
   if (_testClients) return _testClients; // test-only injection (see __setTestClients); production never sets this, so the gate below always runs live
   if (!mythEnabled()) throw new Error("MYTH settlement not configured/enabled (" + (CFG.enabled ? configErrors().join(",") : "MYTH_ENABLED") + ")");
   if (_clients) return _clients;
-  const chain = { id: CFG.chainId, name: "Monad", nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 }, rpcUrls: { default: { http: [CFG.rpc] } } };
+  const urls = rpcList();
+  const transport = urls.length > 1 ? fallback(urls.map((u) => http(u))) : http(urls[0]); // backup RPCs: auto-failover on error
+  const chain = { id: CFG.chainId, name: "Monad", nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 }, rpcUrls: { default: { http: urls } } };
   const account = privateKeyToAccount(CFG.spenderKey);
-  const pub = createPublicClient({ chain, transport: http(CFG.rpc) });
-  const wallet = createWalletClient({ account, chain, transport: http(CFG.rpc) });
+  const pub = createPublicClient({ chain, transport });
+  const wallet = createWalletClient({ account, chain, transport });
   _clients = { chain, account, pub, wallet, token: getAddress(CFG.token), treasury: getAddress(CFG.treasury || account.address), settlement: isAddress(CFG.settlement) ? getAddress(CFG.settlement) : null }; // treasury defaults to the spender wallet; settlement (if set) = the atomic contract
   return _clients;
 }
