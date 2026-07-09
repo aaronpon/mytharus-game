@@ -45,6 +45,7 @@ const A = {
   spender:  "0x3333333333333333333333333333333333333333",
   treasury: "0x4444444444444444444444444444444444444444",
   token:    "0x5555555555555555555555555555555555555555",
+  settlement: "0x6666666666666666666666666666666666666666",
 };
 // fee-leg tx hashes start "0xfee", seller-leg "0xseller", so receipts can be steered per leg.
 function fake({ allowance, balance, sellerStatus = "success", feeStatus = "success", sellerReceiptThrows = false }) {
@@ -64,10 +65,14 @@ function fake({ allowance, balance, sellerStatus = "success", feeStatus = "succe
     },
   };
   const wallet = {
-    async writeContract({ args }) {
-      const to = String(args[1]);
+    async writeContract({ functionName, args }) {
+      if (functionName === "settle") { // atomic contract: args = [tradeId, buyer, seller, amount]
+        writes.push({ fn: "settle", from: String(args[1]), seller: String(args[2]), value: args[3] });
+        return "0xseller" + (++n);
+      }
+      const to = String(args[1]); // transferFrom: args = [from, to, value]
       const isFee = to.toLowerCase() === A.treasury.toLowerCase();
-      writes.push({ from: String(args[0]), to, value: args[2] });
+      writes.push({ fn: "transferFrom", from: String(args[0]), to, value: args[2] });
       return (isFee ? "0xfee" : "0xseller") + (++n);
     },
   };
@@ -165,6 +170,23 @@ test("a MINED revert IS definitive (safe to release); a pre-broadcast failure is
   try { await myth.settle({ tradeId: "pre", buyer: A.buyer, seller: A.seller, units: 1000n }); } catch (e) { caught = e; }
   assert.notEqual(caught.definitive, false, "a pre-broadcast (short allowance) failure is treated as definitive");
   assert.equal(f.writes.length, 0, "nothing broadcast");
+  myth.__resetForTest();
+});
+
+test("CONTRACT mode: settle() does the 95/5 split in ONE atomic tx via the settlement contract", async () => {
+  myth.__resetForTest();
+  const f = fake({ allowance: 10_000n, balance: 10_000n });
+  f.clients.settlement = A.settlement; // atomic contract mode
+  myth.__setTestClients(f.clients);
+  let sent = null;
+  const r = await myth.settle({ tradeId: "atomic-1", buyer: A.buyer, seller: A.seller, units: 1000n, onSent: (h) => { sent = h; } });
+  assert.equal(r.ok, true);
+  assert.equal(r.atomic, true, "flagged atomic");
+  assert.equal(f.writes.length, 1, "ONE tx, not two");
+  assert.equal(f.writes[0].fn, "settle", "calls the contract's settle()");
+  assert.equal(f.writes[0].value, 1000n, "passes the FULL amount — the contract splits 95/5 on-chain");
+  assert.equal(f.writes[0].seller.toLowerCase(), A.seller, "seller is the recipient");
+  assert.ok(sent && sent.startsWith("0xseller"), "onSent received the settlement tx hash (reconciliation anchor)");
   myth.__resetForTest();
 });
 

@@ -23,6 +23,17 @@ const config: HardhatUserConfig = {
       accounts,
       chainId: 8453,
     },
+    // Monad — for MythSettlement (bond⇄MYTH). Mainnet chainId 143.
+    monad: {
+      url: process.env.MONAD_RPC || "https://monad.rpc.blxrbdn.com",
+      accounts,
+      chainId: 143,
+    },
+    monadTestnet: {
+      url: process.env.MONAD_TESTNET_RPC || "https://testnet-rpc.monad.xyz",
+      accounts,
+      chainId: Number(process.env.MONAD_TESTNET_CHAIN_ID || 10143),
+    },
   },
 };
 

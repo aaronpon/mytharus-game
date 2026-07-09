@@ -33,10 +33,15 @@
 //   MYTH_TOKEN=0x7cE32abE1d4b034C26dcd2eEdeDC007761e5CC00   MYTH ERC-20 (default: deployed address)
 //   MYTH_DECIMALS=18               MYTH token decimals
 //   MYTH_TREASURY=0x…              fee recipient (OPTIONAL — defaults to the spender address)
-//   MYTH_SPENDER_KEY=0x…           backend approved-spender private key (64 hex; needs native MON for gas)
-//   MYTH_FEE_BPS=500               fee in basis points (default 500 = 5%)
+//   MYTH_SPENDER_KEY=0x…           backend private key. RELAYER mode: the approved spender. ATOMIC mode:
+//                                  the settler that calls the contract. Either way needs native MON for gas.
+//   MYTH_FEE_BPS=500               fee in basis points (default 500 = 5%; capped 20%)
+//   MYTH_SETTLEMENT=0x…            OPTIONAL — the MythSettlement contract (contracts/MythSettlement.sol). When
+//                                  set, settlement is ATOMIC: the buyer approves the CONTRACT and one tx does
+//                                  the 95/5 split (all-or-nothing, fee enforced on-chain). Deploy it with the
+//                                  settler = MYTH_SPENDER_KEY's address. Unset -> the two-tx relayer fallback.
 
-import { createPublicClient, createWalletClient, http, erc20Abi, parseUnits, formatUnits, isAddress, getAddress } from "viem";
+import { createPublicClient, createWalletClient, http, erc20Abi, parseUnits, formatUnits, isAddress, getAddress, keccak256, toBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 const CFG = {
@@ -49,6 +54,7 @@ const CFG = {
   feeBps: Math.max(0, Math.min(2000, Number(process.env.MYTH_FEE_BPS ?? 500))),  // cap 20% — a mis-set ~100% fee would zero the seller leg (audit M5)
   confirmations: Math.max(1, Number(process.env.MYTH_CONFIRMATIONS || 2)),        // wait N confs before treating a transfer as final (reorg safety, audit M2)
   spenderKey: process.env.MYTH_SPENDER_KEY || "",
+  settlement: process.env.MYTH_SETTLEMENT || "", // OPTIONAL MythSettlement contract — if set, settle ATOMICALLY via the contract (buyer approves IT, one tx); else the two-tx relayer
 };
 
 // which required fields are missing/invalid (empty array = fully configured)
@@ -60,6 +66,7 @@ function configErrors() {
   if (!(Number.isInteger(CFG.decimals) && CFG.decimals >= 0 && CFG.decimals <= 36)) e.push("MYTH_DECIMALS");
   if (CFG.treasury && !isAddress(CFG.treasury)) e.push("MYTH_TREASURY"); // optional — defaults to the spender address (fee goes to the spender wallet)
   if (!/^0x[0-9a-fA-F]{64}$/.test(CFG.spenderKey)) e.push("MYTH_SPENDER_KEY");
+  if (CFG.settlement && !isAddress(CFG.settlement)) e.push("MYTH_SETTLEMENT"); // optional — must be a valid address if set
   return e;
 }
 
@@ -67,7 +74,8 @@ export function mythEnabled() { return CFG.enabled && configErrors().length === 
 // operator/status view — safe to expose (never returns the key)
 export function mythStatus() {
   return { enabled: CFG.enabled, ready: mythEnabled(), missing: CFG.enabled ? configErrors() : ["MYTH_ENABLED"],
-    token: CFG.token, chainId: CFG.chainId, decimals: CFG.decimals, feeBps: CFG.feeBps, spender: safeSpender(), treasury: CFG.treasury || safeSpender(),
+    token: CFG.token, chainId: CFG.chainId, decimals: CFG.decimals, feeBps: CFG.feeBps, spender: spenderAddress(), treasury: CFG.treasury || safeSpender(),
+    settlement: isAddress(CFG.settlement) ? getAddress(CFG.settlement) : null, atomic: isAddress(CFG.settlement), // in atomic mode `spender` is the contract; the client approves whatever `spender` we report
     rpc: CFG.rpc, chainName: process.env.MYTH_CHAIN_NAME || "Monad" }; // rpc/name so the client adds the RIGHT chain (audit NEW-L2)
 }
 function safeSpender() { try { return /^0x[0-9a-fA-F]{64}$/.test(CFG.spenderKey) ? privateKeyToAccount(CFG.spenderKey).address : null; } catch { return null; } }
@@ -81,22 +89,26 @@ function clients() {
   const account = privateKeyToAccount(CFG.spenderKey);
   const pub = createPublicClient({ chain, transport: http(CFG.rpc) });
   const wallet = createWalletClient({ account, chain, transport: http(CFG.rpc) });
-  _clients = { chain, account, pub, wallet, token: getAddress(CFG.token), treasury: getAddress(CFG.treasury || account.address) }; // treasury defaults to the spender wallet
+  _clients = { chain, account, pub, wallet, token: getAddress(CFG.token), treasury: getAddress(CFG.treasury || account.address), settlement: isAddress(CFG.settlement) ? getAddress(CFG.settlement) : null }; // treasury defaults to the spender wallet; settlement (if set) = the atomic contract
   return _clients;
 }
 
-// the address users must approve() so the backend can settle their MYTH (null until configured)
-export function spenderAddress() { return safeSpender(); }
+// the ADDRESS the buyer must approve(): the MythSettlement contract (atomic mode) or the backend EOA (relayer)
+export function spenderAddress() { return isAddress(CFG.settlement) ? getAddress(CFG.settlement) : safeSpender(); }
+// MythSettlement.settle(bytes32 tradeId, address buyer, address seller, uint256 amount) — atomic 95/5 split
+const SETTLE_ABI = [{ type: "function", name: "settle", stateMutability: "nonpayable", inputs: [{ name: "tradeId", type: "bytes32" }, { name: "buyer", type: "address" }, { name: "seller", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] }];
+const tradeKey = (id) => keccak256(toBytes(String(id))); // stable bytes32 for the on-chain event
 export function toBaseUnits(amountMyth) { return parseUnits(String(amountMyth), CFG.decimals); }
 export function fromBaseUnits(units) { return formatUnits(BigInt(units), CFG.decimals); }
 export function feeSplit(units) { const amt = BigInt(units); const fee = (amt * BigInt(CFG.feeBps)) / 10_000n; return { fee, toSeller: amt - fee }; }
 
 // Pre-flight: does `buyer` currently have BOTH the allowance AND the balance to cover `units`?
 export async function canSettle(buyer, units) {
-  const { pub, account, token } = clients();
+  const { pub, account, token, settlement } = clients();
+  const spender = settlement || account.address; // the buyer approves the contract (atomic) or the EOA (relayer)
   const owner = getAddress(buyer), amt = BigInt(units);
   const [allowance, balance] = await Promise.all([
-    pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, account.address] }),
+    pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, spender] }),
     pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
   ]);
   return { ok: allowance >= amt && balance >= amt, allowance, balance, need: amt };
@@ -119,7 +131,7 @@ export async function settle({ tradeId, buyer, seller, units, onSent }) {
   const prev = _settled.get(id);
   if (prev && prev.ok) return prev;                              // completed -> idempotent
   if (prev && prev.pending) throw Object.assign(new Error("settle_in_flight"), { definitive: false }); // concurrent same-trade -> refuse; outcome unknown, don't release (audit L1)
-  const { pub, wallet, account, chain, token, treasury } = clients();
+  const { pub, wallet, account, chain, token, treasury, settlement } = clients();
   const from = getAddress(buyer), to = getAddress(seller), amt = BigInt(units);
   if (!(amt > 0n)) throw new Error("amount<=0");
   if (from.toLowerCase() === to.toLowerCase()) throw new Error("self_trade");
@@ -130,17 +142,27 @@ export async function settle({ tradeId, buyer, seller, units, onSent }) {
   _settled.set(id, { pending: true });                          // reserve the id before ANY funds move
   let broadcast = false;                                        // has ANY transferFrom been sent to the network yet?
   try {
-    let feeTx = null;
-    if (fee > 0n) {                                             // FEE leg first (audit M1)
-      feeTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, treasury, fee], account, chain }); broadcast = true;
-      const rf = await pub.waitForTransactionReceipt({ hash: feeTx, confirmations: CFG.confirmations });
-      if (rf.status !== "success") throw Object.assign(new Error("fee_transfer_reverted"), { definitive: true }); // mined revert -> funds did NOT move
+    let sellerTx, feeTx = null;
+    if (settlement) {
+      // ATOMIC contract path: the buyer approved the CONTRACT; ONE call does the 95/5 split (all-or-nothing).
+      // No fee-leg/seller-leg ambiguity — a revert is a definite no-op, a success moves both.
+      sellerTx = await wallet.writeContract({ address: settlement, abi: SETTLE_ABI, functionName: "settle", args: [tradeKey(id), from, to, amt], account, chain }); broadcast = true;
+      if (onSent) { try { await onSent(sellerTx); } catch (_) {} }
+      const r = await pub.waitForTransactionReceipt({ hash: sellerTx, confirmations: CFG.confirmations });
+      if (r.status !== "success") throw Object.assign(new Error("settlement_reverted"), { definitive: true }); // mined revert -> nothing moved
+    } else {
+      // relayer fallback (no contract): FEE leg FIRST (audit M1), then the seller leg — two txs.
+      if (fee > 0n) {
+        feeTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, treasury, fee], account, chain }); broadcast = true;
+        const rf = await pub.waitForTransactionReceipt({ hash: feeTx, confirmations: CFG.confirmations });
+        if (rf.status !== "success") throw Object.assign(new Error("fee_transfer_reverted"), { definitive: true });
+      }
+      sellerTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, to, toSeller], account, chain }); broadcast = true;
+      if (onSent) { try { await onSent(sellerTx); } catch (_) { /* durable-mark failed; the caller's "settling" state + this hash still drive reconciliation */ } }
+      const r1 = await pub.waitForTransactionReceipt({ hash: sellerTx, confirmations: CFG.confirmations });
+      if (r1.status !== "success") throw Object.assign(new Error("seller_transfer_reverted"), { definitive: true });
     }
-    const sellerTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, to, toSeller], account, chain }); broadcast = true;
-    if (onSent) { try { await onSent(sellerTx); } catch (_) { /* durable-mark failed; the caller's "settling" state + this hash still drive reconciliation */ } }
-    const r1 = await pub.waitForTransactionReceipt({ hash: sellerTx, confirmations: CFG.confirmations });
-    if (r1.status !== "success") throw Object.assign(new Error("seller_transfer_reverted"), { definitive: true });
-    const result = { ok: true, tradeId: id, units: amt.toString(), toSeller: toSeller.toString(), fee: fee.toString(), sellerTx, feeTx };
+    const result = { ok: true, tradeId: id, units: amt.toString(), toSeller: toSeller.toString(), fee: fee.toString(), sellerTx, feeTx, atomic: !!settlement };
     _settled.set(id, result);
     return result;
   } catch (err) {
@@ -164,9 +186,9 @@ export async function txSucceeded(hash) {                        // did a sent t
     return { found: true, success: r.status === "success" };
   } catch (_) { return { found: false, success: false }; }       // not yet mined / dropped
 }
-export async function allowanceOf(buyer) {                        // remaining approval the buyer left our spender
-  const { pub, account, token } = clients();
-  return pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [getAddress(buyer), account.address] });
+export async function allowanceOf(buyer) {                        // remaining approval the buyer left our spender (contract or EOA)
+  const { pub, account, token, settlement } = clients();
+  return pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [getAddress(buyer), settlement || account.address] });
 }
 
 // Operator sanity check (run once after configuring): reads symbol/decimals from the configured
