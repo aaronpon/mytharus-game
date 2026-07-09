@@ -2209,8 +2209,9 @@ function sessionToLogin() {
 
 // ---- Sign-In With Ethereum (EIP-4361) over any EVM wallet (EIP-6963 discovery) ----
 const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
-window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); renderMobileWalletHelp(); } });
+window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); renderMobileWalletHelp(); checkHomeNetwork(); } });
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
+watchHomeNetwork(); setTimeout(checkHomeNetwork, 900); // proactively get an already-connected wallet onto Base on the home screen
 
 // If the wallet isn't on Base, prompt to switch — and if Base isn't added, add it (EIP-3326/3085).
 // Best-effort: login itself is chain-agnostic (personal_sign), so a decline still lets them in.
@@ -2230,6 +2231,33 @@ async function ensureBase(provider) {
         }] });
       } catch { /* declined adding — proceed (auth is chain-agnostic) */ }
     } /* else declined switching — proceed */
+  }
+}
+// HOME SCREEN network guard: if a wallet is ALREADY connected but on the wrong chain while the title
+// screen is up, proactively switch/add Base for them (fresh connects are handled inside siweLogin).
+let _netBusy = false;
+async function checkHomeNetwork() {
+  if (_netBusy) return;                                                 // one switch prompt at a time
+  try {
+    const title = document.getElementById("title");
+    if (started || !title || title.offsetParent === null) return;      // only on the visible home screen
+    const provider = window.ethereum || (([...eipWallets.values()][0] || {}).provider) || null;
+    if (!provider) return;
+    const accts = await provider.request({ method: "eth_accounts" });   // silent — no popup when not connected
+    if (!accts || !accts.length) return;                                // not connected yet -> handled at Connect
+    if ((await provider.request({ method: "eth_chainId" })) === "0x2105") { if (loginNote) loginNote.textContent = ""; return; }
+    _netBusy = true;
+    await ensureBase(provider);                                         // wrong network -> prompt switch, or add Base
+    const ok = (await provider.request({ method: "eth_chainId" })) === "0x2105";
+    if (loginNote) loginNote.textContent = ok ? "" : "Wrong network — switch your wallet to Base to play.";
+  } catch { /* best-effort */ } finally { _netBusy = false; }
+}
+function watchHomeNetwork() {
+  const p = window.ethereum;
+  if (p && p.on && !p._mytharusNetWatch) {
+    p._mytharusNetWatch = true;
+    p.on("chainChanged", () => checkHomeNetwork());
+    p.on("accountsChanged", () => checkHomeNetwork());
   }
 }
 async function siweLogin(provider) {
