@@ -316,6 +316,28 @@ function scheduleExchangeSync() { // coalesce DB writes (anti-DoS); at most ~4/s
 // a durable write in the SAFE order so no crash window can dupe (worst case is a rare, self-only loss).
 const persistMarketNow = () => store.saveMarket(serializeMarket(MARKET));
 const persistExchangeNow = () => store.saveExchange(ge.serialize(EXCHANGE));
+// ---- MYTH settlement reconciliation (audit C1/C2): resolve any bond⇄MYTH reservation whose on-chain
+// settle was in flight when a process died. For each "settling" reservation: if its seller-leg tx confirmed
+// -> deliver the bond to the buyer's collection box; if the buyer's allowance is still fully untouched ->
+// release; else leave it (fail-closed, manual review). Runs at boot + on an interval; a no-op unless MYTH is
+// enabled. Also prunes old settled records. Never re-sells a settling listing, so no double-sell/double-pay.
+async function reconcileMyth() {
+  if (!myth.mythEnabled()) return;
+  let pending = [];
+  try { await refreshExchangeView(); pending = mythbond.settlingReservations(EXCHANGE.mythbook); } catch { return; }
+  for (const s of pending) {
+    try {
+      let ok = null; // true=deliver, false=release, null=leave for a later pass
+      if (s.sellerTx) { const t = await myth.txSucceeded(s.sellerTx); ok = t.found ? t.success : null; }
+      else { const a = await myth.allowanceOf(s.buyer).catch(() => null); ok = (a != null && a >= BigInt(s.priceUnits)) ? false : null; }
+      if (ok === null) continue;
+      await runOnExchange((x) => { const f = mythbond.finalizeFill(x.mythbook, s.buyer, s.listingId, s.tradeId, ok, Date.now()); if (f.deliver) ge.addBoxItem(x, f.buyer, "bond", f.qty); return f; });
+      console.log(`MYTH reconcile: trade ${s.tradeId} -> ${ok ? "delivered" : "released"}`);
+    } catch (e) { console.log("MYTH reconcile error:", e && e.message); }
+  }
+  try { await runOnExchange((x) => ({ pruned: mythbond.pruneSettled(x.mythbook, Date.now()) })); } catch {}
+}
+if (myth.mythEnabled()) { reconcileMyth().catch(() => {}); const _mythTimer = setInterval(() => reconcileMyth().catch(() => {}), 5 * 60_000); if (_mythTimer.unref) _mythTimer.unref(); }
 // SECURITY: serialize Bond mints process-wide so the per-window cap's read-check-mint-log can't
 // interleave (concurrent mints all read the same pre-mint SUM and each pass the cap = TOCTOU bypass).
 let bondMintChain = Promise.resolve();
@@ -1417,21 +1439,23 @@ class MytharusRoom extends Room {
       client.send("myth_note", { kind: "listed", listing: r.listing }); client.send("econ", econ.snapshot(acct));
       client.send("myth_mine", mythbond.viewMyListings(EXCHANGE.mythbook, key, Date.now()));
     });
-    this.onMessage("myth_cancel", async (client, m) => { // SELLER: cancel a listing -> escrowed bonds returned
+    this.onMessage("myth_cancel", async (client, m) => { // SELLER: cancel a listing -> escrowed bonds go to the GE collection box
       if (this._flood(client)) return;
-      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
-      if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
+      const key = this.acctKeys.get(client.sessionId);
+      if (!key || !m) return client.send("ge_error", { error: "auth" });
       let r;
-      try { r = await runOnExchange((x) => mythbond.cancelListing(x.mythbook, acct, key, m.id | 0, Date.now()), () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); }
+      // remove the listing AND return the bonds to the collection box in ONE row-locked op (atomic; no dual-write)
+      try { r = await runOnExchange((x) => { const c = mythbond.cancelListing(x.mythbook, key, m.id | 0, Date.now()); if (c.deliver) ge.addBoxItem(x, c.seller, "bond", c.qty); return c; }); }
       catch (e) { console.log("myth_cancel txn failed:", e.message); return client.send("ge_error", { error: "busy" }); }
       if (r.error) return client.send("ge_error", { error: r.error });
-      client.send("myth_note", { kind: "cancelled", qty: r.qty }); client.send("econ", econ.snapshot(acct));
+      client.send("myth_note", { kind: "cancelled", qty: r.qty });
+      client.send("ge_mine", ge.viewMine(EXCHANGE, key)); // returned bond now sits in the collection box (claim via ge_collect)
       client.send("myth_mine", mythbond.viewMyListings(EXCHANGE.mythbook, key, Date.now()));
     });
     this.onMessage("myth_buy", async (client, m) => { // BUYER: pay MYTH (their signed approval) for a listed bond
       if (this._flood(client)) return;
-      const p = this.state.players.get(client.sessionId), key = this.acctKeys.get(client.sessionId), acct = this.accts.get(client.sessionId);
-      if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
+      const key = this.acctKeys.get(client.sessionId);
+      if (!key || !m) return client.send("ge_error", { error: "auth" });
       if (!myth.mythEnabled()) return client.send("ge_error", { error: "myth_off" });
       const listingId = m.id | 0;
       // 1) RESERVE (transactional) so two buyers can't settle the same listing
@@ -1439,17 +1463,21 @@ class MytharusRoom extends Room {
       try { rv = await runOnExchange((x) => mythbond.reserveFill(x.mythbook, key, listingId, Date.now())); }
       catch (e) { return client.send("ge_error", { error: "busy" }); }
       if (rv.error) return client.send("ge_error", { error: rv.error });
-      // 2) SETTLE on-chain OFF the lock: pull the buyer's approved MYTH -> 95% seller, 5% treasury
+      // 2) mark SETTLING durably (the listing can no longer expire/re-sell while the MYTH is moving), THEN settle
+      //    on-chain OFF the lock. onSent records the seller-leg tx hash so a crash mid-settle is reconcilable at boot.
+      try { await runOnExchange((x) => mythbond.markSettling(x.mythbook, listingId, rv.tradeId, null, Date.now())); } catch (e) {}
+      const onSent = async (sellerTx) => { try { await runOnExchange((x) => mythbond.markSettling(x.mythbook, listingId, rv.tradeId, sellerTx, Date.now())); } catch (e) {} };
       let settleErr = null;
-      try { await myth.settle({ tradeId: rv.tradeId, buyer: rv.buyerAddr, seller: rv.sellerAddr, units: rv.priceUnits }); }
+      try { await myth.settle({ tradeId: rv.tradeId, buyer: rv.buyerAddr, seller: rv.sellerAddr, units: rv.priceUnits, onSent }); }
       catch (e) { settleErr = (e && e.message) || String(e); }
-      // 3) FINALIZE (transactional): deliver the bond on success, release the reservation on failure
+      // 3) FINALIZE (transactional): on success deliver the bond to the buyer's collection box ATOMICALLY; else release
       let fin;
-      try { fin = await runOnExchange((x) => mythbond.finalizeFill(x.mythbook, acct, key, listingId, rv.tradeId, !settleErr, Date.now()), settleErr ? null : () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); }
+      try { fin = await runOnExchange((x) => { const f = mythbond.finalizeFill(x.mythbook, key, listingId, rv.tradeId, !settleErr, Date.now()); if (f.deliver) ge.addBoxItem(x, f.buyer, "bond", f.qty); return f; }); }
       catch (e) { console.log("myth_buy finalize failed:", e.message); return client.send("ge_error", { error: "finalize_failed", tradeId: rv.tradeId }); }
       if (settleErr) return client.send("ge_error", { error: "settle_failed", detail: settleErr });
       if (fin && fin.error) return client.send("ge_error", { error: fin.error });
-      client.send("myth_note", { kind: "bought", qty: fin.qty, listingId }); client.send("econ", econ.snapshot(acct));
+      client.send("myth_note", { kind: "bought", qty: fin.qty, listingId });
+      client.send("ge_mine", ge.viewMine(EXCHANGE, key)); // the bought bond is waiting in the collection box (claim via ge_collect)
       client.send("myth_listings", { listings: mythbond.viewListings(EXCHANGE.mythbook, Date.now()), mine: mythbond.viewMyListings(EXCHANGE.mythbook, key, Date.now()) });
     });
     // ---- SECURE admin Bond mint (the supply lever): admin-gated (same as admin_settile) + per-call/per-window cap + append-only audit ----

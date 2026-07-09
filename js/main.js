@@ -3604,7 +3604,7 @@ net.onGeNote = (m) => {
 };
 net.onGeError = (m) => {
   const err = (m && m.error) || "error";
-  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers (max 20)", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", settle_failed: "MYTH payment failed — check your approval + balance", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
+  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers (max 20)", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", too_many_reserves: "Too many pending MYTH buys — finish or wait", settle_failed: "MYTH payment failed — check your approval + balance", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
   toast("🏪 " + msg);
 };
 
@@ -3629,9 +3629,9 @@ net.onMythListings = (m) => { mythListings = (m && m.listings) || []; if (m && A
 net.onMythMine = (m) => { mythMine = Array.isArray(m) ? m : ((m && m.listings) || []); if (mythPanelOpen()) renderMythPanel(); };
 net.onMythNote = (m) => {
   if (!m) return;
-  if (m.kind === "bought") flash("Bought " + m.qty + "× Bond with MYTH");
+  if (m.kind === "bought") flash("Bought " + m.qty + "× Bond — collect it from the GE ‘My Orders’ box");
   else if (m.kind === "listed") flash("Listed your bond for MYTH");
-  else if (m.kind === "cancelled") flash("Listing cancelled — " + m.qty + "× Bond returned");
+  else if (m.kind === "cancelled") flash("Listing cancelled — " + m.qty + "× Bond is in your ‘My Orders’ box");
   net.sendMythListings();
 };
 function ensureMythEl() {
@@ -3707,6 +3707,8 @@ async function mythApproveAndBuy(l) {
   try {
     const accs = await provider.request({ method: "eth_requestAccounts" });
     const from = accs && accs[0]; if (!from) { toast("No wallet account"); return; }
+    const login = (loadAuth() || {}).name || ""; // the backend only settles the account you LOGGED IN with — approving from another wallet just wastes gas (audit L2)
+    if (login && from.toLowerCase() !== login.toLowerCase()) { toast("Switch your wallet to your logged-in account (" + mythShort(login) + ")"); return; }
     await mythSwitchChain(provider);
     // approve(spender, exactAmount) — the ONLY MYTH the backend can ever move
     const data = "0x095ea7b3" + mythCfg.spender.toLowerCase().replace(/^0x/, "").padStart(64, "0") + BigInt(l.priceUnits).toString(16).padStart(64, "0");

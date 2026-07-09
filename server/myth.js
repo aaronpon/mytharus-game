@@ -46,7 +46,8 @@ const CFG = {
   token: process.env.MYTH_TOKEN || "0x7cE32abE1d4b034C26dcd2eEdeDC007761e5CC00",
   decimals: Number(process.env.MYTH_DECIMALS || 18),
   treasury: process.env.MYTH_TREASURY || "",
-  feeBps: Math.max(0, Math.min(10_000, Number(process.env.MYTH_FEE_BPS ?? 500))),
+  feeBps: Math.max(0, Math.min(2000, Number(process.env.MYTH_FEE_BPS ?? 500))),  // cap 20% — a mis-set ~100% fee would zero the seller leg (audit M5)
+  confirmations: Math.max(1, Number(process.env.MYTH_CONFIRMATIONS || 2)),        // wait N confs before treating a transfer as final (reorg safety, audit M2)
   spenderKey: process.env.MYTH_SPENDER_KEY || "",
 };
 
@@ -107,35 +108,52 @@ export function settledResult(tradeId) { return _settled.get(String(tradeId)) ||
 export function __setTestClients(c) { _testClients = c; }        // inject fake pub/wallet clients to unit-test settle()/canSettle()
 export function __resetForTest() { _testClients = null; _clients = null; _settled.clear(); }
 
-// Settle one matched bond⇄MYTH trade: move `units` of the BUYER's MYTH via their approval —
-// (amount − fee) to the seller, `fee` to the treasury. Idempotent per tradeId. Resolves
-// { ok:true, sellerTx, feeTx } only after the seller leg is confirmed on-chain. Throws on a
-// failed pre-check or a reverted seller leg (the caller must then NOT release the bond).
-export async function settle({ tradeId, buyer, seller, units }) {
+// Settle one matched bond⇄MYTH trade: move `units` of the BUYER's MYTH via their approval. The FEE leg
+// goes FIRST (so a buyer can't front-run/skip the 5% after the seller leg lands — audit M1), then the
+// SELLER leg (which authorises bond delivery — reconciliation anchors on its tx hash via `onSent`).
+// Idempotent per tradeId; waits CFG.confirmations before treating a leg as final. Throws on a failed
+// pre-check or a reverted leg — the caller must then NOT deliver the bond.
+export async function settle({ tradeId, buyer, seller, units, onSent }) {
   const id = String(tradeId);
-  if (_settled.has(id)) return _settled.get(id);
+  const prev = _settled.get(id);
+  if (prev && prev.ok) return prev;                              // completed -> idempotent
+  if (prev && prev.pending) throw new Error("settle_in_flight"); // concurrent same-trade -> refuse (audit L1)
   const { pub, wallet, account, chain, token, treasury } = clients();
   const from = getAddress(buyer), to = getAddress(seller), amt = BigInt(units);
   if (!(amt > 0n)) throw new Error("amount<=0");
   if (from.toLowerCase() === to.toLowerCase()) throw new Error("self_trade");
   const { fee, toSeller } = feeSplit(amt);
+  if (!(toSeller > 0n)) throw new Error("seller_amount_zero");   // guard the degenerate all-fee case
   const pre = await canSettle(from, amt);
   if (!pre.ok) throw new Error("insufficient_allowance_or_balance");
-  // seller leg first (the trade's core value), then the fee leg; await each receipt (serialises nonces)
-  const sellerTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, to, toSeller], account, chain });
-  const r1 = await pub.waitForTransactionReceipt({ hash: sellerTx });
-  if (r1.status !== "success") throw new Error("seller_transfer_reverted");
-  let feeTx = null;
-  if (fee > 0n) {
-    try {
-      const h = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, treasury, fee], account, chain });
-      const r2 = await pub.waitForTransactionReceipt({ hash: h });
-      feeTx = r2.status === "success" ? h : { warn: "fee_transfer_reverted", hash: h }; // seller already paid — trade stands; reconcile fee off-band
-    } catch (err) { feeTx = { warn: "fee_transfer_error", error: String(err && err.message || err) }; }
-  }
-  const result = { ok: true, tradeId: id, units: amt.toString(), toSeller: toSeller.toString(), fee: fee.toString(), sellerTx, feeTx };
-  _settled.set(id, result);
-  return result;
+  _settled.set(id, { pending: true });                          // reserve the id before ANY funds move
+  try {
+    let feeTx = null;
+    if (fee > 0n) {                                             // FEE leg first (audit M1)
+      feeTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, treasury, fee], account, chain });
+      const rf = await pub.waitForTransactionReceipt({ hash: feeTx, confirmations: CFG.confirmations });
+      if (rf.status !== "success") throw new Error("fee_transfer_reverted");
+    }
+    const sellerTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, to, toSeller], account, chain });
+    if (onSent) { try { await onSent(sellerTx); } catch (_) { /* durable-mark failed; the caller's "settling" state + this hash still drive reconciliation */ } }
+    const r1 = await pub.waitForTransactionReceipt({ hash: sellerTx, confirmations: CFG.confirmations });
+    if (r1.status !== "success") throw new Error("seller_transfer_reverted");
+    const result = { ok: true, tradeId: id, units: amt.toString(), toSeller: toSeller.toString(), fee: fee.toString(), sellerTx, feeTx };
+    _settled.set(id, result);
+    return result;
+  } catch (err) { _settled.delete(id); throw err; }             // clear the pending marker so a legit retry can proceed
+}
+
+// --- reconciliation helpers (used at boot to resolve a reservation whose settlement was in flight) ---
+export async function txSucceeded(hash) {                        // did a sent transfer confirm on-chain?
+  if (!hash) return { found: false, success: false };
+  const { pub } = clients();
+  try { const r = await pub.getTransactionReceipt({ hash }); return { found: true, success: r.status === "success" }; }
+  catch (_) { return { found: false, success: false }; }         // not yet mined / dropped
+}
+export async function allowanceOf(buyer) {                        // remaining approval the buyer left our spender
+  const { pub, account, token } = clients();
+  return pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [getAddress(buyer), account.address] });
 }
 
 // Operator sanity check (run once after configuring): reads symbol/decimals from the configured

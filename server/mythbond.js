@@ -20,7 +20,9 @@ import * as econ from "./economy.js";
 
 export const MB_MAX_QTY = 100000;
 export const MB_MAX_OPEN_PER_ACCT = 12;       // open MYTH listings per seller (anti-spam)
-export const MB_RESERVE_TTL_MS = 90_000;      // a reservation frees up if settlement doesn't finalize in 90s
+export const MB_RESERVE_TTL_MS = 90_000;      // a PRE-settlement reservation frees after this; a "settling" one never auto-expires
+export const MB_MAX_RESERVE_PER_ACCT = 3;     // concurrent reservations one buyer may hold (anti-grief, audit M3)
+export const MB_SETTLED_KEEP_MS = 24 * 3600_000; // prune settled records older than this (audit M4)
 const MB_MAX_PRICE_UNITS = 10n ** 36n;        // sanity cap on the MYTH base-unit price
 
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
@@ -30,7 +32,10 @@ function parsePriceUnits(v) {
   if (s <= 0n || s > MB_MAX_PRICE_UNITS) return null;
   return s.toString();
 }
-const activeReserve = (l, now) => (l.reserved && now - l.reserved.at < MB_RESERVE_TTL_MS) ? l.reserved : null;
+// active while the pre-settlement TTL holds OR — once "settling" (the buyer's MYTH is moving) — forever:
+// a settling listing is NEVER re-sold or auto-expired (fail-closed). Only finalize() or on-chain
+// reconciliation may clear it (audit C1/C2).
+const activeReserve = (l, now) => (l.reserved && (l.reserved.settling || now - l.reserved.at < MB_RESERVE_TTL_MS)) ? l.reserved : null;
 const pub = (l, now) => ({ id: l.id, seller: l.seller, qty: l.qty, priceUnits: l.priceUnits, ts: l.ts, reserved: !!activeReserve(l, now) });
 
 export function createMythBook(saved) {
@@ -67,35 +72,62 @@ export function reserveFill(b, buyerKey, listingId, now) {
   if (!l) return { error: "gone" };
   if (l.seller === buyerKey) return { error: "self" };
   if (activeReserve(l, now)) return { error: "busy" };   // another buyer is settling this listing
+  const held = b.listings.reduce((n, x) => { const r = activeReserve(x, now); return n + (r && r.by === buyerKey ? 1 : 0); }, 0);
+  if (held >= MB_MAX_RESERVE_PER_ACCT) return { error: "too_many_reserves" }; // anti-grief (audit M3)
   const tradeId = "mb-" + (b.nextTrade++);
   l.reserved = { by: buyerKey, at: now, tradeId };
   return { ok: true, tradeId, listingId: l.id, seller: l.seller, sellerAddr: l.seller, buyerAddr: buyerKey, priceUnits: l.priceUnits, qty: l.qty };
 }
 
+// Mark a reservation "settling" — called BEFORE the on-chain settle (sellerTx null), then again from
+// settle's onSent with the seller-leg tx hash. Once settling, the reservation can't be re-sold or expire;
+// reconciliation resolves it from the chain. Keeps the original timestamp; only fills in the tx hash.
+export function markSettling(b, listingId, tradeId, sellerTx, now) {
+  const l = b.listings.find((x) => x.id === (listingId | 0));
+  if (!l || !l.reserved || l.reserved.tradeId !== tradeId) return { error: "gone" };
+  const prev = l.reserved.settling || {};
+  l.reserved.settling = { at: prev.at || now, sellerTx: sellerTx || prev.sellerTx || null };
+  return { ok: true };
+}
+
 // Finalize the saga. ok=true (MYTH settled on-chain): deliver the bonds + close the listing.
 // ok=false: release the reservation so the listing can be filled again.
-export function finalizeFill(b, buyerAcct, buyerKey, listingId, tradeId, ok, now) {
-  if (b.settled[tradeId]) return { ok: true, already: true };   // idempotent — this trade already delivered
+export function finalizeFill(b, buyerKey, listingId, tradeId, ok, now) {
+  if (b.settled[tradeId]) return { ok: true, already: true, deliver: false };  // already delivered
   const l = b.listings.find((x) => x.id === (listingId | 0));
   if (!l) return { error: "gone" };
   const r = l.reserved;
   if (!r || r.tradeId !== tradeId || r.by !== buyerKey) return { error: "not_reserver" };
-  if (!ok) { delete l.reserved; return { ok: true, released: true } }
-  econ.give(buyerAcct, "bond", l.qty);                          // deliver the purchased bonds to the buyer
+  if (!ok) { delete l.reserved; return { ok: true, released: true, deliver: false }; }
   b.settled[tradeId] = { at: now, listingId: l.id, buyer: buyerKey, qty: l.qty };
-  b.listings = b.listings.filter((x) => x !== l);               // close the listing
-  return { ok: true, qty: l.qty };
+  b.listings = b.listings.filter((x) => x !== l);
+  return { ok: true, deliver: true, buyer: buyerKey, qty: l.qty };             // caller: addBoxItem(x, buyer, "bond", qty) atomically in the same op
 }
 
-// SELLER cancels a listing (owner only, not mid-settlement) -> escrowed bonds returned.
-export function cancelListing(b, acct, key, listingId, now) {
+// SELLER cancels a listing (owner only, not mid-settlement). Tells the caller to return `qty` bonds to
+// the seller's GE collection box in the same exchange op (atomic — same H1 fix as finalize).
+export function cancelListing(b, key, listingId, now) {
   const l = b.listings.find((x) => x.id === (listingId | 0));
   if (!l) return { error: "gone" };
   if (l.seller !== key) return { error: "not_owner" };
   if (activeReserve(l, now)) return { error: "busy" };          // a settlement is in flight; try again shortly
   b.listings = b.listings.filter((x) => x !== l);
-  econ.give(acct, "bond", l.qty);                               // return the escrowed bonds
-  return { ok: true, qty: l.qty };
+  return { ok: true, deliver: true, seller: l.seller, qty: l.qty }; // caller: addBoxItem(x, seller, "bond", qty)
+}
+
+// ---- reconciliation + maintenance ----
+// reservations whose settlement is in flight — the boot reconciler resolves each against the chain
+export function settlingReservations(b) {
+  return b.listings.filter((l) => l.reserved && l.reserved.settling).map((l) => ({
+    listingId: l.id, tradeId: l.reserved.tradeId, buyer: l.reserved.by, sellerAddr: l.seller,
+    priceUnits: l.priceUnits, sellerTx: l.reserved.settling.sellerTx || null, at: l.reserved.settling.at,
+  }));
+}
+// drop settled records past the reconciliation horizon (they only guard finalize idempotency) — audit M4
+export function pruneSettled(b, now, keepMs = MB_SETTLED_KEEP_MS) {
+  let n = 0;
+  for (const id in b.settled) if (now - (b.settled[id].at || 0) > keepMs) { delete b.settled[id]; n++; }
+  return n;
 }
 
 // ---- views ----

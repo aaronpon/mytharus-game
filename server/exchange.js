@@ -41,7 +41,7 @@ export function serialize(x) {
 }
 
 function box(x, key) { return (x.boxes[key] = x.boxes[key] || { coins: 0, items: {} }); }
-function addBoxItem(x, key, item, qty) { const b = box(x, key); b.items[item] = (b.items[item] || 0) + qty; }
+export function addBoxItem(x, key, item, qty) { const b = box(x, key); b.items[item] = (b.items[item] || 0) + qty; } // exported so the MYTH marketplace can deliver a bought/refunded bond into the collection box ATOMICALLY within the same row-locked exchange op (no cross-table dual-write)
 function addBoxCoins(x, key, n) { box(x, key).coins += n; }
 const pubOrder = (o) => ({ id: o.id, side: o.side, item: o.item, qty: o.qty, remaining: o.remaining, price: o.price });
 
