@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Mytharus — Voxel Player Preview</title>
+<style>
+  html,body{margin:0;height:100%;background:#12140f;color:#e8e2d0;font-family:Georgia,serif;-webkit-user-select:none;user-select:none}
+  #wrap{max-width:900px;margin:0 auto;padding:16px}
+  h1{font-size:20px;letter-spacing:2px;color:#e8c860;margin:6px 0 2px}
+  p.sub{color:#9a8f76;font-size:13px;margin:0 0 14px}
+  .card{background:linear-gradient(#22251c,#171911);border:1px solid #3a4230;border-radius:12px;padding:14px;margin-bottom:14px}
+  .row{display:flex;flex-wrap:wrap;gap:18px;align-items:center}
+  canvas{image-rendering:pixelated;background:#0d0f0a;border-radius:8px}
+  label{font-size:12px;color:#b8c0a8;display:flex;flex-direction:column;gap:4px;align-items:center}
+  input[type=color]{width:44px;height:30px;border:none;background:none;cursor:pointer}
+  .big{display:flex;gap:24px;align-items:flex-end;justify-content:center;flex-wrap:wrap}
+  .cap{color:#7e8570;font-size:11px;text-align:center;margin-top:4px}
+  button{background:#2a3122;color:#e8efcf;border:1px solid #5a6150;border-radius:7px;padding:7px 12px;font-family:inherit;cursor:pointer}
+  button.on{border-color:#e8c860;background:#33351f}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>🧍 VOXEL PLAYER — PREVIEW</h1>
+  <p class="sub">Experimental: the player rebuilt as a real voxel model (same engine as the animals), with proper human proportions. This page is standalone — it does not touch the live game.</p>
+
+  <div class="card">
+    <div class="row" style="justify-content:center">
+      <label>Skin<input type="color" id="c-skin" value="#d8a878"></label>
+      <label>Hair<input type="color" id="c-hair" value="#5a3a22"></label>
+      <label>Shirt<input type="color" id="c-shirt" value="#3f74b0"></label>
+      <label>Pants<input type="color" id="c-pants" value="#4a3a2a"></label>
+      <button id="anim" class="on">Walking ▶</button>
+      <button id="mode" class="on">Legs: Rigid sticks</button>
+      <button id="spin">Auto-spin ○</button>
+    </div>
+    <div class="row" style="justify-content:center;margin-top:10px">
+      <button id="g-helmet">Helmet: none</button>
+      <button id="g-body">Chest: none</button>
+      <button id="g-legs">Legs armour: none</button>
+      <button id="g-weapon">Weapon: none</button>
+      <button id="g-all" class="on">Full set: none</button>
+    </div>
+    <div class="row" style="justify-content:center;margin-top:10px">
+      <button id="g-tool">Tool: none</button>
+      <button id="act" class="on">Action loop ▶</button>
+      <span class="cap" style="margin:0">← tool swings chop/mine; rod fishes</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="big">
+      <div><canvas id="hero" width="220" height="300" style="cursor:ew-resize;touch-action:none"></canvas><div class="cap">👆 drag to rotate — fully 3D, any angle</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="cap" style="text-align:left;margin:0 0 8px;color:#b8c0a8;font-size:12px">All 8 facings (walk frame):</div>
+    <div class="row" id="dirs" style="justify-content:center"></div>
+  </div>
+</div>
+
+<script type="module">
+import { voxelSprite8, WALK_FRAMES } from "./js/voxel.js";
+import { buildPlayerModel, PLAYER_LEG_H, PLAYER_GAIT } from "./js/playermodel.js";
+import { drawRiggedPlayer } from "./js/riggedplayer.js?v=11";
+
+const colors = { skin: "#d8a878", hair: "#5a3a22", shirt: "#3f74b0", pants: "#4a3a2a" };
+const gear = { helmet: 0, body: 0, legs: 0, weapon: 0, tool: null, toolTier: 2 };
+let walking = true, mode = "rigid", t0 = performance.now(), actionLoop = true;
+
+// draw the character into ctx at its bottom-centre, in the selected leg mode.
+// frame: 0 = idle, 1..8 = walk frames.
+function blit(ctx, dir, E, frame) {
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const cx = ctx.canvas.width / 2, cy = ctx.canvas.height * 0.84;
+  if (mode === "rigid") {
+    drawRiggedPlayer(ctx, cx, cy, E, dir, frame === 0 ? -1 : (frame - 1) / WALK_FRAMES, colors, 0, gear);
+  } else {
+    const name = `player_${colors.skin}_${colors.hair}_${colors.shirt}_${colors.pants}`;
+    const spr = voxelSprite8(name, buildPlayerModel(colors), dir, E, frame, PLAYER_LEG_H, PLAYER_GAIT);
+    ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
+  }
+}
+
+const heroCanvas = document.getElementById("hero");
+const heroCtx = heroCanvas.getContext("2d");
+let spin = 3;                 // continuous facing in dir-units (3 = face-on); the model is fully 3D
+let dragging = false, lastX = 0, autoSpin = false;
+
+function frame() {
+  const t = (performance.now() - t0) / 1000;
+  if (autoSpin && !dragging) spin += 0.02;               // idle turntable
+  heroCtx.clearRect(0, 0, heroCanvas.width, heroCanvas.height);
+  const cx = heroCanvas.width / 2, cy = heroCanvas.height * 0.84;
+  if (mode === "rigid") {
+    const phase = walking ? (t * 0.9) % 1 : -1;          // continuous walk cycle
+    // periodic swing so the chop/mine/attack (and fishing dip) animation is visible in the preview
+    const swings = actionLoop && (gear.tool === "axe" || gear.tool === "pick" || gear.tool === "rod" || gear.weapon);
+    const attack = swings ? Math.max(0, Math.sin((t % 1.6) / 1.6 * Math.PI)) : 0;
+    drawRiggedPlayer(heroCtx, cx, cy, 12, spin, phase, colors, attack, gear);
+  } else {
+    const wf = walking ? 1 + (Math.floor(t * 9) % WALK_FRAMES) : 0;
+    const name = `player_${colors.skin}_${colors.hair}_${colors.shirt}_${colors.pants}`;
+    const spr = voxelSprite8(name, buildPlayerModel(colors), (((Math.round(spin) % 8) + 8) % 8), 12, wf, PLAYER_LEG_H, PLAYER_GAIT);
+    heroCtx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
+  }
+  requestAnimationFrame(frame);
+}
+frame();
+
+heroCanvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; try { heroCanvas.setPointerCapture(e.pointerId); } catch (_) {} });
+heroCanvas.addEventListener("pointermove", (e) => { if (!dragging) return; spin += (e.clientX - lastX) * 0.025; lastX = e.clientX; });
+heroCanvas.addEventListener("pointerup", () => { dragging = false; });
+heroCanvas.addEventListener("pointercancel", () => { dragging = false; });
+document.getElementById("spin").addEventListener("click", (e) => { autoSpin = !autoSpin; e.target.classList.toggle("on", autoSpin); e.target.textContent = autoSpin ? "Auto-spin ⟳" : "Auto-spin ○"; });
+
+// gear tier cyclers (0 none -> 1 bronze -> 2 iron -> 3 steel)
+const TIERNAME = ["none", "bronze", "iron", "steel"];
+function bindGear(id, slot, label) {
+  document.getElementById(id).addEventListener("click", (e) => {
+    gear[slot] = (gear[slot] + 1) % 4;
+    e.target.textContent = `${label}: ${TIERNAME[gear[slot]]}`; e.target.classList.toggle("on", gear[slot] > 0);
+    drawDirs();
+  });
+}
+bindGear("g-helmet", "helmet", "Helmet"); bindGear("g-body", "body", "Chest");
+bindGear("g-legs", "legs", "Legs armour"); bindGear("g-weapon", "weapon", "Weapon");
+document.getElementById("g-all").addEventListener("click", (e) => {
+  const t = (gear.helmet + 1) % 4; gear.helmet = gear.body = gear.legs = gear.weapon = t;
+  for (const [id, l] of [["g-helmet", "Helmet"], ["g-body", "Chest"], ["g-legs", "Legs armour"], ["g-weapon", "Weapon"]]) {
+    const b = document.getElementById(id); b.textContent = `${l}: ${TIERNAME[t]}`; b.classList.toggle("on", t > 0);
+  }
+  e.target.textContent = `Full set: ${TIERNAME[t]}`; e.target.classList.toggle("on", t > 0); drawDirs();
+});
+
+// held-tool cycler: none -> axe -> pick -> rod
+const TOOLS = [null, "axe", "pick", "rod"];
+document.getElementById("g-tool").addEventListener("click", (e) => {
+  const i = (TOOLS.indexOf(gear.tool) + 1) % TOOLS.length; gear.tool = TOOLS[i];
+  e.target.textContent = `Tool: ${gear.tool || "none"}`; e.target.classList.toggle("on", !!gear.tool); drawDirs();
+});
+document.getElementById("act").addEventListener("click", (e) => {
+  actionLoop = !actionLoop; e.target.classList.toggle("on", actionLoop); e.target.textContent = actionLoop ? "Action loop ▶" : "Action off ⏸";
+});
+
+function drawDirs() {
+  const host = document.getElementById("dirs");
+  host.innerHTML = "";
+  for (let d = 0; d < 8; d++) {
+    const cv = document.createElement("canvas"); cv.width = 92; cv.height = 128;
+    host.appendChild(cv);
+    blit(cv.getContext("2d"), d, 6, walking ? 3 : 0);
+  }
+}
+drawDirs();
+
+for (const key of ["skin", "hair", "shirt", "pants"]) {
+  document.getElementById("c-" + key).addEventListener("input", (e) => { colors[key] = e.target.value; drawDirs(); });
+}
+document.getElementById("anim").addEventListener("click", (e) => { walking = !walking; e.target.textContent = walking ? "Walking ▶" : "Idle ⏸"; e.target.classList.toggle("on", walking); drawDirs(); });
+document.getElementById("mode").addEventListener("click", (e) => { mode = mode === "rigid" ? "voxel" : "rigid"; e.target.textContent = mode === "rigid" ? "Legs: Rigid sticks" : "Legs: Voxel"; e.target.classList.toggle("on", mode === "rigid"); drawDirs(); });
+</script>
+</body>
+</html>

@@ -1,11 +1,13 @@
 import { TILE_W, TILE_H, gridToWorld } from "./iso.js?v=78";
 import { T, CROPS, inPvpZone, biomeAt } from "./world.js?v=134"; // keep in lockstep with main.js's world.js version — a stale cached copy here would draw the PvP line against OLD zone data
-import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=78";
+import { voxelSprite, voxelSprite8, WALK_FRAMES } from "./voxel.js?v=79";
 import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { BUILDING_MODELS } from "./buildingmodels.js?v=79";
 import { hash2 } from "./noise.js?v=78";
-import { DEFAULT_LOOK } from "./looks.js?v=78";
+import { DEFAULT_LOOK } from "./looks.js?v=79";
+import { drawRiggedPlayer, whenFaceReady } from "./riggedplayer.js?v=1"; // EXPERIMENT: rigged voxel character
+export { whenFaceReady };
 
 // AI-generated painterly building sprites — drawn in place of the procedural quads for
 // non-enterable buildings. Two orientations per model: _sw (door on the left/front wall)
@@ -765,17 +767,18 @@ export class Renderer {
     // ---- floating "+1 item" texts (rising, fading) ----
     if (env.floaters && env.floaters.length) {
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.font = `bold ${Math.max(11, 12 * z)}px Cinzel, serif`;
-      ctx.lineWidth = 3 * z;
+      ctx.lineWidth = 2.4 * z;
       for (const f of env.floaters) {
         const s = cam.worldToScreen(f.wx, f.wy);
         const y = s.y - (14 + f.z) * z;
         ctx.globalAlpha = Math.max(0, Math.min(1, f.life / f.max));
         if (f.splat) { // RuneScape-style hit splat: irregular spiky blob behind a white number
+          ctx.font = `bold ${Math.max(11, 12 * z)}px Cinzel, serif`; // combat damage — unchanged
           const rx = (9 + f.text.length * 3.5) * z, ry = 10 * z;
           this._hitsplat(s.x, y, rx, ry, f.color);
           ctx.fillStyle = "#fff"; ctx.fillText(f.text, s.x, y);
         } else {
+          ctx.font = `bold ${Math.max(8, 8.5 * z)}px Cinzel, serif`; // resource-gain text — smaller
           ctx.strokeStyle = "#14100c"; ctx.strokeText(f.text, s.x, y);
           ctx.fillStyle = f.color; ctx.fillText(f.text, s.x, y);
         }
@@ -2126,6 +2129,40 @@ export class Renderer {
   }
 
   _player(cx, cy, z, pl) {
+    // EXPERIMENT: rigged voxel character (body only for now — gear + held tools come next).
+    {
+      const AA = pl.appearance || DEFAULT_LOOK;
+      const mnt = pl.mount ? 6 * z : 0;
+      if (pl.mount) this._steed(cx, cy, z, pl.mount, pl.moving ? pl.animT : 0);
+      this._shadow(cx, cy, z, 7);
+      // 8-DIRECTION facing from actual movement (velocity for remotes, move-target for the local
+      // player); holds the last direction when idle so the character keeps facing where it walked.
+      let mvx = 0, mvy = 0;
+      if (typeof pl.vx === "number" && (pl.vx || pl.vy)) { mvx = pl.vx; mvy = pl.vy; }
+      else if (pl.moving && typeof pl.tx === "number") { mvx = pl.tx - pl.gx; mvy = pl.ty - pl.gy; }
+      let dir;
+      if (pl.moving && (Math.abs(mvx) + Math.abs(mvy) > 0.001)) {
+        const idx = ((Math.round(Math.atan2(mvy, mvx) / (Math.PI / 4)) % 8) + 8) % 8; // world 8-dir
+        dir = (idx + 2) & 7;                                                          // -> voxel facing
+        pl._vdir = dir;
+      } else if (pl.swingT > 0) {
+        if (pl._ft) {                                                                 // exact tile of the tapped resource -> face it in full 8-dir (incl. 45° diagonals)
+          const idx = ((Math.round(Math.atan2(pl._ft.y - pl.gy, pl._ft.x - pl.gx) / (Math.PI / 4)) % 8) + 8) % 8;
+          dir = (idx + 2) & 7;
+        } else {
+          dir = [4, 6, 2, 0][(pl.facing | 0) & 3];                                    // remotes (no target tile): fall back to 4-dir facing
+        }
+        pl._vdir = dir;
+      } else {
+        dir = (pl._vdir != null) ? pl._vdir : [4, 6, 2, 0][(pl.facing | 0) & 3];      // idle: hold last, else face camera
+      }
+      const phase = pl.moving ? (pl.animT * 1.4) % 1 : -1;
+      const attack = (pl.swingT > 0 && pl.swingMax) ? Math.max(0, Math.min(1, 1 - pl.swingT / pl.swingMax)) : 0;
+      const heldTool = pl.equip && pl.equip.kind !== "item" ? pl.equip.tool : null;
+      const rr = drawRiggedPlayer(this.ctx, cx, cy - mnt, z * 2.4, dir, phase, { skin: AA.skin, hair: AA.hair, shirt: AA.shirt, pants: AA.pants }, attack, { helmet: pl.helmetTier || 0, body: pl.bodyTier || 0, legs: pl.legsTier || 0, weapon: pl.weaponTier || 0, tool: heldTool, toolTier: (pl.equip && pl.equip.tier) || pl.pickTier || 0 });
+      if (heldTool === "rod" && rr && rr.rodTip) { this._rodTip = rr.rodTip; this._rodTipFor = pl; } // fishing line attaches to the actual rigged rod tip
+      return;
+    }
     const A = pl.appearance || DEFAULT_LOOK;
     const skin = A.skin || DEFAULT_LOOK.skin;
     const shirt = A.shirt || DEFAULT_LOOK.shirt;
@@ -2257,8 +2294,8 @@ export class Renderer {
   // wielded sword, unique per tier (bronze / iron / steel)
   _sword(ox, oy, z, tier, angle) {
     const ctx = this.ctx;
-    const blade = ["#c89058", "#d2d6da", "#aeb8c4"][tier - 1] || "#d2d6da";
-    const guard = tier >= 3 ? "#7e8a98" : tier === 2 ? "#9aa0a4" : "#8a6038";
+    const blade = ["#c89058", "#8b9299", "#dfe4e8"][tier - 1] || "#8b9299"; // iron darker than steel (steel near-white)
+    const guard = tier >= 3 ? "#b8c0c8" : tier === 2 ? "#6f767d" : "#8a6038";
     const len = (13 + tier * 4) * z;
     ctx.save(); ctx.translate(ox, oy); ctx.rotate(angle);
     ctx.fillStyle = "#5a3e22"; ctx.fillRect(-1.4 * z, -4 * z, 2.8 * z, 5 * z);  // grip

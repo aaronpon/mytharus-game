@@ -1,8 +1,8 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=134";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer } from "./render.js?v=181";
+import { Renderer, whenFaceReady } from "./render.js?v=182";
 import { Net } from "./net.js?v=129";
-import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=78";
+import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=79";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
 import { initAudio, playSfx, playMobSfx, toggleMuted } from "./audio.js?v=78";
@@ -214,6 +214,7 @@ function spawnPour(tx, ty) {
 }
 
 function swing(tool) {
+  player.swingMax = tool === "pick" ? 0.5 : 0.3; // mining is a slower down-hold-up strike
   player.swingT = player.swingMax; player.swingTool = tool;
   const s = { axe: "chop", pick: "mine", sword: "swing", hand: "swing" }[tool];
   if (s) playSfx(s);
@@ -343,11 +344,12 @@ function startGather(x, y, kind) {
   gathering = { x, y, kind, ore: prop.ore || null, dur: gatherDur(kind, prop), t: 0, swingAt: 0 };
 }
 function tickGather(dt) {
-  if (!gathering) return;
+  if (!gathering) { player._ft = null; return; }
   const g = gathering;
-  if (!inRange(g.x, g.y)) { if (!player.nav) gathering = null; return; } // walked away / never arrived
-  if (!gatherKindAt(g)) { gathering = null; return; }                    // resource already gone
+  if (!inRange(g.x, g.y)) { if (!player.nav) { gathering = null; player._ft = null; } return; } // walked away / never arrived
+  if (!gatherKindAt(g)) { gathering = null; player._ft = null; return; }                    // resource already gone
   player.facing = g.x < Math.round(player.gx) ? 1 : g.x > Math.round(player.gx) ? 2 : g.y < Math.round(player.gy) ? 3 : 0;
+  player._ft = { x: g.x, y: g.y }; // exact resource tile -> the model faces it in full 8-dir (incl. diagonals) while chopping/mining
   g.t += dt; g.swingAt -= dt;
   if (g.swingAt <= 0) { swing(gatherToolFor(g.kind)); if (net.sendGatherSwing) net.sendGatherSwing(gatherToolFor(g.kind)); shakeProp(g.x, g.y); g.swingAt = 0.55; } // periodic swing animation (broadcast so others see the chop/mine)
   if (g.t >= g.dur) {
@@ -1988,7 +1990,7 @@ function buildHotbar() {
     d.className = "slot" + (tool ? "" : " empty");
     d.dataset.slot = slot;
     d.draggable = !!tool;
-    const ico = !tool ? "" : tool.id === "food" ? ((foodDef(hotbarSlots[slot]) || {}).ico || "") : tool.id === "potion" ? ((potionDef(hotbarSlots[slot]) || {}).ico || "") : `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png") : (TOOL_ICONS[tool.id] || ""))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">`; // seed=pouch, pick=tier icon, food/potion=item img, empty=blank
+    const ico = !tool ? "" : tool.id === "food" ? ((foodDef(hotbarSlots[slot]) || {}).ico || "") : tool.id === "potion" ? ((potionDef(hotbarSlots[slot]) || {}).ico || "") : `<img src="${tool.id === "seed" ? "img/items/seed.png" : (tool.id === "pick" && tool.tier ? ("img/tools/pick" + (tool.tier > 1 ? tool.tier : "") + ".png?v=3") : (tool.id === "weapon" && tool.tier ? ("img/weapons/sword" + tool.tier + ".png?v=4") : (TOOL_ICONS[tool.id] || "")))}" width="22" height="22" alt="${tool.lbl}" style="border-radius:4px">`; // seed=pouch, pick=tier icon, weapon=sword tier icon, food/potion=item img, empty=blank
     d.innerHTML = `<span class="key">${slot + 1}</span><span class="ico">${ico}</span><span class="lbl"></span><span class="qty"></span>`;
     d.addEventListener("click", () => {
       if (invPick) { hotbarSlots.forEach((s, i) => { if (s === invPick) hotbarSlots[i] = null; }); hotbarSlots[slot] = invPick; invPick = null; saveHotbarSlots(); buildHotbar(); if (!invEl.classList.contains("hidden")) renderInventory(); flash(`Placed in slot ${slot + 1}`); return; } // touch: place the picked tool
@@ -2123,6 +2125,7 @@ const avatarCanvas = document.getElementById("avatar");
 const customOpts = document.getElementById("custom-opts");
 function drawAvatar() {
   if (!avatarCanvas) return;
+  if (!drawAvatar._hooked) { drawAvatar._hooked = true; whenFaceReady(() => drawAvatar()); } // redraw once the face texture loads
   const g = avatarCanvas.getContext("2d");
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, avatarCanvas.width, avatarCanvas.height);
@@ -2141,7 +2144,7 @@ function refreshCustomSel() {
 function buildCustomizer() {
   if (!customOpts) return;
   customOpts.innerHTML = "";
-  for (const key of ["skin", "hair", "hairStyle", "shirt", "pants"]) {
+  for (const key of ["skin", "hair", "shirt", "pants"]) {
     const row = document.createElement("div"); row.className = "cust-row";
     const lbl = document.createElement("div"); lbl.className = "cust-label"; lbl.textContent = LOOK_LABELS[key];
     const sws = document.createElement("div"); sws.className = "cust-swatches";
@@ -2206,39 +2209,107 @@ function sessionToLogin() {
 
 // ---- Sign-In With Ethereum (EIP-4361) over any EVM wallet (EIP-6963 discovery) ----
 const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
-window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); renderMobileWalletHelp(); } });
+window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); renderMobileWalletHelp(); checkHomeNetwork(); } });
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
+watchHomeNetwork(); setTimeout(checkHomeNetwork, 900); // proactively get an already-connected wallet onto Monad on the home screen
 
-// If the wallet isn't on Base, prompt to switch — and if Base isn't added, add it (EIP-3326/3085).
-// Best-effort: login itself is chain-agnostic (personal_sign), so a decline still lets them in.
-async function ensureBase(provider) {
-  const BASE = "0x2105"; // 8453
+// EIP-55 checksum the wallet address for the SIWE message. Phantom (and other strict wallets) refuse to
+// display the signature request unless the Address field is checksummed ("address does not match ...").
+// Self-contained keccak-256 (no deps; the client build is dependency-free) — validated vs test vectors.
+function keccak256(bytes) {
+  const MASK = (1n << 64n) - 1n, rotl = (x, n) => { n %= 64n; return n ? (((x << n) | (x >> (64n - n))) & MASK) : x; };
+  const RC = [0x0000000000000001n, 0x0000000000008082n, 0x800000000000808an, 0x8000000080008000n, 0x000000000000808bn, 0x0000000080000001n, 0x8000000080008081n, 0x8000000000008009n, 0x000000000000008an, 0x0000000000000088n, 0x0000000080008009n, 0x000000008000000an, 0x000000008000808bn, 0x800000000000008bn, 0x8000000000008089n, 0x8000000000008003n, 0x8000000000008002n, 0x8000000000000080n, 0x000000000000800an, 0x800000008000000an, 0x8000000080008081n, 0x8000000000008080n, 0x0000000080000001n, 0x8000000080008008n];
+  const rOff = [[0, 36, 3, 41, 18], [1, 44, 10, 45, 2], [62, 6, 43, 15, 61], [28, 55, 25, 21, 56], [27, 20, 39, 8, 14]];
+  const A = Array.from({ length: 5 }, () => [0n, 0n, 0n, 0n, 0n]), rate = 136;
+  const f = () => { for (let r = 0; r < 24; r++) {
+    const C = [0n, 0n, 0n, 0n, 0n]; for (let x = 0; x < 5; x++) C[x] = A[x][0] ^ A[x][1] ^ A[x][2] ^ A[x][3] ^ A[x][4];
+    const D = [0n, 0n, 0n, 0n, 0n]; for (let x = 0; x < 5; x++) D[x] = C[(x + 4) % 5] ^ rotl(C[(x + 1) % 5], 1n);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) A[x][y] ^= D[x];
+    const B = Array.from({ length: 5 }, () => [0n, 0n, 0n, 0n, 0n]);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) B[y][(2 * x + 3 * y) % 5] = rotl(A[x][y], BigInt(rOff[x][y]));
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) A[x][y] = B[x][y] ^ ((~B[(x + 1) % 5][y] & MASK) & B[(x + 2) % 5][y]);
+    A[0][0] ^= RC[r];
+  } };
+  const len = bytes.length, padded = new Uint8Array(Math.ceil((len + 1) / rate) * rate);
+  padded.set(bytes); padded[len] ^= 0x01; padded[padded.length - 1] ^= 0x80;
+  for (let off = 0; off < padded.length; off += rate) {
+    for (let i = 0; i < rate; i += 8) { let lane = 0n; for (let b = 7; b >= 0; b--) lane = (lane << 8n) | BigInt(padded[off + i + b]); const li = i / 8; A[li % 5][Math.floor(li / 5)] ^= lane; }
+    f();
+  }
+  const o = []; for (let li = 0; li < 25 && o.length < 32; li++) { let lane = A[li % 5][Math.floor(li / 5)]; for (let b = 0; b < 8; b++) { o.push(Number(lane & 0xffn)); lane >>= 8n; } }
+  let out = ""; for (let i = 0; i < 32; i++) out += ("0" + o[i].toString(16)).slice(-2); return out;
+}
+function toChecksumAddress(addr) {
   try {
-    if ((await provider.request({ method: "eth_chainId" })) === BASE) return;
-    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE }] });
+    const a = String(addr).toLowerCase().replace(/^0x/, "");
+    if (!/^[0-9a-f]{40}$/.test(a)) return addr;
+    const h = keccak256(new TextEncoder().encode(a));
+    let out = "0x"; for (let i = 0; i < 40; i++) out += parseInt(h[i], 16) >= 8 ? a[i].toUpperCase() : a[i];
+    return out;
+  } catch { return addr; }
+}
+
+// If the wallet isn't on Monad, prompt to switch — and if Monad isn't added, add it (EIP-3326/3085).
+// Best-effort: login itself is chain-agnostic (personal_sign), so a decline still lets them in.
+const MONAD_CHAIN = "0x8f"; // 143 — Monad mainnet
+async function ensureMonad(provider) {
+  try {
+    if ((await provider.request({ method: "eth_chainId" })) === MONAD_CHAIN) return;
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: MONAD_CHAIN }] });
   } catch (e) {
     const code = e && (e.code || (e.data && e.data.originalError && e.data.originalError.code));
     if (code === 4902) { // chain not in the wallet -> add it (adding also switches)
       try {
         await provider.request({ method: "wallet_addEthereumChain", params: [{
-          chainId: BASE, chainName: "Base",
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: ["https://mainnet.base.org"], blockExplorerUrls: ["https://basescan.org"],
+          chainId: MONAD_CHAIN, chainName: "Monad",
+          nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 },
+          rpcUrls: ["https://rpc.monad.xyz"], blockExplorerUrls: ["https://monadvision.com"],
         }] });
       } catch { /* declined adding — proceed (auth is chain-agnostic) */ }
     } /* else declined switching — proceed */
   }
 }
+// HOME SCREEN network guard: if a wallet is ALREADY connected but on the wrong chain while the title
+// screen is up, proactively switch/add Base for them (fresh connects are handled inside siweLogin).
+let _netBusy = false;
+async function checkHomeNetwork() {
+  if (_netBusy) return;                                                 // one switch prompt at a time
+  try {
+    const title = document.getElementById("title");
+    if (started || !title || title.offsetParent === null) return;      // only on the visible home screen
+    const provider = window.ethereum || (([...eipWallets.values()][0] || {}).provider) || null;
+    if (!provider) return;
+    const accts = await provider.request({ method: "eth_accounts" });   // silent — no popup when not connected
+    if (!accts || !accts.length) return;                                // not connected yet -> handled at Connect
+    if ((await provider.request({ method: "eth_chainId" })) === MONAD_CHAIN) { if (loginNote) loginNote.textContent = ""; return; }
+    _netBusy = true;
+    await ensureMonad(provider);                                        // wrong network -> prompt switch, or add Monad
+    const ok = (await provider.request({ method: "eth_chainId" })) === MONAD_CHAIN;
+    if (loginNote) loginNote.textContent = ok ? "" : "Wrong network — switch your wallet to Monad to play.";
+  } catch { /* best-effort */ } finally { _netBusy = false; }
+}
+function watchHomeNetwork() {
+  const p = window.ethereum;
+  if (p && p.on && !p._mytharusNetWatch) {
+    p._mytharusNetWatch = true;
+    p.on("chainChanged", () => checkHomeNetwork());
+    p.on("accountsChanged", () => checkHomeNetwork());
+  }
+}
 async function siweLogin(provider) {
   const accounts = await provider.request({ method: "eth_requestAccounts" });
-  const address = accounts && accounts[0];
+  let address = accounts && accounts[0];
   if (!address) throw new Error("No wallet account");
   mythProvider = provider; // keep the connected provider for later MYTH on-chain approvals
-  await ensureBase(provider); // help the user add/switch to Base if they're on another network
+  await ensureMonad(provider); // help the user add/switch to Monad if they're on another network
+  // the network switch/add can change the active account in some wallets — re-read it so the SIWE message
+  // address matches the account that actually signs (else the wallet refuses: "address does not match").
+  try { const cur = await provider.request({ method: "eth_accounts" }); if (cur && cur[0]) address = cur[0]; } catch { /* keep the connected address */ }
+  address = toChecksumAddress(address); // SIWE requires an EIP-55 checksummed address (Phantom rejects lowercase)
   const nr = await (await fetch(`${AUTH_BASE}/nonce?t=${Date.now()}`, { cache: "no-store" })).json(); // cache-bust: a cached nonce = "used nonce" on re-login
   if (!nr || !nr.nonce) throw new Error("Couldn't reach the server");
   const issuedAt = new Date().toISOString(), exp = new Date(Date.now() + 600000).toISOString();
-  const message = `${location.host} wants you to sign in with your Ethereum account:\n${address}\n\nSign in to Mytharus.\n\nURI: ${location.origin}\nVersion: 1\nChain ID: 8453\nNonce: ${nr.nonce}\nIssued At: ${issuedAt}\nExpiration Time: ${exp}`;
+  const message = `${location.host} wants you to sign in with your Ethereum account:\n${address}\n\nSign in to Mytharus.\n\nURI: ${location.origin}\nVersion: 1\nChain ID: 143\nNonce: ${nr.nonce}\nIssued At: ${issuedAt}\nExpiration Time: ${exp}`;
   const signature = await provider.request({ method: "personal_sign", params: [message, address] });
   const vr = await (await fetch(`${AUTH_BASE}/verify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message, signature }) })).json();
   if (!vr || !vr.ok || !vr.token) throw new Error((vr && vr.error) || "Verification failed");
@@ -2447,6 +2518,8 @@ const DASH_UPDATES = [
 ];
 function dashRenderChar(canvas, appearance) {
   if (!canvas || typeof renderer === "undefined" || !renderer) return;
+  dashRenderChar._last = { canvas, appearance };  // redraw the dashboard avatar once the face texture loads
+  if (!dashRenderChar._hooked) { dashRenderChar._hooked = true; whenFaceReady(() => { const l = dashRenderChar._last; if (l) dashRenderChar(l.canvas, l.appearance); }); }
   const g = canvas.getContext("2d");
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height);
   const pc = renderer.ctx, pd = renderer.dpr;
@@ -2792,14 +2865,14 @@ const ITEM_IMG = (src, alt) => `<img src="${src}?v=78" alt="${String(alt || "").
 const CROP_ICO = {};
 for (const _c of Object.keys(CROPS)) CROP_ICO[_c] = ITEM_IMG("img/crops/" + _c + ".png", (CROPS[_c] || {}).name || _c);
 const SEED_ICO = ITEM_IMG("img/items/seed.png", "seed");
-const WEAPON_IMG = (t) => ITEM_IMG("img/weapons/sword" + t + ".png", (WEAPONS[t - 1] || {}).name || "weapon");
+const WEAPON_IMG = (t) => ITEM_IMG("img/weapons/sword" + t + ".png?v=4", (WEAPONS[t - 1] || {}).name || "weapon"); // ?v=2: steel sword recoloured white
 const ARMOR_TABLES = { helmet: HELMETS, body: BODIES, legs: LEGS };
 const ARMOR_IMG = (slot, t) => ITEM_IMG("img/armor/" + slot + t + ".png?v=2", ((ARMOR_TABLES[slot] || [])[t - 1] || {}).name || slot); // helmet1/body2/legs3 etc. (?v=2 for the redesigned icons)
 // Ore icons: transparent RS low-poly PNG (rembg, 128px) — replaces emoji color-circles in inventory
 const ORE_ICO = { coal: ITEM_IMG("img/items/coal.png", "Coal"), iron: ITEM_IMG("img/items/iron.png", "Iron Ore"), gold: ITEM_IMG("img/items/gold.png", "Gold Ore"), stone: ITEM_IMG("img/items/stone.png", "Stone") };
 const FISH_ICO = {}; for (const _f of Object.keys(FISH)) FISH_ICO[_f] = ITEM_IMG("img/fish/" + _f + ".png", (FISH[_f] || {}).name || _f); // AI voxel fish icons (replace the generic emoji)
 // Pickaxe icons: per-tier transparent PNG (bronze/iron/steel) — pick=tier1, pick2=tier2, pick3=tier3
-const PICK_IMG = (t) => ITEM_IMG("img/tools/pick" + (t > 1 ? t : "") + ".png", (PICKS[t - 1] || {}).name || "pickaxe");
+const PICK_IMG = (t) => ITEM_IMG("img/tools/pick" + (t > 1 ? t : "") + ".png?v=3", (PICKS[t - 1] || {}).name || "pickaxe"); // ?v=2: T-shaped tier-coloured picks
 const MAT_COLOR = { wood: "#8a5e34", stone: "#9aa0a2", coal: "#26242a", iron: "#c87a38", gold: "#f2c844", berry: "#d23b32", meat: "#b5503e", flint: "#3a3f44", silk: "#e8e4d0", pelt: "#cfd8de", venom: "#7aa83a", ember: "#f08030", ankh: "#e8c33a", obsidian: "#2a2630" };
 function invItem(ico, name, qty, kind, id) {
   const tag = kind ? ` data-kind="${kind}" data-id="${id}" data-key="${kind}:${id}" role="button" draggable="true"` : "";
@@ -3781,7 +3854,7 @@ function drawToolIcon(c, id) {
   }
 }
 function buildToolIcons() {
-  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=78"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
+  for (const t of TOOLS) TOOL_ICONS[t.id] = "img/tools/" + t.id + ".png?v=79"; // AI-generated (Imagen) transparent icons; drawToolIcon kept as fallback
 }
 function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
@@ -3995,6 +4068,7 @@ friendsEl.addEventListener("click", (e) => {
 let wardrobeEl = null, wardrobeCv = null;
 function drawWardrobePreview() {
   if (!wardrobeCv) return;
+  if (!drawWardrobePreview._hooked) { drawWardrobePreview._hooked = true; whenFaceReady(() => drawWardrobePreview()); } // redraw once the face texture loads
   const g = wardrobeCv.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wardrobeCv.width, wardrobeCv.height);
   const pc = renderer.ctx, pd = renderer.dpr; renderer.ctx = g; renderer.dpr = 1;
   renderer._player(wardrobeCv.width / 2, wardrobeCv.height - 16, 2.6, { facing: 0, moving: false, animT: 0, appearance: player.appearance, swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0 });
@@ -4012,7 +4086,7 @@ function buildWardrobe() {
   const x = document.createElement("button"); x.textContent = "✕"; x.style.cssText = "background:#5a4a30;border:none;color:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;"; x.addEventListener("click", closeWardrobe); head.appendChild(x);
   box.appendChild(head);
   wardrobeCv = document.createElement("canvas"); wardrobeCv.width = 130; wardrobeCv.height = 140; wardrobeCv.style.cssText = "display:block;margin:0 auto 10px;background:#3a4a2c;border-radius:8px;"; box.appendChild(wardrobeCv);
-  for (const key of ["skin", "hair", "hairStyle", "shirt", "pants"]) {
+  for (const key of ["skin", "hair", "shirt", "pants"]) {
     const row = document.createElement("div"); row.style.cssText = "margin:7px 0;";
     const lbl = document.createElement("div"); lbl.textContent = LOOK_LABELS[key]; lbl.style.cssText = "font-size:12px;color:#cbb;margin-bottom:4px;"; row.appendChild(lbl);
     const sws = document.createElement("div"); sws.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
