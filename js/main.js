@@ -3103,7 +3103,7 @@ const myKey = () => (username || "").toLowerCase();
 const GE_ITEMS = ["bond", "wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian", ...SEED_ORDER.map((c) => "p_" + c), ...Object.keys(FISH).map((f) => "f_" + f)];
 // marketplace grid state (browse ALL items, no dropdown): nav = a category id | "orders" | "detail"
 let geNav = "produce", geBackCat = "produce", gePrices = {}, geSearch = "";
-let geCur = "gold"; // bond detail currency tab: "gold" (coin order book) | "myth" (on-chain MYTH market)
+let gePricesLoaded = false; // false until the first ge_prices packet — cards show "…" (loading) instead of "—" (no orders)
 const GE_CATS = [
   { id: "produce",    label: "Produce",    ico: "🌾", type: "Crop",     match: (it) => it.startsWith("p_") },
   { id: "materials",  label: "Materials",  ico: "⛏️", type: "Material", match: (it) => ["wood", "stone", "coal", "iron", "gold", "flint", "bond"].includes(it) },
@@ -3131,18 +3131,27 @@ function refreshMarketCoins() {
   marketCoinsEl.innerHTML = coinImg(typeof c === "number" ? c : 0) + " " + fmtGold(typeof c === "number" ? c : 0);
 }
 function geBoxHas() { const b = geMine.box || {}; return (b.coins | 0) > 0 || Object.keys(b.items || {}).some((k) => b.items[k] > 0); }
-function geSyncTotal() { // live total = qty × price, updated without a full re-render (keeps input focus)
+function geSyncTotal() { // live total = qty × price + INLINE affordability check (red + disabled Confirm, not a post-hoc toast)
   const q = Math.floor(Number((marketBody.querySelector("#ge-qty") || {}).value) || 0);
   const pr = Math.floor(Number((marketBody.querySelector("#ge-price") || {}).value) || 0);
-  const t = marketBody.querySelector("#ge-total"); if (t) t.innerHTML = "Total: " + COIN + (q * pr).toLocaleString();
+  const t = marketBody.querySelector("#ge-total"), c = marketBody.querySelector(".ge-confirm");
+  if (!t) return;
+  const total = q * pr, coins = net.selfCoins() || 0;
+  let warn = "";
+  if (geSide === "buy" && total > coins) warn = `not enough coins — you have ${COIN}${fmtGold(coins)}`;
+  else if (geSide === "sell" && q > itemCount(geItem)) warn = `you only have ${itemCount(geItem)}`;
+  const incomplete = q < 1 || pr < 1; // don't shout while the form is still empty — just keep Confirm off
+  t.innerHTML = "Total: " + COIN + total.toLocaleString() + (warn ? ` <span class="ge-warn">· ${warn}</span>` : "");
+  t.classList.toggle("bad", !!warn);
+  if (c) c.disabled = !!warn || incomplete;
 }
-function geSideBar() { // left rail: category browse + My Orders
+function geSideBar() { // left rail: category browse + My Orders (real <button>s: keyboard-focusable, screen-reader friendly)
   return `<div class="ge-side">
     <div class="ge-sh">Browse</div>
-    ${GE_CATS.map((c) => `<div class="ge-cat${geNav === c.id ? " on" : ""}" data-nav="${c.id}"><span class="ge-ci">${c.ico}</span>${c.label}</div>`).join("")}
+    ${GE_CATS.map((c) => `<button class="ge-cat${geNav === c.id ? " on" : ""}" data-nav="${c.id}"><span class="ge-ci">${c.ico}</span>${c.label}</button>`).join("")}
     <div class="ge-sh" style="margin-top:14px">Trade</div>
-    <div class="ge-cat${geNav === "orders" ? " on" : ""}" data-nav="orders"><span class="ge-ci">📋</span>My Orders${geBoxHas() ? ` <span class="ge-badge">●</span>` : ""}</div>
-    ${(mythCfg && mythCfg.enabled) ? `<div class="ge-cat${geNav === "myth" ? " on" : ""}" data-nav="myth"><span class="ge-ci"><img src="img/ui/myth.png?v=1" alt="" style="width:18px;height:18px;vertical-align:middle"></span>Bond</div>` : ""}
+    <button class="ge-cat${geNav === "orders" ? " on" : ""}" data-nav="orders"><span class="ge-ci">📋</span>My Orders${geBoxHas() ? ` <span class="ge-badge">●</span>` : ""}</button>
+    ${(mythCfg && mythCfg.enabled) ? `<button class="ge-cat${geNav === "myth" ? " on" : ""}" data-nav="myth"><span class="ge-ci"><img src="img/ui/myth.png?v=1" alt="" style="width:18px;height:18px;vertical-align:middle"></span>MYTH Market</button>` : ""}
   </div>`;
 }
 function geGridHtml(catId) { // a category's items as a card grid (icon, guide price, best buy/sell, BUY/SELL)
@@ -3154,7 +3163,7 @@ function geGridHtml(catId) { // a category's items as a card grid (icon, guide p
     return `<div class="ge-card" data-item="${it}">
       <div class="ge-ico">${itemMeta(it).ico}</div>
       <div class="ge-nm">${itemMeta(it).name}</div><div class="ge-ty">${cat.type}</div>
-      <div class="ge-bs"><span>Buy <b>${p.buy ? geFmt(p.buy) : "—"}</b></span><span>Sell <b>${p.sell ? geFmt(p.sell) : "—"}</b></span></div>
+      <div class="ge-bs"><span>Buy <b>${p.buy ? geFmt(p.buy) : (gePricesLoaded ? "—" : "…")}</b></span><span>Sell <b>${p.sell ? geFmt(p.sell) : (gePricesLoaded ? "—" : "…")}</b></span></div>
       <div class="ge-acts"><button class="ge-cbuy" data-item="${it}" data-cside="buy">BUY</button><button class="ge-csell" data-item="${it}" data-cside="sell">SELL</button></div>
     </div>`;
   }).join("");
@@ -3169,53 +3178,55 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
     ? `<div class="mk-sub" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:2px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="Match at ${fmtGold(o.price)} each — ${geFmt(o.qty)} available" style="display:inline-flex;align-items:center;gap:3px;font-size:11px">${COIN}<b>${fmtGold(o.price)}</b><span style="opacity:.55">×${geFmt(o.qty)}</span></button>`).join("")}</div>`
     : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
   const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => COIN + geFmt(t.price)).join(", ")}</div>` : "";
-  const bookHtml = `<div class="ge-book"><div class="mk-sub ge-book-hd">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
-  // bond only: a currency tab swaps the whole trade area between the coin order book and the on-chain MYTH market
-  const mythOn = geItem === "bond" && mythCfg && mythCfg.enabled;
-  const curTabs = mythOn ? `<div class="ge-sides ge-cur"><button class="mk-act${geCur === "gold" ? " on" : ""}" data-cur="gold">${COIN} Gold</button><button class="mk-act${geCur === "myth" ? " on" : ""}" data-cur="myth">${MYTH_ICO} MYTH</button></div>` : "";
-  const tradeArea = (mythOn && geCur === "myth") ? mythMarketHtml() : `
+  const bookHtml = b
+    ? `<div class="ge-book"><div class="mk-sub ge-book-hd">📊 Live market — tap a price to match</div>${obRow("Sellers want", b.sells, "#e08a6a")}${obRow("Buyers offer", b.buys, "#6fd06f")}${lastT}</div>`
+    : `<div class="ge-book"><div class="mk-sub" style="opacity:.6">📊 Loading the order book…</div></div>`; // book not fetched yet ≠ empty book
+  // bond: the MYTH market is its OWN tab (single path — the old in-detail Gold/MYTH toggle duplicated it); link across
+  const mythLink = (geItem === "bond" && mythCfg && mythCfg.enabled) ? `<button class="mk-act" data-nav="myth" style="margin-left:8px" title="Trade bonds for MYTH">${MYTH_ICO} MYTH Market ›</button>` : "";
+  return `<div class="ge-detail">
+    <div class="ge-dhead"><button class="mk-act" data-act="back" aria-label="Back to ${geBackCat}">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${guide ? COIN + geFmt(guide) : "—"}</span>${mythLink}</div>
     <div class="ge-sides">${sideBtn("buy", "Buy")}${sideBtn("sell", "Sell")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
     <div class="ge-frow"><input id="ge-qty" type="number" min="${geSide === "sell" ? 0 : 1}" value="${geSide === "sell" ? itemCount(geItem) : 1}" style="width:74px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
-    <div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide ${COIN}${geFmt(guide)}</span></div>
-    <div class="ge-frow"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
+    <div class="mk-sub" style="margin-bottom:3px">Price per item${guide ? ` · <span style="color:#f3c63a">guide ${COIN}${geFmt(guide)}</span>` : ""}</div>
+    <div class="ge-frow"><input id="ge-price" type="number" min="1" value="${guide || ""}" placeholder="price" style="width:90px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
     ${bookHtml}
-    <div id="ge-total" class="ge-total">Total: ${COIN}${(guide || 50).toLocaleString()}</div>
-    <button class="mk-act ge-confirm ${geSide}" data-act="confirm">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>`;
-  return `<div class="ge-detail">
-    <div class="ge-dhead"><button class="mk-act" data-act="back">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${COIN}${geFmt(guide)}</span></div>
-    ${curTabs}${tradeArea}
+    <div id="ge-total" class="ge-total">Total: ${COIN}${(guide || 0).toLocaleString()}</div>
+    <button class="mk-act ge-confirm ${geSide}" data-act="confirm">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>
   </div>`;
 }
 function geMineHtml() { // My Offers — coin offers + MYTH bond listings SHARE the GE_SLOTS slots + collection box
   const orders = geMine.orders || [], myth = mythMine || [];
   const items = [...orders.map((o) => ({ coin: o })), ...myth.map((l) => ({ myth: l }))];
   let slots = "";
-  for (let i = 0; i < GE_SLOTS; i++) {
-    const it = items[i];
-    if (it && it.coin) {
+  for (const it of items) {
+    if (it.coin) {
       const o = it.coin, pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
-      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price} · ${pct}%</span></div></div><button class="mk-act danger ge-x" data-act="cancel" data-id="${o.id}">✕</button></div>`;
-    } else if (it && it.myth) {
+      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price}</span></div></div><div class="ge-fill" title="${pct}% filled"><i style="width:${pct}%"></i></div><button class="mk-act danger ge-x" data-act="cancel" data-id="${o.id}" aria-label="Cancel this offer">✕</button></div>`;
+    } else if (it.myth) {
       const l = it.myth, price = mythUnitsToStr(l.priceUnits);
-      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta("bond").ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:#c9a0ff">${MYTH_ICO} MYTH</b> Sell ${l.qty}× Bond<br><span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? " disabled" : ""}>✕</button></div>`;
-    } else {
-      slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
+      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta("bond").ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:#c9a0ff">${MYTH_ICO} MYTH</b> Sell ${l.qty}× Bond<br><span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? ' disabled title="A buyer is paying — can\'t cancel mid-settlement"' : ' aria-label="Cancel this listing"'}>✕</button></div>`;
     }
   }
+  const free = GE_SLOTS - items.length;
+  if (free > 0) slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>${free > 1 ? `<div class="ge-more mk-sub">${free - 1} more free slot${free > 2 ? "s" : ""}</div>` : ""}`;
   const box = geMine.box || { coins: 0, items: {} };
-  const its = Object.keys(box.items || {}).filter((k) => box.items[k] > 0).map((k) => `${box.items[k]}× ${itemMeta(k).name}`).join(", ");
-  const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? COIN + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
+  const chips = [];
+  if ((box.coins | 0) > 0) chips.push(`<span class="ge-chip">${coinImg(box.coins)} ${fmtGold(box.coins)}</span>`);
+  for (const k of Object.keys(box.items || {})) if (box.items[k] > 0) chips.push(`<span class="ge-chip"><span class="ii-ico">${itemMeta(k).ico}</span> ${box.items[k]}× ${itemMeta(k).name}</span>`);
   return `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${items.length}/${GE_SLOTS} slots</div>
     <div class="ge-slots">${slots}</div>
-    <div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${boxStr}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect</button>` : ""}</div>`;
+    <div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${chips.length ? `<span class="ge-boxchips">${chips.join("")}</span>` : "empty"}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect all</button>` : ""}</div>`;
 }
 function renderMarket() { // Grand Exchange — browse ALL items as a grid; tap one for its order book
   refreshMarketCoins();
+  const badge = document.getElementById("ge-title-badge"); if (badge) badge.classList.toggle("hidden", !geBoxHas()); // header ● — visible even when the mobile chip bar is scrolled away
   if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">Reconnecting to the server…</div>`; return; } // connection-status guard (play is paused while disconnected)
   const main = geNav === "orders" ? geMineHtml() : geNav === "myth" ? ('<div class="inv-section-title" style="margin-top:0">Bond ⇄ MYTH</div>' + mythMarketHtml()) : geNav === "detail" ? geDetailHtml() : geGridHtml(geNav);
   marketBody.innerHTML = `<div class="ge-wrap">${geSideBar()}<div class="ge-main">${main}</div></div>`;
   if (geNav === "detail") geSyncTotal();
+  // phones: the sidebar is a horizontal chip bar — keep the ACTIVE chip scrolled into view so nav never hides
+  if (matchMedia("(max-width: 620px)").matches) { const on = marketBody.querySelector(".ge-side .ge-cat.on"); if (on && on.scrollIntoView) try { on.scrollIntoView({ inline: "nearest", block: "nearest" }); } catch (_) {} }
 }
 function geFilterGrid() { // live search without re-render (keeps input focus)
   const q = geSearch.trim().toLowerCase(); let vis = 0;
@@ -3233,24 +3244,40 @@ function closeMarket() { marketEl.classList.add("hidden"); }
 document.getElementById("market-btn").addEventListener("click", (e) => { e.stopPropagation(); if (marketEl.classList.contains("hidden")) openMarket(); else closeMarket(); });
 document.getElementById("market-close").addEventListener("click", closeMarket);
 marketEl.addEventListener("click", (e) => { if (e.target === marketEl) closeMarket(); });
+addEventListener("keydown", (e) => { // Escape closes the GE (chat/wardrobe already honor it — the GE was the odd one out)
+  if (e.key === "Escape" && !marketEl.classList.contains("hidden") && document.activeElement !== chatInputEl) closeMarket();
+});
 marketBody.addEventListener("input", (e) => {
-  if (e.target && (e.target.id === "ge-qty" || e.target.id === "ge-price")) geSyncTotal();
-  else if (e.target && e.target.id === "ge-search") { geSearch = e.target.value; geFilterGrid(); }
+  if (!e.target) return;
+  if (e.target.id === "ge-qty") { delete e.target.dataset.max; geSyncTotal(); } // manual qty edit turns "Max tracking" off
+  else if (e.target.id === "ge-price") {
+    // Max was qty = coins ÷ price — keep it TRUE when the price changes instead of going silently stale
+    const qi = marketBody.querySelector("#ge-qty");
+    if (qi && qi.dataset.max && geSide === "buy") { const pr = Math.floor(Number(e.target.value) || 1); qi.value = Math.max(1, Math.floor((net.selfCoins() || 0) / Math.max(1, pr))); }
+    geSyncTotal();
+  }
+  else if (e.target.id === "ge-search") { geSearch = e.target.value; geFilterGrid(); }
 });
 marketBody.addEventListener("click", (e) => {
   const nav = e.target.closest("[data-nav]");
   if (nav) { geNav = nav.dataset.nav; if (geNav !== "orders" && geNav !== "detail" && geNav !== "myth") geBackCat = geNav; if (geNav === "orders") { net.sendGeMine(); net.sendMythListings(); } if (geNav === "myth") { net.sendMythConfig(); net.sendMythListings(); } renderMarket(); return; }
   if (geNav !== "detail") { // grid: tap a card (or its BUY/SELL) -> open that item's order-book detail
     const card = e.target.closest("[data-item]");
-    if (card) { geItem = card.dataset.item; const cb = e.target.closest("[data-cside]"); geSide = cb ? cb.dataset.cside : "buy"; geNav = "detail"; geCur = "gold"; net.sendGeQuery(geItem); renderMarket(); return; }
+    if (card) { geItem = card.dataset.item; const cb = e.target.closest("[data-cside]"); geSide = cb ? cb.dataset.cside : "buy"; geNav = "detail"; net.sendGeQuery(geItem); renderMarket(); return; }
   }
   const back = e.target.closest("[data-act='back']"); if (back) { geNav = geBackCat || "produce"; renderMarket(); return; }
-  const ct = e.target.closest("[data-cur]"); if (ct) { geCur = ct.dataset.cur; if (geCur === "myth") { net.sendMythConfig(); net.sendMythListings(); } renderMarket(); return; }
-  const mb = e.target.closest("[data-myth]"); if (mb) return onMythClick(e); // MYTH buy/sell/cancel inside the bond detail
+  // cancelling kills an escrowed offer — arm on the first tap ("Sure?"), act on the second (mis-tap protection)
+  const cx = e.target.closest("[data-act='cancel'], [data-myth='cancel']");
+  if (cx && !cx.dataset.armed) {
+    cx.dataset.armed = "1"; cx.classList.add("armed"); const was = cx.textContent; cx.textContent = "Sure?";
+    setTimeout(() => { if (cx.isConnected) { delete cx.dataset.armed; cx.classList.remove("armed"); cx.textContent = was; } }, 2500);
+    return;
+  }
+  const mb = e.target.closest("[data-myth]"); if (mb) return onMythClick(e); // MYTH buy/sell/cancel (MYTH tab + My Orders slots)
   const sb = e.target.closest("[data-side]"); if (sb) { geSide = sb.dataset.side; renderMarket(); return; }
   const st = e.target.closest(".ge-step"); if (st) {
     const qi = marketBody.querySelector("#ge-qty"), pi = marketBody.querySelector("#ge-price");
-    if (st.dataset.q != null) { let v = st.dataset.q; if (v === "max") { const pr = Math.floor(Number(pi && pi.value) || 1); v = geSide === "sell" ? itemCount(geItem) : Math.floor((net.selfCoins() || 0) / Math.max(1, pr)); } if (qi) qi.value = Math.max(1, v | 0); }
+    if (st.dataset.q != null) { let v = st.dataset.q; if (qi) delete qi.dataset.max; if (v === "max") { const pr = Math.floor(Number(pi && pi.value) || 1); v = geSide === "sell" ? itemCount(geItem) : Math.floor((net.selfCoins() || 0) / Math.max(1, pr)); if (qi && geSide === "buy") qi.dataset.max = "1"; } if (qi) qi.value = Math.max(1, v | 0); }
     else if (st.dataset.p != null) { const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0, cur = Math.floor(Number(pi && pi.value) || 0); const np = st.dataset.p === "guide" ? (guide || cur || 1) : /^\d+$/.test(st.dataset.p) ? (Number(st.dataset.p) | 0) : Math.round(cur * (st.dataset.p === "-5" ? 0.95 : 1.05)); if (pi) pi.value = Math.max(1, np | 0); }
     geSyncTotal(); return;
   }
@@ -3439,7 +3466,7 @@ net.onDm = (m) => {
 };
 net.onGeBook = (m) => { if (m && m.item) { geBook = m; if (!marketEl.classList.contains("hidden") && geNav === "detail" && m.item === geItem) renderMarket(); } };
 net.onGeMine = (m) => { if (m) { geMine = { orders: m.orders || [], box: m.box || { coins: 0, items: {} } }; if (!marketEl.classList.contains("hidden") && geNav === "orders") renderMarket(); } };
-net.onGePrices = (m) => { if (m && m.prices) { gePrices = m.prices; if (!marketEl.classList.contains("hidden") && geNav !== "orders" && geNav !== "detail") renderMarket(); } }; // bulk grid prices arrived
+net.onGePrices = (m) => { if (m && m.prices) { gePrices = m.prices; gePricesLoaded = true; if (!marketEl.classList.contains("hidden") && geNav !== "orders" && geNav !== "detail") renderMarket(); } }; // bulk grid prices arrived
 
 // ---------------- admin map editor (server-gated: the toolbar only appears for allowlisted admins) ----------------
 const BLD_FOOT = { cottage: 3, cabin: 3, bank: 4, store: 3, armory: 3, townhouse: 3, hut: 3, church: 5, apothecary: 3, lodge: 3 }; // mirrors server BUILD_FOOT (editor cursor sizing)
@@ -3715,7 +3742,7 @@ function mythStrToUnits(amount) {    // human decimal -> base units string (no f
   return (BigInt(w) * (10n ** BigInt(d)) + BigInt(fp || "0")).toString();
 }
 // the MYTH market lives INSIDE the GE bond detail (currency tab) — re-render the market when it's showing
-const mythViewOpen = () => !marketEl.classList.contains("hidden") && ((geNav === "detail" && geItem === "bond" && geCur === "myth") || geNav === "myth" || geNav === "orders");
+const mythViewOpen = () => !marketEl.classList.contains("hidden") && (geNav === "myth" || geNav === "orders");
 net.onMythConfig = (m) => { mythCfg = m || null; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 net.onMythListings = (m) => { mythListings = (m && m.listings) || []; if (m && Array.isArray(m.mine)) mythMine = m.mine; if (mythViewOpen()) renderMarket(); };
 net.onMythMine = (m) => { mythMine = Array.isArray(m) ? m : ((m && m.listings) || []); if (mythViewOpen()) renderMarket(); };
@@ -3726,14 +3753,18 @@ net.onMythNote = (m) => {
   else if (m.kind === "cancelled") flash("Listing cancelled — " + m.qty + "× Bond is in your ‘My Orders’ box");
   net.sendMythListings();
 };
-function mythMarketHtml() { // the MYTH trade area, rendered inside the GE bond detail when the MYTH currency tab is on
+const mythFmt = (n) => !isFinite(n) ? "?" : (n >= 100 ? n.toFixed(1) : n >= 1 ? n.toFixed(2) : n.toPrecision(3)).replace(/\.?0+$/, "") || "0";
+function mythMarketHtml() { // the MYTH Market tab: swap box + sell form + listings (sorted cheapest-per-bond first)
   if (!(mythCfg && mythCfg.enabled)) return '<div class="inv-empty">MYTH trading isn\'t live yet.</div>';
-  const rows = mythListings.map((l) => {
+  const feeBps = mythCfg.feeBps || 0;
+  const unitOf = (l) => (parseFloat(mythUnitsToStr(l.priceUnits)) || 0) / Math.max(1, l.qty);
+  const rows = [...mythListings].sort((a, b) => unitOf(a) - unitOf(b)).map((l) => {
     const mine = mythMine.some((x) => x.id === l.id), price = mythUnitsToStr(l.priceUnits);
+    const nets = mythUnitsToStr(((BigInt(l.priceUnits) * BigInt(10000 - feeBps)) / 10000n).toString()); // seller's take after the on-chain fee
     const act = mine
       ? '<button class="mk-act" data-myth="cancel" data-id="' + l.id + '">Cancel</button>'
       : '<button class="mk-act" data-myth="buy" data-id="' + l.id + '"' + ((l.reserved || mythBusy) ? " disabled" : "") + '>' + (l.reserved ? "…" : "Buy") + '</button>';
-    return '<div class="myth-row"><span class="ii-ico">' + itemMeta("bond").ico + '</span><span>' + l.qty + '× Bond</span><span class="myth-price">' + price + ' MYTH</span><span class="myth-who">' + (mine ? "yours" : mythShort(l.seller)) + '</span>' + act + '</div>';
+    return '<div class="myth-row"><span class="ii-ico">' + itemMeta("bond").ico + '</span><div class="myth-l"><span>' + l.qty + '× Bond</span><span class="mk-sub">' + mythFmt(unitOf(l)) + '/ea · seller nets ' + mythFmt(parseFloat(nets)) + '</span></div><span class="myth-price">' + price + ' MYTH</span><span class="myth-who">' + (mine ? "yours" : mythShort(l.seller)) + '</span>' + act + '</div>';
   }).join("");
   return '<div id="myth-status" style="color:#c9a0ff;font-weight:700;text-align:center;min-height:1.2em">' + (mythStatusMsg ? "⏳ " + mythStatusMsg : "") + '</div>' +
     '<div class="myth-note">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
