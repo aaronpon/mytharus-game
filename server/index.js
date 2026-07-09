@@ -698,6 +698,7 @@ class MytharusRoom extends Room {
       const drain = (obj, prefix) => {
         for (const k in obj) {
           if (k === "__init") continue;
+          if (prefix === "" && k === "bond") continue; // Bond is death-safe (like banked coins) — never dropped into the tomb / lootable by a killer
           const drop = obj[k] || 0; // drop the WHOLE stack on death (recoverable from the tombstone)
           if (drop > 0 && econ.take(acct, prefix + k, drop)) { loot[prefix + k] = drop; total += drop; }
         }
@@ -728,10 +729,10 @@ class MytharusRoom extends Room {
       if (acct) { for (const k in data.loot) { if (econ.isEquipKey(k)) econ.restoreEquipment(acct, k); else econ.give(acct, k, data.loot[k]); } if (data.coins > 0) { econ.ensureEcon(acct); acct.coins += data.coins; data.coins = 0; } this.afterEcon(client, p, acct); } // give the dropped coins back (tomb is deleted next, so no double-credit)
       this.state.tombstones.delete(id); this.tombLoot.delete(id);
     });
-    // expire tombstones after 3 minutes (loot lost)
+    // expire tombstones after 5 minutes (loot lost) — enough time to run back from the respawn point
     this.clock.setInterval(() => {
       const now = Date.now();
-      for (const [id, d] of this.tombLoot) if (now - d.at > 180000) { this.tombLoot.delete(id); this.state.tombstones.delete(id); }
+      for (const [id, d] of this.tombLoot) if (now - d.at > 300000) { this.tombLoot.delete(id); this.state.tombstones.delete(id); }
     }, 5000);
 
     // leaderboard: richest accounts (server owns coins)
