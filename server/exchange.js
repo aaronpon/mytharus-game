@@ -15,7 +15,13 @@ import * as mythbond from "./mythbond.js"; // the bond<->MYTH marketplace rides 
 export const GE_MAX_QTY = 100000;
 export const GE_MAX_PRICE = 100_000_000;
 export const GE_TRADE_LOG = 500;                 // keep the last N trades for history + the guide
-export const GE_MAX_OPEN_PER_ACCT = 6;          // open offers per account (anti-spam)
+export const GE_MAX_OPEN_PER_ACCT = 10;         // total GE SLOTS per account — SHARED by coin offers AND MYTH bond listings (anti-spam)
+// how many GE slots `key` occupies: open coin offers + open MYTH bond listings (both count against the cap)
+export function usedSlots(x, key) {
+  const coins = x.orders.filter((o) => o.acct === key && o.remaining > 0).length;
+  const myth = ((x.mythbook && x.mythbook.listings) || []).filter((l) => l.seller === key).length;
+  return coins + myth;
+}
 export const GE_BUY_WINDOW_MS = 4 * 3600_000;    // 4h rolling buy-limit window
 export const GE_BUY_LIMIT = Math.max(1, Math.floor(Number(process.env.MYTHARUS_GE_BUY_LIMIT) || 25000)); // per acct per item per window
 
@@ -105,7 +111,7 @@ export function placeOffer(x, acct, acctKey, name, m, now) {
   const qty = clampInt(m && m.qty, 0, GE_MAX_QTY), price = clampInt(m && m.price, 0, GE_MAX_PRICE);
   if (qty < 1) return { error: "qty" };
   if (price < 1) return { error: "price" };
-  if (x.orders.filter((o) => o.acct === acctKey).length >= GE_MAX_OPEN_PER_ACCT) return { error: "too_many" };
+  if (usedSlots(x, acctKey) >= GE_MAX_OPEN_PER_ACCT) return { error: "too_many" }; // combined slots: coin offers + MYTH listings
   // ESCROW up front from the placer's account
   if (side === "buy") {
     const cost = qty * price;

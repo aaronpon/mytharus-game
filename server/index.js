@@ -1438,7 +1438,7 @@ class MytharusRoom extends Room {
       if (!p || !key || !acct || !m) return client.send("ge_error", { error: "auth" });
       if (!myth.mythEnabled()) return client.send("ge_error", { error: "myth_off" });
       let r;
-      try { r = await runOnExchange((x) => mythbond.listBond(x.mythbook, acct, key, m, Date.now()), () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); }
+      try { r = await runOnExchange((x) => ge.usedSlots(x, key) >= ge.GE_MAX_OPEN_PER_ACCT ? { error: "too_many" } : mythbond.listBond(x.mythbook, acct, key, m, Date.now()), () => { this.afterEcon(client, p, acct); return persistAcct(key, acct); }); } // a MYTH listing takes a GE slot (shared cap with coin offers)
       catch (e) { console.log("myth_list txn failed:", e.message); return client.send("ge_error", { error: "busy" }); }
       if (r.error) return client.send("ge_error", { error: r.error });
       client.send("myth_note", { kind: "listed", listing: r.listing }); client.send("econ", econ.snapshot(acct));

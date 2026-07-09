@@ -3097,7 +3097,7 @@ const marketBody = document.getElementById("market-body");
 const marketCoinsEl = document.getElementById("market-coins");
 // ---------------- Grand Exchange (order-matching; reuses the #market panel) ----------------
 let geItem = "bond", geBook = null, geMine = { orders: [], box: { coins: 0, items: {} } }, geTab = "mine", geSide = "buy";
-const GE_SLOTS = 6;
+const GE_SLOTS = 10;
 const myKey = () => (username || "").toLowerCase();
 const GE_ITEMS = ["bond", "wood", "stone", "coal", "iron", "gold", "flint", "berry", "meat", "cookedFish", "cookedMeat", "silk", "pelt", "venom", "ember", "ankh", "obsidian", ...SEED_ORDER.map((c) => "p_" + c), ...Object.keys(FISH).map((f) => "f_" + f)];
 // marketplace grid state (browse ALL items, no dropdown): nav = a category id | "orders" | "detail"
@@ -3141,6 +3141,7 @@ function geSideBar() { // left rail: category browse + My Orders
     ${GE_CATS.map((c) => `<div class="ge-cat${geNav === c.id ? " on" : ""}" data-nav="${c.id}"><span class="ge-ci">${c.ico}</span>${c.label}</div>`).join("")}
     <div class="ge-sh" style="margin-top:14px">Trade</div>
     <div class="ge-cat${geNav === "orders" ? " on" : ""}" data-nav="orders"><span class="ge-ci">📋</span>My Orders${geBoxHas() ? ` <span class="ge-badge">●</span>` : ""}</div>
+    ${(mythCfg && mythCfg.enabled) ? `<div class="ge-cat${geNav === "myth" ? " on" : ""}" data-nav="myth"><span class="ge-ci">⇄</span>MYTH</div>` : ""}
   </div>`;
 }
 function geGridHtml(catId) { // a category's items as a card grid (icon, guide price, best buy/sell, BUY/SELL)
@@ -3174,7 +3175,7 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
   const tradeArea = (mythOn && geCur === "myth") ? mythMarketHtml() : `
     <div class="ge-sides">${sideBtn("buy", "Buy")}${sideBtn("sell", "Sell")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
-    <div class="ge-frow"><input id="ge-qty" type="number" min="1" value="1" style="width:74px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
+    <div class="ge-frow"><input id="ge-qty" type="number" min="${geSide === "sell" ? 0 : 1}" value="${geSide === "sell" ? itemCount(geItem) : 1}" style="width:74px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide ${COIN}${geFmt(guide)}</span></div>
     <div class="ge-frow"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
     ${bookHtml}
@@ -3185,14 +3186,18 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
     ${curTabs}${tradeArea}
   </div>`;
 }
-function geMineHtml() { // My Offers — the 6 escrow slots + collection box
-  const orders = geMine.orders || [];
+function geMineHtml() { // My Offers — coin offers + MYTH bond listings SHARE the GE_SLOTS slots + collection box
+  const orders = geMine.orders || [], myth = mythMine || [];
+  const items = [...orders.map((o) => ({ coin: o })), ...myth.map((l) => ({ myth: l }))];
   let slots = "";
   for (let i = 0; i < GE_SLOTS; i++) {
-    const o = orders[i];
-    if (o) {
-      const pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
+    const it = items[i];
+    if (it && it.coin) {
+      const o = it.coin, pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
       slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price} · ${pct}%</span></div></div><button class="mk-act danger ge-x" data-act="cancel" data-id="${o.id}">✕</button></div>`;
+    } else if (it && it.myth) {
+      const l = it.myth, price = mythUnitsToStr(l.priceUnits);
+      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta("bond").ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:#c9a0ff">⇄ MYTH</b> Sell ${l.qty}× Bond<br><span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? " disabled" : ""}>✕</button></div>`;
     } else {
       slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
     }
@@ -3200,14 +3205,14 @@ function geMineHtml() { // My Offers — the 6 escrow slots + collection box
   const box = geMine.box || { coins: 0, items: {} };
   const its = Object.keys(box.items || {}).filter((k) => box.items[k] > 0).map((k) => `${box.items[k]}× ${itemMeta(k).name}`).join(", ");
   const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? COIN + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
-  return `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${orders.length}/${GE_SLOTS} slots</div>
+  return `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${items.length}/${GE_SLOTS} slots</div>
     <div class="ge-slots">${slots}</div>
     <div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${boxStr}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect</button>` : ""}</div>`;
 }
 function renderMarket() { // Grand Exchange — browse ALL items as a grid; tap one for its order book
   refreshMarketCoins();
   if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">Reconnecting to the server…</div>`; return; } // connection-status guard (play is paused while disconnected)
-  const main = geNav === "orders" ? geMineHtml() : geNav === "detail" ? geDetailHtml() : geGridHtml(geNav);
+  const main = geNav === "orders" ? geMineHtml() : geNav === "myth" ? ('<div class="inv-section-title" style="margin-top:0">Bond ⇄ MYTH</div>' + mythMarketHtml()) : geNav === "detail" ? geDetailHtml() : geGridHtml(geNav);
   marketBody.innerHTML = `<div class="ge-wrap">${geSideBar()}<div class="ge-main">${main}</div></div>`;
   if (geNav === "detail") geSyncTotal();
 }
@@ -3233,7 +3238,7 @@ marketBody.addEventListener("input", (e) => {
 });
 marketBody.addEventListener("click", (e) => {
   const nav = e.target.closest("[data-nav]");
-  if (nav) { geNav = nav.dataset.nav; if (geNav !== "orders" && geNav !== "detail") geBackCat = geNav; if (geNav === "orders") net.sendGeMine(); renderMarket(); return; }
+  if (nav) { geNav = nav.dataset.nav; if (geNav !== "orders" && geNav !== "detail" && geNav !== "myth") geBackCat = geNav; if (geNav === "orders") { net.sendGeMine(); net.sendMythListings(); } if (geNav === "myth") { net.sendMythConfig(); net.sendMythListings(); } renderMarket(); return; }
   if (geNav !== "detail") { // grid: tap a card (or its BUY/SELL) -> open that item's order-book detail
     const card = e.target.closest("[data-item]");
     if (card) { geItem = card.dataset.item; const cb = e.target.closest("[data-cside]"); geSide = cb ? cb.dataset.cside : "buy"; geNav = "detail"; geCur = "gold"; net.sendGeQuery(geItem); renderMarket(); return; }
@@ -3256,7 +3261,7 @@ marketBody.addEventListener("click", (e) => {
     const price = Math.floor(Number((marketBody.querySelector("#ge-price") || {}).value) || 0);
     if (qty < 1) { toast("Enter a quantity"); return; }
     if (price < 1) { toast("Enter a price each"); return; }
-    if ((geMine.orders || []).length >= GE_SLOTS) { toast("All 6 offer slots are full"); return; }
+    if (((geMine.orders || []).length + (mythMine || []).length) >= GE_SLOTS) { toast("All " + GE_SLOTS + " GE slots are full"); return; }
     if (geSide === "sell" && itemCount(geItem) < qty) { toast("You don't have that many to sell"); return; }
     net.sendGeOffer(geSide, geItem, qty, price); geNav = "orders"; net.sendGeMine(); renderMarket();
   } else if (act === "cancel") { net.sendGeCancel(Number(btn.dataset.id)); }
@@ -3686,6 +3691,7 @@ net.onGeNote = (m) => {
 };
 net.onGeError = (m) => {
   const err = (m && m.error) || "error";
+  if (mythBusy) { mythBusy = false; mythSetStatus(""); if (!marketEl.classList.contains("hidden")) renderMarket(); } // a pending MYTH buy ended in error/pending -> re-enable the UI
   const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", too_many_reserves: "Too many pending MYTH buys — finish or wait", settle_failed: "MYTH payment failed — check your approval + balance", settle_pending: "Payment is confirming on-chain — check your ‘My Orders’ box shortly", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
   toast("🏪 " + msg);
 };
@@ -3693,7 +3699,9 @@ net.onGeError = (m) => {
 // ---------------- bond <-> MYTH marketplace (client) — gated: only usable when the server reports MYTH enabled ----------------
 let mythProvider = null;             // the EIP-1193 provider the user signed in with (set in siweLogin)
 let mythCfg = null;                  // { enabled, spender, token, chainId, decimals, feeBps }
-let mythListings = [], mythMine = [], mythBusy = false;
+let mythListings = [], mythMine = [], mythBusy = false, mythStatusMsg = "";
+// in-panel loading indicator for the MYTH buy flow — updates the #myth-status banner without a full re-render
+function mythSetStatus(msg) { mythStatusMsg = msg || ""; const el = document.getElementById("myth-status"); if (el) el.innerHTML = mythStatusMsg ? ("⏳ " + mythStatusMsg) : ""; }
 const mythShort = (a) => a ? (a.slice(0, 6) + "…" + a.slice(-4)) : "?";
 function mythUnitsToStr(units) {     // base units -> human decimal (BigInt; no float)
   const d = (mythCfg && mythCfg.decimals) || 18, s = BigInt(units).toString().padStart(d + 1, "0");
@@ -3706,13 +3714,13 @@ function mythStrToUnits(amount) {    // human decimal -> base units string (no f
   return (BigInt(w) * (10n ** BigInt(d)) + BigInt(fp || "0")).toString();
 }
 // the MYTH market lives INSIDE the GE bond detail (currency tab) — re-render the market when it's showing
-const mythViewOpen = () => !marketEl.classList.contains("hidden") && geNav === "detail" && geItem === "bond" && geCur === "myth";
+const mythViewOpen = () => !marketEl.classList.contains("hidden") && ((geNav === "detail" && geItem === "bond" && geCur === "myth") || geNav === "myth" || geNav === "orders");
 net.onMythConfig = (m) => { mythCfg = m || null; if (!marketEl.classList.contains("hidden")) renderMarket(); };
 net.onMythListings = (m) => { mythListings = (m && m.listings) || []; if (m && Array.isArray(m.mine)) mythMine = m.mine; if (mythViewOpen()) renderMarket(); };
 net.onMythMine = (m) => { mythMine = Array.isArray(m) ? m : ((m && m.listings) || []); if (mythViewOpen()) renderMarket(); };
 net.onMythNote = (m) => {
   if (!m) return;
-  if (m.kind === "bought") flash("Bought " + m.qty + "× Bond — collect it from the GE ‘My Orders’ box");
+  if (m.kind === "bought") { flash("✅ Buy succeeded — " + m.qty + "× Bond in your ‘My Orders’ box"); mythBusy = false; mythSetStatus(""); }
   else if (m.kind === "listed") flash("Listed your bond for MYTH");
   else if (m.kind === "cancelled") flash("Listing cancelled — " + m.qty + "× Bond is in your ‘My Orders’ box");
   net.sendMythListings();
@@ -3723,11 +3731,12 @@ function mythMarketHtml() { // the MYTH trade area, rendered inside the GE bond 
     const mine = mythMine.some((x) => x.id === l.id), price = mythUnitsToStr(l.priceUnits);
     const act = mine
       ? '<button class="mk-act" data-myth="cancel" data-id="' + l.id + '">Cancel</button>'
-      : '<button class="mk-act" data-myth="buy" data-id="' + l.id + '"' + (l.reserved ? " disabled" : "") + '>' + (l.reserved ? "…" : "Buy") + '</button>';
+      : '<button class="mk-act" data-myth="buy" data-id="' + l.id + '"' + ((l.reserved || mythBusy) ? " disabled" : "") + '>' + (l.reserved ? "…" : "Buy") + '</button>';
     return '<div class="myth-row"><span class="ii-ico">' + itemMeta("bond").ico + '</span><span>' + l.qty + '× Bond</span><span class="myth-price">' + price + ' MYTH</span><span class="myth-who">' + (mine ? "yours" : mythShort(l.seller)) + '</span>' + act + '</div>';
   }).join("");
-  return '<div class="myth-note">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
-    '<div class="myth-sell"><div class="inv-section-title" style="margin-top:0">Sell a bond for MYTH</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input id="myth-qty" type="number" min="1" value="1" style="width:64px"><input id="myth-price" type="text" placeholder="price (MYTH)" style="width:130px"><button class="mk-act" data-myth="list">List</button></div></div>' +
+  return '<div id="myth-status" style="color:#c9a0ff;font-weight:700;text-align:center;min-height:1.2em">' + (mythStatusMsg ? "⏳ " + mythStatusMsg : "") + '</div>' +
+    '<div class="myth-note">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
+    '<div class="myth-sell"><div class="inv-section-title" style="margin-top:0">Sell a bond for MYTH — you have ' + itemCount("bond") + '</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input id="myth-qty" type="number" min="0" value="' + itemCount("bond") + '" style="width:64px"><input id="myth-price" type="text" placeholder="price (MYTH)" style="width:130px"><button class="mk-act" data-myth="list">List</button></div></div>' +
     '<div class="inv-section-title">Listings</div>' + (rows || '<div class="inv-empty">No bonds listed yet.</div>');
 }
 async function onMythClick(e) {
@@ -3770,26 +3779,35 @@ async function mythWaitReceipt(provider, hash) {
 async function mythApproveAndBuy(l) {
   const provider = mythProvider || (typeof window !== "undefined" ? window.ethereum : null);
   if (!provider) return toast("Connect a wallet first");
-  mythBusy = true;
+  mythBusy = true; if (!marketEl.classList.contains("hidden")) renderMarket(); // disable Buy buttons + show the status banner
+  let submitted = false;
   try {
     const accs = await provider.request({ method: "eth_requestAccounts" });
-    const from = accs && accs[0]; if (!from) { toast("No wallet account"); return; }
-    const login = (loadAuth() || {}).name || ""; // the backend only settles the account you LOGGED IN with — approving from another wallet just wastes gas (audit L2)
-    if (login && from.toLowerCase() !== login.toLowerCase()) { toast("Switch your wallet to your logged-in account (" + mythShort(login) + ")"); return; }
+    const from = accs && accs[0]; if (!from) return toast("No wallet account");
+    const login = (loadAuth() || {}).name || ""; // the backend only settles the account you LOGGED IN with (audit L2)
+    if (login && from.toLowerCase() !== login.toLowerCase()) return toast("Switch your wallet to your logged-in account (" + mythShort(login) + ")");
     await mythSwitchChain(provider);
+    // pre-check the buyer's MYTH balance BEFORE prompting an approval — say "insufficient" instead of wasting gas
+    mythSetStatus("Checking your MYTH balance…");
+    try {
+      const balData = "0x70a08231" + from.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+      const raw = await provider.request({ method: "eth_call", params: [{ to: mythCfg.token, data: balData }, "latest"] });
+      if (BigInt(raw || "0x0") < BigInt(l.priceUnits)) return toast("Insufficient MYTH — you need " + mythUnitsToStr(l.priceUnits) + " MYTH");
+    } catch (_) { /* balance read failed (RPC) — fall through; the on-chain transferFrom can never overspend anyway */ }
     // approve(spender, exactAmount) — the ONLY MYTH the backend can ever move
     const data = "0x095ea7b3" + mythCfg.spender.toLowerCase().replace(/^0x/, "").padStart(64, "0") + BigInt(l.priceUnits).toString(16).padStart(64, "0");
-    flash("Approve the MYTH in your wallet…");
+    mythSetStatus("Approve the MYTH in your wallet…");
     let hash;
     try { hash = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: mythCfg.token, data }] }); }
     catch (e) { return toast(e && e.code === 4001 ? "Approval rejected" : "Wallet/RPC error — approval not sent, nothing charged"); } // rejected or RPC down -> we NEVER told the server to settle
-    flash("Waiting for the approval to confirm…");
+    mythSetStatus("Confirming the approval on-chain…");
     try { await mythWaitReceipt(provider, hash); }
     catch (e) { return toast("Network/RPC issue — couldn't confirm the approval. Check your wallet before retrying (don't re-approve if it already went through)."); } // do NOT settle if we can't confirm on-chain
-    flash("Settling the trade…");
-    net.sendMythBuy(l.id); // ONLY after the approval is confirmed on-chain — an RPC failure above stops here, no settlement
+    mythSetStatus("Settling the trade…");
+    submitted = true;
+    net.sendMythBuy(l.id); // ONLY after the approval is confirmed — result comes back via myth_note (✅ succeeded) / ge_error
   } catch (err) { toast("Couldn't complete the swap — try again"); }
-  finally { mythBusy = false; }
+  finally { if (!submitted) { mythBusy = false; mythSetStatus(""); if (!marketEl.classList.contains("hidden")) renderMarket(); } } // on success keep "Settling…" + buttons disabled until the server responds
 }
 
 // ---------------- skills panel ----------------
