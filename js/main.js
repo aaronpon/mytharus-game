@@ -3736,13 +3736,20 @@ function mythMarketHtml() { // the MYTH trade area, rendered inside the GE bond 
   }).join("");
   return '<div id="myth-status" style="color:#c9a0ff;font-weight:700;text-align:center;min-height:1.2em">' + (mythStatusMsg ? "⏳ " + mythStatusMsg : "") + '</div>' +
     '<div class="myth-note">Buy pays the seller in MYTH (' + ((mythCfg.feeBps || 0) / 100) + '% platform fee), settled on Monad. Sell escrows your bond; MYTH lands in your wallet when it sells.</div>' +
+    '<div class="myth-sell myth-swap"><div class="inv-section-title" style="margin-top:0">Get MYTH</div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="mk-sub" style="flex:1;min-width:150px">Swap MON → MYTH on Uniswap — opens in a new tab, use the same wallet</span><button class="mk-act" data-myth="swap">⇄ Swap on Uniswap ↗</button></div></div>' +
     '<div class="myth-sell"><div class="inv-section-title" style="margin-top:0">Sell a bond for MYTH — you have ' + itemCount("bond") + '</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input id="myth-qty" type="number" min="0" value="' + itemCount("bond") + '" style="width:64px"><input id="myth-price" type="text" placeholder="price (MYTH)" style="width:130px"><button class="mk-act" data-myth="list">List</button></div></div>' +
     '<div class="inv-section-title">Listings</div>' + (rows || '<div class="inv-empty">No bonds listed yet.</div>');
+}
+// Uniswap deep link prefilled for MON -> MYTH on Monad (Uniswap can't be iframed — CSP — so it opens in a new tab)
+function mythSwapUrl() {
+  const token = ((mythCfg && mythCfg.token) || "0x7ce32abe1d4b034c26dcd2eededc007761e5cc00").toLowerCase();
+  return "https://app.uniswap.org/swap?chain=monad&inputCurrency=NATIVE&outputCurrency=" + token + "&value=1&field=input";
 }
 async function onMythClick(e) {
   const b = e.target.closest("[data-myth]"); if (!b) return;
   const act = b.dataset.myth;
   if (!mythCfg || !mythCfg.enabled) return toast("MYTH trading isn't live");
+  if (act === "swap") { window.open(mythSwapUrl(), "_blank", "noopener"); return; } // allowed even mid-action: it's just a link out
   if (mythBusy) return toast("Hold on — a MYTH action is already in progress");
   if (act === "list") {
     const qty = Math.floor(Number((document.getElementById("myth-qty") || {}).value) || 0);
@@ -3792,7 +3799,7 @@ async function mythApproveAndBuy(l) {
     try {
       const balData = "0x70a08231" + from.toLowerCase().replace(/^0x/, "").padStart(64, "0");
       const raw = await provider.request({ method: "eth_call", params: [{ to: mythCfg.token, data: balData }, "latest"] });
-      if (BigInt(raw || "0x0") < BigInt(l.priceUnits)) return toast("Insufficient MYTH — you need " + mythUnitsToStr(l.priceUnits) + " MYTH");
+      if (BigInt(raw || "0x0") < BigInt(l.priceUnits)) return toast("Insufficient MYTH — you need " + mythUnitsToStr(l.priceUnits) + " MYTH. Use ‘Swap on Uniswap’ in the MYTH tab to get some");
     } catch (_) { /* balance read failed (RPC) — fall through; the on-chain transferFrom can never overspend anyway */ }
     // approve(spender, exactAmount) — the ONLY MYTH the backend can ever move
     const data = "0x095ea7b3" + mythCfg.spender.toLowerCase().replace(/^0x/, "").padStart(64, "0") + BigInt(l.priceUnits).toString(16).padStart(64, "0");
