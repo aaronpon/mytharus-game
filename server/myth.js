@@ -67,7 +67,8 @@ export function mythEnabled() { return CFG.enabled && configErrors().length === 
 // operator/status view — safe to expose (never returns the key)
 export function mythStatus() {
   return { enabled: CFG.enabled, ready: mythEnabled(), missing: CFG.enabled ? configErrors() : ["MYTH_ENABLED"],
-    token: CFG.token, chainId: CFG.chainId, decimals: CFG.decimals, feeBps: CFG.feeBps, spender: safeSpender(), treasury: CFG.treasury || safeSpender() };
+    token: CFG.token, chainId: CFG.chainId, decimals: CFG.decimals, feeBps: CFG.feeBps, spender: safeSpender(), treasury: CFG.treasury || safeSpender(),
+    rpc: CFG.rpc, chainName: process.env.MYTH_CHAIN_NAME || "Monad" }; // rpc/name so the client adds the RIGHT chain (audit NEW-L2)
 }
 function safeSpender() { try { return /^0x[0-9a-fA-F]{64}$/.test(CFG.spenderKey) ? privateKeyToAccount(CFG.spenderKey).address : null; } catch { return null; } }
 
@@ -117,7 +118,7 @@ export async function settle({ tradeId, buyer, seller, units, onSent }) {
   const id = String(tradeId);
   const prev = _settled.get(id);
   if (prev && prev.ok) return prev;                              // completed -> idempotent
-  if (prev && prev.pending) throw new Error("settle_in_flight"); // concurrent same-trade -> refuse (audit L1)
+  if (prev && prev.pending) throw Object.assign(new Error("settle_in_flight"), { definitive: false }); // concurrent same-trade -> refuse; outcome unknown, don't release (audit L1)
   const { pub, wallet, account, chain, token, treasury } = clients();
   const from = getAddress(buyer), to = getAddress(seller), amt = BigInt(units);
   if (!(amt > 0n)) throw new Error("amount<=0");
@@ -127,29 +128,41 @@ export async function settle({ tradeId, buyer, seller, units, onSent }) {
   const pre = await canSettle(from, amt);
   if (!pre.ok) throw new Error("insufficient_allowance_or_balance");
   _settled.set(id, { pending: true });                          // reserve the id before ANY funds move
+  let broadcast = false;                                        // has ANY transferFrom been sent to the network yet?
   try {
     let feeTx = null;
     if (fee > 0n) {                                             // FEE leg first (audit M1)
-      feeTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, treasury, fee], account, chain });
+      feeTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, treasury, fee], account, chain }); broadcast = true;
       const rf = await pub.waitForTransactionReceipt({ hash: feeTx, confirmations: CFG.confirmations });
-      if (rf.status !== "success") throw new Error("fee_transfer_reverted");
+      if (rf.status !== "success") throw Object.assign(new Error("fee_transfer_reverted"), { definitive: true }); // mined revert -> funds did NOT move
     }
-    const sellerTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, to, toSeller], account, chain });
+    const sellerTx = await wallet.writeContract({ address: token, abi: erc20Abi, functionName: "transferFrom", args: [from, to, toSeller], account, chain }); broadcast = true;
     if (onSent) { try { await onSent(sellerTx); } catch (_) { /* durable-mark failed; the caller's "settling" state + this hash still drive reconciliation */ } }
     const r1 = await pub.waitForTransactionReceipt({ hash: sellerTx, confirmations: CFG.confirmations });
-    if (r1.status !== "success") throw new Error("seller_transfer_reverted");
+    if (r1.status !== "success") throw Object.assign(new Error("seller_transfer_reverted"), { definitive: true });
     const result = { ok: true, tradeId: id, units: amt.toString(), toSeller: toSeller.toString(), fee: fee.toString(), sellerTx, feeTx };
     _settled.set(id, result);
     return result;
-  } catch (err) { _settled.delete(id); throw err; }             // clear the pending marker so a legit retry can proceed
+  } catch (err) {
+    _settled.delete(id);
+    // `definitive` = the outcome is KNOWN to be a no-op: a pre-broadcast error, or a MINED revert. A
+    // post-broadcast error with NO receipt (viem's 180s timeout / an RPC hiccup) is UNKNOWN — the tx may
+    // still mine — so the caller must NOT release/re-sell; reconciliation resolves it from the chain (audit NEW-C1).
+    if (err.definitive === undefined) err.definitive = !broadcast;
+    throw err;
+  }
 }
 
 // --- reconciliation helpers (used at boot to resolve a reservation whose settlement was in flight) ---
-export async function txSucceeded(hash) {                        // did a sent transfer confirm on-chain?
+export async function txSucceeded(hash) {                        // did a sent transfer confirm to CFG.confirmations depth?
   if (!hash) return { found: false, success: false };
   const { pub } = clients();
-  try { const r = await pub.getTransactionReceipt({ hash }); return { found: true, success: r.status === "success" }; }
-  catch (_) { return { found: false, success: false }; }         // not yet mined / dropped
+  try {
+    const r = await pub.getTransactionReceipt({ hash });
+    const depth = (await pub.getBlockNumber()) - r.blockNumber + 1n;
+    if (depth < BigInt(CFG.confirmations)) return { found: false, success: false }; // too shallow (reorg-able) -> treat as "not yet", leave for a later pass (audit NEW-L1)
+    return { found: true, success: r.status === "success" };
+  } catch (_) { return { found: false, success: false }; }       // not yet mined / dropped
 }
 export async function allowanceOf(buyer) {                        // remaining approval the buyer left our spender
   const { pub, account, token } = clients();

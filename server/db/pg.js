@@ -186,7 +186,7 @@ export async function migrateExchangeToGlobal() {
       migrated = migrated || !!d.migrated;
     }
     trades.sort((a, b) => ((a && a.at) | 0) - ((b && b.at) | 0));
-    const data = { orders, boxes, trades, guide, buys, nextId, migrated };
+    const data = { orders, boxes, trades, guide, buys, nextId, migrated, mythbook: base.mythbook }; // carry the MYTH marketplace book — dropping it would wipe every listing/escrow/settling reservation (audit NEW-M2)
     await client.query("UPDATE blobs SET data = $1::jsonb WHERE k = $2", [JSON.stringify(data), EX_KEY]);
     await client.query("DELETE FROM blobs WHERE k LIKE 'exchange:%' AND k <> $1", [EX_KEY]);
     await client.query("COMMIT");

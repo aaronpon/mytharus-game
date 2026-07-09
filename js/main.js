@@ -3604,7 +3604,7 @@ net.onGeNote = (m) => {
 };
 net.onGeError = (m) => {
   const err = (m && m.error) || "error";
-  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers (max 20)", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", too_many_reserves: "Too many pending MYTH buys — finish or wait", settle_failed: "MYTH payment failed — check your approval + balance", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
+  const msg = { coins: "Not enough 🪙 coins", no_items: "You don't own that many", auth: "Log in to trade", untradeable: "That can't be traded", too_many: "Too many open offers", qty: "Enter a quantity", price: "Enter a price each", not_owner: "Not your offer", not_found: "Offer not found", cap: "Mint cap reached — try later", bad_mint: "Bad mint request", side: "Pick buy or sell", myth_off: "MYTH trading isn't live yet", no_bond: "You don't have that many bonds", gone: "That listing is no longer available", self: "That's your own listing", busy: "Busy — try again in a moment", too_many_reserves: "Too many pending MYTH buys — finish or wait", settle_failed: "MYTH payment failed — check your approval + balance", finalize_failed: "Trade couldn't be finalized" }[err] || "Exchange action failed";
   toast("🏪 " + msg);
 };
 
@@ -3689,8 +3689,10 @@ async function mythSwitchChain(provider) {
   const hex = mythHexChain(mythCfg.chainId);
   try { await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] }); }
   catch (err) {
-    if (err && err.code === 4902) await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, chainName: "Monad", nativeCurrency: { name: "Monad", symbol: "MON", decimals: 18 }, rpcUrls: ["https://monad.rpc.blxrbdn.com"] }] });
-    else throw err;
+    if (err && err.code === 4902) { // chain not in the wallet -> add it using the server-provided rpc/name (audit NEW-L2)
+      const rpc = (mythCfg && mythCfg.rpc) || "https://monad.rpc.blxrbdn.com", name = (mythCfg && mythCfg.chainName) || "Monad";
+      await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, chainName: name, nativeCurrency: { name, symbol: "MON", decimals: 18 }, rpcUrls: [rpc] }] });
+    } else throw err;
   }
 }
 async function mythWaitReceipt(provider, hash) {

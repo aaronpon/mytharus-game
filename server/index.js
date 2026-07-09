@@ -321,6 +321,8 @@ const persistExchangeNow = () => store.saveExchange(ge.serialize(EXCHANGE));
 // -> deliver the bond to the buyer's collection box; if the buyer's allowance is still fully untouched ->
 // release; else leave it (fail-closed, manual review). Runs at boot + on an interval; a no-op unless MYTH is
 // enabled. Also prunes old settled records. Never re-sells a settling listing, so no double-sell/double-pay.
+let mythSettleChain = Promise.resolve();      // serialise on-chain settles on THIS node so concurrent buys don't collide on the spender nonce (audit NEW-H1)
+const MYTH_RECONCILE_GRACE_MS = 15 * 60_000;  // don't allowance-release a reservation newer than this — never race a live settle (audit NEW-C2)
 async function reconcileMyth() {
   if (!myth.mythEnabled()) return;
   let pending = [];
@@ -329,7 +331,7 @@ async function reconcileMyth() {
     try {
       let ok = null; // true=deliver, false=release, null=leave for a later pass
       if (s.sellerTx) { const t = await myth.txSucceeded(s.sellerTx); ok = t.found ? t.success : null; }
-      else { const a = await myth.allowanceOf(s.buyer).catch(() => null); ok = (a != null && a >= BigInt(s.priceUnits)) ? false : null; }
+      else if (Date.now() - (s.at || 0) > MYTH_RECONCILE_GRACE_MS) { const a = await myth.allowanceOf(s.buyer).catch(() => null); ok = (a != null && a >= BigInt(s.priceUnits)) ? false : null; } // only past the grace window — never race a live settle (audit NEW-C2)
       if (ok === null) continue;
       await runOnExchange((x) => { const f = mythbond.finalizeFill(x.mythbook, s.buyer, s.listingId, s.tradeId, ok, Date.now()); if (f.deliver) ge.addBoxItem(x, f.buyer, "bond", f.qty); return f; });
       console.log(`MYTH reconcile: trade ${s.tradeId} -> ${ok ? "delivered" : "released"}`);
@@ -1419,7 +1421,7 @@ class MytharusRoom extends Room {
     this.onMessage("myth_config", (client) => { // client asks what to approve (spender/token/chain/decimals)
       if (this._flood(client)) return;
       const s = myth.mythStatus();
-      client.send("myth_config", { enabled: s.ready, spender: s.spender, token: s.token, chainId: s.chainId, decimals: s.decimals, feeBps: s.feeBps });
+      client.send("myth_config", { enabled: s.ready, spender: s.spender, token: s.token, chainId: s.chainId, decimals: s.decimals, feeBps: s.feeBps, rpc: s.rpc, chainName: s.chainName });
     });
     this.onMessage("myth_listings", async (client) => {
       if (this._flood(client)) return;
@@ -1463,20 +1465,31 @@ class MytharusRoom extends Room {
       try { rv = await runOnExchange((x) => mythbond.reserveFill(x.mythbook, key, listingId, Date.now())); }
       catch (e) { return client.send("ge_error", { error: "busy" }); }
       if (rv.error) return client.send("ge_error", { error: rv.error });
-      // 2) mark SETTLING durably (the listing can no longer expire/re-sell while the MYTH is moving), THEN settle
-      //    on-chain OFF the lock. onSent records the seller-leg tx hash so a crash mid-settle is reconcilable at boot.
-      try { await runOnExchange((x) => mythbond.markSettling(x.mythbook, listingId, rv.tradeId, null, Date.now())); } catch (e) {}
+      const release = async () => { try { await runOnExchange((x) => mythbond.finalizeFill(x.mythbook, key, listingId, rv.tradeId, false, Date.now())); } catch (e) {} };
+      // 2) mark SETTLING durably BEFORE any funds move — this is the lock the crash/timeout recovery depends on,
+      //    so if it doesn't commit we ABORT (never settle without it) (audit NEW-M1).
+      let ms;
+      try { ms = await runOnExchange((x) => mythbond.markSettling(x.mythbook, listingId, rv.tradeId, null, Date.now())); } catch (e) { ms = { error: "busy" }; }
+      if (!ms || ms.error) { await release(); return client.send("ge_error", { error: "busy" }); }
+      // 3) SETTLE on-chain OFF the lock. Serialise settles on THIS node so concurrent buys don't collide on the
+      //    spender nonce (audit NEW-H1). onSent records the seller-leg tx hash for reconciliation.
       const onSent = async (sellerTx) => { try { await runOnExchange((x) => mythbond.markSettling(x.mythbook, listingId, rv.tradeId, sellerTx, Date.now())); } catch (e) {} };
-      let settleErr = null;
-      try { await myth.settle({ tradeId: rv.tradeId, buyer: rv.buyerAddr, seller: rv.sellerAddr, units: rv.priceUnits, onSent }); }
-      catch (e) { settleErr = (e && e.message) || String(e); }
-      // 3) FINALIZE (transactional): on success deliver the bond to the buyer's collection box ATOMICALLY; else release
+      let settleErr = null, definitive = true;
+      const doSettle = () => myth.settle({ tradeId: rv.tradeId, buyer: rv.buyerAddr, seller: rv.sellerAddr, units: rv.priceUnits, onSent });
+      const p = mythSettleChain.then(doSettle, doSettle); mythSettleChain = p.catch(() => {});
+      try { await p; } catch (e) { settleErr = (e && e.message) || String(e); definitive = !(e && e.definitive === false); }
+      // 4) DEFINITIVE failure (no funds moved) -> release the reservation. UNKNOWN outcome -> LEAVE it settling so
+      //    the reconciler resolves it from the chain; NEVER release/re-sell a maybe-paid trade (audit NEW-C1).
+      if (settleErr) {
+        if (definitive) { await release(); return client.send("ge_error", { error: "settle_failed", detail: settleErr }); }
+        return client.send("ge_error", { error: "settle_pending", detail: settleErr });
+      }
+      // 5) SUCCESS -> deliver the bond to the buyer's collection box ATOMICALLY (same row-locked op)
       let fin;
-      try { fin = await runOnExchange((x) => { const f = mythbond.finalizeFill(x.mythbook, key, listingId, rv.tradeId, !settleErr, Date.now()); if (f.deliver) ge.addBoxItem(x, f.buyer, "bond", f.qty); return f; }); }
+      try { fin = await runOnExchange((x) => { const f = mythbond.finalizeFill(x.mythbook, key, listingId, rv.tradeId, true, Date.now()); if (f.deliver) ge.addBoxItem(x, f.buyer, "bond", f.qty); return f; }); }
       catch (e) { console.log("myth_buy finalize failed:", e.message); return client.send("ge_error", { error: "finalize_failed", tradeId: rv.tradeId }); }
-      if (settleErr) return client.send("ge_error", { error: "settle_failed", detail: settleErr });
       if (fin && fin.error) return client.send("ge_error", { error: fin.error });
-      client.send("myth_note", { kind: "bought", qty: fin.qty, listingId });
+      client.send("myth_note", { kind: "bought", qty: rv.qty, listingId });
       client.send("ge_mine", ge.viewMine(EXCHANGE, key)); // the bought bond is waiting in the collection box (claim via ge_collect)
       client.send("myth_listings", { listings: mythbond.viewListings(EXCHANGE.mythbook, Date.now()), mine: mythbond.viewMyListings(EXCHANGE.mythbook, key, Date.now()) });
     });

@@ -47,7 +47,7 @@ const A = {
   token:    "0x5555555555555555555555555555555555555555",
 };
 // fee-leg tx hashes start "0xfee", seller-leg "0xseller", so receipts can be steered per leg.
-function fake({ allowance, balance, sellerStatus = "success", feeStatus = "success" }) {
+function fake({ allowance, balance, sellerStatus = "success", feeStatus = "success", sellerReceiptThrows = false }) {
   const reads = [], writes = [], receipts = [];
   let n = 0;
   const pub = {
@@ -59,6 +59,7 @@ function fake({ allowance, balance, sellerStatus = "success", feeStatus = "succe
     },
     async waitForTransactionReceipt({ hash }) {
       receipts.push(hash);
+      if (sellerReceiptThrows && hash.startsWith("0xseller")) throw new Error("Timed out while waiting for the transaction receipt"); // simulate viem's 180s timeout / an RPC hiccup
       return { status: hash.startsWith("0xfee") ? feeStatus : sellerStatus, transactionHash: hash };
     },
   };
@@ -141,6 +142,29 @@ test("settle() skips the fee leg entirely when the fee floors to zero (dust)", a
   assert.equal(f.writes.length, 1, "only the seller leg");
   assert.equal(f.writes[0].to.toLowerCase(), A.seller);
   assert.equal(f.writes[0].value, 1n);
+  myth.__resetForTest();
+});
+
+test("a POST-broadcast receipt error is NOT definitive — settle throws but the caller must NOT release (NEW-C1)", async () => {
+  const f = useFake({ allowance: 10_000n, balance: 10_000n, sellerReceiptThrows: true });
+  let caught = null;
+  try { await myth.settle({ tradeId: "unk", buyer: A.buyer, seller: A.seller, units: 1000n }); } catch (e) { caught = e; }
+  assert.ok(caught, "settle threw");
+  assert.equal(caught.definitive, false, "a post-broadcast timeout is UNKNOWN, not a definite failure");
+  assert.ok(f.writes.some((w) => w.to.toLowerCase() === A.seller), "the seller transfer WAS broadcast (funds may still move)");
+  myth.__resetForTest();
+});
+
+test("a MINED revert IS definitive (safe to release); a pre-broadcast failure is definitive too", async () => {
+  let f = useFake({ allowance: 10_000n, balance: 10_000n, sellerStatus: "reverted" });
+  let caught = null;
+  try { await myth.settle({ tradeId: "rev2", buyer: A.buyer, seller: A.seller, units: 1000n }); } catch (e) { caught = e; }
+  assert.equal(caught.definitive, true, "a mined revert is a definite no-op");
+  f = useFake({ allowance: 1n, balance: 10_000n });
+  caught = null;
+  try { await myth.settle({ tradeId: "pre", buyer: A.buyer, seller: A.seller, units: 1000n }); } catch (e) { caught = e; }
+  assert.notEqual(caught.definitive, false, "a pre-broadcast (short allowance) failure is treated as definitive");
+  assert.equal(f.writes.length, 0, "nothing broadcast");
   myth.__resetForTest();
 });
 
