@@ -3086,23 +3086,23 @@ function geGridHtml(catId) { // a category's items as a card grid (icon, guide p
 }
 function geDetailHtml() { // an item's order book + the buy/sell offer form (was the dropdown screen)
   const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0;
-  const sideBtn = (s, lbl, bg) => `<button class="mk-act" data-side="${s}" style="flex:1;${geSide === s ? "background:" + bg : "opacity:.5"}">${lbl}</button>`;
-  const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}" style="padding:5px 8px;font-size:12px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:4px;cursor:pointer">${lbl}</button>`;
+  const sideBtn = (s, lbl) => `<button class="mk-act${geSide === s ? " on" : ""}" data-side="${s}">${lbl}</button>`;
+  const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}">${lbl}</button>`;
   const obRow = (label, list, col) => (list && list.length)
-    ? `<div class="mk-sub" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:2px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="Match at ${fmtGold(o.price)} each — ${geFmt(o.qty)} available" style="display:inline-flex;align-items:center;gap:3px;padding:4px 8px;font-size:11px;background:#3a3326;color:#f0e6cf;border:1px solid #6a5a38;border-radius:6px;cursor:pointer">${COIN}<b>${fmtGold(o.price)}</b><span style="opacity:.55">×${geFmt(o.qty)}</span></button>`).join("")}</div>`
+    ? `<div class="mk-sub" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:2px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="Match at ${fmtGold(o.price)} each — ${geFmt(o.qty)} available" style="display:inline-flex;align-items:center;gap:3px;font-size:11px">${COIN}<b>${fmtGold(o.price)}</b><span style="opacity:.55">×${geFmt(o.qty)}</span></button>`).join("")}</div>`
     : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
   const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => COIN + geFmt(t.price)).join(", ")}</div>` : "";
-  const bookHtml = `<div style="background:rgba(20,18,10,.5);border:1px solid #4a4026;border-radius:6px;padding:6px 7px;margin:8px 0"><div class="mk-sub" style="color:#f3c63a;margin-bottom:2px">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
+  const bookHtml = `<div class="ge-book"><div class="mk-sub ge-book-hd">📊 Live market — tap a price to match</div>${obRow("Sellers want", b && b.sells, "#e08a6a")}${obRow("Buyers offer", b && b.buys, "#6fd06f")}${lastT}</div>`;
   return `<div class="ge-detail">
-    <div class="ge-dhead"><button class="mk-act" data-act="back" style="padding:6px 10px">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${COIN}${geFmt(guide)}</span>${geItem === "bond" && mythCfg && mythCfg.enabled ? `<button class="mk-act" data-act="myth" style="margin-left:8px" title="Buy or sell bonds for MYTH">⇄ MYTH</button>` : ""}</div>
-    <div style="display:flex;gap:6px;margin-bottom:8px">${sideBtn("buy", "Buy", "#2c6c38")}${sideBtn("sell", "Sell", "#8a3a2a")}</div>
+    <div class="ge-dhead"><button class="mk-act" data-act="back">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${COIN}${geFmt(guide)}</span>${geItem === "bond" && mythCfg && mythCfg.enabled ? `<button class="mk-act" data-act="myth" style="margin-left:8px" title="Buy or sell bonds for MYTH">⇄ MYTH</button>` : ""}</div>
+    <div class="ge-sides">${sideBtn("buy", "Buy")}${sideBtn("sell", "Sell")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
-    <div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><input id="ge-qty" type="number" min="1" value="1" style="width:74px;padding:6px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
+    <div class="ge-frow"><input id="ge-qty" type="number" min="1" value="1" style="width:74px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
     <div class="mk-sub" style="margin-bottom:3px">Price per item · <span style="color:#f3c63a">guide ${COIN}${geFmt(guide)}</span></div>
-    <div style="display:flex;gap:4px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px;padding:6px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
+    <div class="ge-frow"><input id="ge-price" type="number" min="1" value="${guide || 50}" style="width:90px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
     ${bookHtml}
-    <div id="ge-total" style="text-align:center;font-weight:700;color:#f3c63a;margin:8px 0">Total: ${COIN}${(guide || 50).toLocaleString()}</div>
-    <button class="mk-act" data-act="confirm" style="width:100%;padding:10px;background:${geSide === "buy" ? "#2c6c38" : "#8a3a2a"};font-weight:700">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>
+    <div id="ge-total" class="ge-total">Total: ${COIN}${(guide || 50).toLocaleString()}</div>
+    <button class="mk-act ge-confirm ${geSide}" data-act="confirm">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>
   </div>`;
 }
 function geMineHtml() { // My Offers — the 6 escrow slots + collection box
@@ -3112,16 +3112,16 @@ function geMineHtml() { // My Offers — the 6 escrow slots + collection box
     const o = orders[i];
     if (o) {
       const pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
-      slots += `<div class="ge-slot" style="border:1px solid #5a4a2c;border-radius:7px;padding:7px;background:rgba(40,34,22,.5);position:relative"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price} · ${pct}%</span></div></div><button class="mk-act danger" data-act="cancel" data-id="${o.id}" style="position:absolute;top:5px;right:5px;padding:1px 7px">✕</button></div>`;
+      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price} · ${pct}%</span></div></div><button class="mk-act danger ge-x" data-act="cancel" data-id="${o.id}">✕</button></div>`;
     } else {
-      slots += `<div class="ge-slot empty" data-act="new" style="border:1px dashed #6a5a38;border-radius:7px;padding:7px;background:rgba(40,34,22,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;cursor:pointer;color:#8a7a4a"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
+      slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`;
     }
   }
   const box = geMine.box || { coins: 0, items: {} };
   const its = Object.keys(box.items || {}).filter((k) => box.items[k] > 0).map((k) => `${box.items[k]}× ${itemMeta(k).name}`).join(", ");
   const boxStr = geBoxHas() ? `${(box.coins | 0) > 0 ? COIN + box.coins : ""}${its ? ((box.coins | 0) > 0 ? " + " : "") + its : ""}` : "empty";
   return `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${orders.length}/${GE_SLOTS} slots</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${slots}</div>
+    <div class="ge-slots">${slots}</div>
     <div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${boxStr}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect</button>` : ""}</div>`;
 }
 function renderMarket() { // Grand Exchange — browse ALL items as a grid; tap one for its order book

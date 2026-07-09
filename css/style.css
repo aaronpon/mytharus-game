@@ -235,7 +235,7 @@ canvas#game {
 /* ---- bond ⇄ MYTH panel: opens ABOVE the Grand Exchange (z-70 > market z-8), same chrome as every other panel ---- */
 #myth-panel { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 6, 0.55); }
 #myth-panel.hidden { display: none; }
-#myth-panel .inv-box { width: min(460px, 93vw); }
+#myth-panel .inv-box { width: min(460px, 93vw); max-height: 88dvh; } /* dvh: keep the whole panel visible above mobile URL bars */
 #myth-panel input { background: #14160f; border: 1px solid var(--ui-edge); color: var(--ui-text); border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 13px; box-sizing: border-box; }
 #myth-panel input:focus { outline: none; border-color: var(--accent); }
 #myth-panel input::-webkit-outer-spin-button, #myth-panel input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
@@ -245,7 +245,7 @@ canvas#game {
 .myth-row .myth-price { margin-left: auto; color: #ffe06a; } /* amount in gold, like .ii-qty */
 .myth-row .myth-who { color: var(--ui-dim); font-size: 11px; }
 /* ---- Grand Exchange: marketplace grid (browse ALL items, no dropdown) ---- */
-#market .inv-box { width: min(1040px, 96vw); height: min(720px, 90vh); display: flex; flex-direction: column; overflow: hidden; } /* FIXED size: the panel no longer grows/shrinks with the item count — the body scrolls inside it */
+#market .inv-box { width: min(1040px, 96vw); height: min(720px, 90vh); height: min(720px, 90dvh); display: flex; flex-direction: column; overflow: hidden; } /* FIXED size: the panel no longer grows/shrinks with the item count — the body scrolls inside it. dvh: mobile URL bars shrink vh space */
 .ge-wrap { display: flex; height: 100%; }
 .ge-side { width: 168px; flex-shrink: 0; border-right: 1px solid #6b5836; padding-right: 8px; margin-right: 12px; position: sticky; top: 0; align-self: flex-start; } /* sticky: the category list stays put while the item grid scrolls (#market-body is the scroller) */
 .ge-sh { font-size: 10px; letter-spacing: 2px; color: var(--ui-dim); text-transform: uppercase; margin: 4px 8px 7px; }
@@ -279,7 +279,43 @@ canvas#game {
 .ge-detail { max-width: 470px; }
 .ge-dhead { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; padding-bottom: 9px; border-bottom: 1px solid var(--ui-edge); }
 .ge-dhead .ii-ico { font-size: 22px; }
-@media (max-width: 620px) { .ge-side { width: 116px; margin-right: 8px; } .ge-cat { font-size: 12px; padding: 8px 7px; } .ge-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; } }
+/* detail view: offer form rows + qty/price stepper chips (were inline styles in main.js) */
+.ge-frow { display: flex; gap: 4px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.ge-step { padding: 5px 9px; font-size: 12px; background: #3a3326; color: #f0e6cf; border: 1px solid #6a5a38; border-radius: 5px; cursor: pointer; font-family: inherit; transition: border-color .12s, background .12s; }
+.ge-step:hover { background: #46402e; border-color: #8a7648; }
+.ge-sides { display: flex; gap: 6px; margin-bottom: 8px; }
+.ge-sides .mk-act { flex: 1; opacity: .5; }
+.ge-sides .mk-act.on { opacity: 1; }
+.ge-sides .mk-act.on[data-side="buy"] { background: #2c6c38; }
+.ge-sides .mk-act.on[data-side="sell"] { background: #8a3a2a; }
+.ge-book { background: rgba(20, 18, 10, .5); border: 1px solid #4a4026; border-radius: 6px; padding: 6px 7px; margin: 8px 0; }
+.ge-book-hd { color: #f3c63a; margin-bottom: 2px; }
+.ge-total { text-align: center; font-weight: 700; color: #f3c63a; margin: 8px 0; }
+.ge-confirm { width: 100%; padding: 10px; font-weight: 700; }
+.ge-confirm.buy { background: #2c6c38; }
+.ge-confirm.sell { background: #8a3a2a; }
+/* My Orders: the 6 escrow slots (were inline styles in main.js) */
+.ge-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ge-slot { border: 1px solid #5a4a2c; border-radius: 7px; padding: 7px; background: rgba(40, 34, 22, .5); position: relative; }
+.ge-slot.empty { border-style: dashed; border-color: #6a5a38; background: rgba(40, 34, 22, .25); display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px; cursor: pointer; color: #8a7a4a; transition: border-color .12s, background .12s; }
+.ge-slot.empty:hover { border-color: #c9a13a; background: rgba(40, 34, 22, .45); }
+.ge-slot .ge-x { position: absolute; top: 5px; right: 5px; padding: 1px 7px; }
+/* phones: the left rail becomes a horizontal, swipeable category bar on top (a 116px rail ate a third of the screen) */
+@media (max-width: 620px) {
+  .ge-wrap { flex-direction: column; }
+  .ge-side { display: flex; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; border-right: none; border-bottom: 1px solid #6b5836; padding: 0 0 8px; margin: 0 0 10px; gap: 5px; position: static; }
+  .ge-side::-webkit-scrollbar { display: none; }
+  .ge-sh { display: none; }
+  .ge-cat { flex: 0 0 auto; margin-bottom: 0; white-space: nowrap; font-size: 13px; padding: 8px 11px; }
+  .ge-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+  #market .inv-box { width: 96vw; }
+  /* iOS zooms into any input under 16px — keep panel inputs at 16 on phones */
+  #market input, #market select, .ge-search, #myth-panel input { font-size: 16px; }
+  /* comfortable touch targets for the offer chips + actions */
+  .ge-step { padding: 8px 12px; }
+  #market .mk-act, #myth-panel .mk-act { padding: 9px 14px; }
+  #market .ge-slot .ge-x { padding: 4px 10px; } /* the corner ✕ stays compact (absolute-positioned over the slot) */
+}
 #quests-btn { background: var(--ui-bg); border: 1px solid var(--ui-edge); border-radius: 4px; font-size: 16px; padding: 4px 8px; cursor: pointer; }
 #quests-btn:hover { border-color: #5a6150; }
 #quests-body { display: flex; flex-direction: column; gap: 7px; padding: 2px; max-height: 60vh; overflow-y: auto; }
