@@ -2740,11 +2740,10 @@ export class Renderer {
       equip: { kind: "tool", tool: "hand" }, weaponTier: 0, armorTier: 0, mount: null,
     };
     this._player(cx, by, z, pl);
-    if (npc.beard) { // grey beard on the front face (same anchor _face uses for facing 0)
-      const fx = cx - 4.5 * z, fy = by - 18 * z;
+    if (npc.beard) { // grey beard on the chin of the RIGGED model's face (old offsets landed on the chest after the voxel-player merge)
       ctx.fillStyle = look.hair || "#e4ded0";
-      ctx.fillRect(fx - 3 * z, fy + 1.5 * z, 6.5 * z, 6 * z);
-      ctx.fillRect(fx - 2 * z, fy + 7 * z, 4 * z, 2.2 * z);
+      ctx.fillRect(cx - 3.4 * z, by - 19 * z, 8.4 * z, 4.4 * z);
+      ctx.fillRect(cx - 1.8 * z, by - 14.6 * z, 5 * z, 1.8 * z);
     }
     const name = npc.name || "Guide";
     ctx.font = `${Math.max(9, 9 * z)}px Cinzel, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";

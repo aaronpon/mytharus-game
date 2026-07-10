@@ -688,9 +688,12 @@ function showSessionExpired() {
 }
 
 addEventListener("keydown", (e) => {
-  if (dialogOpen) { // NPC dialog captures input: space/enter advances, Esc closes
+  if (dialogOpen) { // NPC dialog captures input: space/enter advances, 1-9 picks an answer, Esc closes
     if (e.key === "Escape") closeDialog();
     else if (e.key === " " || e.key === "Enter") advanceDialog();
+    else if (/^[1-9]$/.test(e.key) && convo && convo.options && convo.page >= convo.pages.length - 1) {
+      const o = convo.options[Number(e.key) - 1]; if (o) { playSfx("door"); selectOption(o); }
+    }
     e.preventDefault(); return;
   }
   if (!started || connLost) return;
@@ -2691,38 +2694,50 @@ function renderLeaderboard(rows) {
 // ---- casino spinner (free spin every 12h; server-authoritative) ----
 function currentNpc() { const list = inside ? (activeInterior && activeInterior.npcs) : world.npcs; return list ? list.find((n) => Math.hypot(n.x - player.gx, n.y - player.gy) <= 1.8) : null; }
 function nearNpc() { return !!currentNpc(); }
-// ---- RuneScape-style NPC dialog box (portrait + name + click-through pages + options) ----
+// ---- RuneScape-style NPC dialog box (live in-game portrait + name plate + pages + numbered options) ----
 let dlg = null, convo = null;
-function drawPortrait(canvas) { // player-style elder — matches the in-world Rowan
-  const c = canvas.getContext("2d"); const px = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
-  px(0, 0, 96, 96, "#26314c");                              // backdrop
-  px(16, 80, 64, 16, "#46597e"); px(40, 80, 16, 16, "#3a4866"); // robe shoulders
-  px(40, 70, 16, 12, "#c89d73");                            // neck
-  px(20, 12, 56, 14, "#e4ded0"); px(20, 24, 12, 50, "#e4ded0"); px(64, 24, 12, 50, "#e4ded0"); // long grey hair frame
-  px(30, 24, 36, 34, "#c89d73"); px(30, 24, 36, 5, "#d3ab82"); // face + brow highlight
-  px(32, 54, 32, 18, "#e4ded0");                            // grey beard
-  px(38, 38, 7, 7, "#26303a"); px(52, 38, 7, 7, "#26303a"); // eyes
+function drawNpcPortrait(canvas, npc) { // render the ACTUAL in-game character model (same path the world uses)
+  const c = canvas.getContext("2d");
+  c.clearRect(0, 0, 96, 96);
+  c.fillStyle = "#20281c"; c.fillRect(0, 0, 96, 96); // mossy backdrop + soft vignette
+  const g = c.createRadialGradient(48, 42, 8, 48, 52, 66);
+  g.addColorStop(0, "rgba(140,160,105,.28)"); g.addColorStop(1, "rgba(0,0,0,.55)");
+  c.fillStyle = g; c.fillRect(0, 0, 96, 96);
+  const look = (npc && npc.look) || { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" };
+  const pl = { appearance: look, moving: false, animT: 0, facing: 0, swingT: 0, swingMax: 0.3, swingTool: null, equip: { kind: "tool", tool: "hand" }, weaponTier: 0, helmetTier: 0, bodyTier: 0, legsTier: 0, pickTier: 0, mount: null };
+  const z = 2.4, cx = 48, by = 90;
+  const old = renderer.ctx; renderer.ctx = c; // borrow the world renderer for one frame (same trick as the wardrobe preview)
+  try {
+    renderer._player(cx, by, z, pl);
+    if (npc && npc.beard) { // grey beard — the exact rects _npc() paints in-world (retuned for the rigged model)
+      c.fillStyle = look.hair || "#e4ded0";
+      c.fillRect(cx - 3.4 * z, by - 19 * z, 8.4 * z, 4.4 * z);
+      c.fillRect(cx - 1.8 * z, by - 14.6 * z, 5 * z, 1.8 * z);
+    }
+  } finally { renderer.ctx = old; }
 }
 function buildDialog() {
   const el = document.createElement("div");
-  el.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(680px,94vw);z-index:70;display:none;background:linear-gradient(#3a2c1a,#241a0e);border:3px solid #b58a4c;border-radius:12px;box-shadow:0 12px 34px rgba(0,0,0,.6);font-family:'Segoe UI',system-ui,sans-serif;color:#f3ead2;user-select:none;cursor:pointer";
-  el.innerHTML = `<div style="display:flex;gap:12px;padding:13px 15px">
-    <canvas width="96" height="96" style="width:92px;height:92px;flex:0 0 auto;background:#1c160d;border:2px solid #8a6a3a;border-radius:8px;image-rendering:pixelated"></canvas>
+  el.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(680px,94vw);z-index:70;display:none;background:linear-gradient(#2b2620,#1f1a14);border:2px solid #6b5836;border-radius:10px;box-shadow:0 12px 44px #000c, inset 0 1px 0 #ffffff14;font-family:inherit;color:#e8e2d0;user-select:none;cursor:pointer";
+  el.innerHTML = `<div style="display:flex;gap:13px;padding:13px 15px">
+    <div style="flex:0 0 auto;text-align:center">
+      <canvas width="96" height="96" style="width:92px;height:92px;background:#15170f;border:2px solid #8a6a3a;border-radius:8px;box-shadow:inset 0 2px 8px #0009"></canvas>
+    </div>
     <div style="flex:1;min-width:0;display:flex;flex-direction:column">
-      <div class="dlg-name" style="font-weight:700;font-size:17px;color:#ffd24a;margin-bottom:5px;text-shadow:0 1px 0 #000"></div>
-      <div class="dlg-text" style="font-size:15px;line-height:1.45;flex:1"></div>
-      <div class="dlg-opts" style="display:none;flex-direction:column;gap:4px;margin-top:7px"></div>
-      <div class="dlg-foot" style="text-align:right;font-size:12px;color:#caa86a;margin-top:6px"></div>
+      <div class="dlg-name" style="font-weight:700;font-size:16px;color:#e8c860;letter-spacing:2px;text-transform:uppercase;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #6b5836;text-shadow:0 1px 2px #000"></div>
+      <div class="dlg-text" style="font-size:15px;line-height:1.5;flex:1;font-family:Georgia,serif"></div>
+      <div class="dlg-opts" style="display:none;flex-direction:column;gap:5px;margin-top:8px"></div>
+      <div class="dlg-foot" style="text-align:right;font-size:11px;color:#9a8f70;margin-top:7px;letter-spacing:.5px"></div>
     </div></div>`;
   document.body.appendChild(el);
   dlg = { el, canvas: el.querySelector("canvas"), name: el.querySelector(".dlg-name"), text: el.querySelector(".dlg-text"), opts: el.querySelector(".dlg-opts"), foot: el.querySelector(".dlg-foot") };
-  drawPortrait(dlg.canvas);
   el.addEventListener("click", (e) => { if (!e.target.closest(".dlg-opt")) advanceDialog(); });
 }
-function openDialog(name, pages, options) {
+function openDialog(name, pages, options, npc) {
   if (!dlg) buildDialog();
   dialogOpen = true; convo = { pages: pages.slice(), page: 0, options: options || null };
   dlg.name.textContent = name; dlg.el.style.display = "block"; playSfx("door");
+  drawNpcPortrait(dlg.canvas, npc); // live portrait of THIS npc's in-game model
   renderDialog();
 }
 function renderDialog() {
@@ -2731,15 +2746,18 @@ function renderDialog() {
   if (last && convo.options) {
     dlg.opts.innerHTML = "";
     convo.options.forEach((o, i) => {
-      const b = document.createElement("div"); b.className = "dlg-opt"; b.textContent = `${i + 1}. ${o.label}`;
-      b.style.cssText = "padding:6px 9px;border-radius:6px;background:rgba(255,255,255,.06)";
-      b.onmouseenter = () => (b.style.background = "rgba(255,210,74,.25)"); b.onmouseleave = () => (b.style.background = "rgba(255,255,255,.06)");
+      const b = document.createElement("div"); b.className = "dlg-opt";
+      b.innerHTML = `<span style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;background:#3a3326;border:1px solid #6a5a38;border-radius:4px;font-size:11px;color:#e8c860;margin-right:8px">${i + 1}</span>${o.label}`;
+      b.style.cssText = "padding:7px 10px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid transparent;font-size:14px;font-family:Georgia,serif;transition:background .1s,border-color .1s";
+      b.onmouseenter = () => { b.style.background = "rgba(232,200,96,.14)"; b.style.borderColor = "#8a6a3a"; };
+      b.onmouseleave = () => { b.style.background = "rgba(255,255,255,.05)"; b.style.borderColor = "transparent"; };
       b.onclick = (e) => { e.stopPropagation(); playSfx("door"); selectOption(o); };
       dlg.opts.appendChild(b);
     });
-    dlg.opts.style.display = "flex"; dlg.foot.textContent = "";
+    dlg.opts.style.display = "flex"; dlg.foot.textContent = "pick an answer — or press 1-" + convo.options.length;
   } else {
-    dlg.opts.style.display = "none"; dlg.foot.textContent = last && !convo.options ? "Click to close ▼" : "Click to continue ▼";
+    dlg.opts.style.display = "none";
+    dlg.foot.textContent = last && !convo.options ? "click / Space to close ▾" : "click / Space to continue ▾";
   }
 }
 function advanceDialog() {
@@ -2755,13 +2773,19 @@ function selectOption(o) {
 }
 function closeDialog() { dialogOpen = false; convo = null; if (dlg) dlg.el.style.display = "none"; }
 const ROLE_TEACH = {
-  farming:     ["Till soil, plant a seed, water it, and harvest once it's ripe.", "Sell your crops at the market or the store for coin."],
-  woodcutting: ["Equip the axe and chop a tree — the forest regrows in time.", "Logs sell well, or save them to build a campfire or shack."],
-  mining:      ["Swing the pickaxe at a rock for stone, and sometimes coal or flint.", "Stone and coal fetch a fair price at the market."],
-  fishing:     ["Stand at the water's edge with the rod and cast. Patience lands the big ones.", "Cook your catch over a fire for a hearty meal."],
-  cooking:     ["Light a campfire (flint + wood), then cook raw fish or meat on it.", "Cooked food restores far more than raw — and sells for more, too."],
+  farming:     ["Till the soil, tuck a seed in, and give it water — the valley does the rest. Harvest when it stands tall and ripe.", "Crops keep you fed on the road, and the market pays honest coin for a good harvest. Higher Farming unlocks rarer seeds at the shop."],
+  woodcutting: ["Take the axe to a tree and put your back into it — the forest always grows back, given time.", "Logs sell well at the market, or keep them: a campfire for cooking, timber for a shack of your own."],
+  mining:      ["Swing the pickaxe at the rocks — stone comes easy, but coal, iron and even gold hide in the deeper veins.", "A finer pickaxe bites faster. Ore is the lifeblood of the valley's economy — smart miners get rich."],
+  fishing:     ["Stand at the water's edge, cast the rod, and wait. The river rewards patience, not haste.", "Raw fish is poor eating — cook your catch over a fire and it'll see you through a hard fight."],
+  cooking:     ["Strike flint over wood for a campfire, then lay your raw fish or meat upon it.", "Mark me: cooked food heals twice what raw does, and in the wilds a full satchel of it is the line between life and a long walk back."],
 };
-const ROLE_GREET = { farming: "I'm Maren — I tend these fields.", woodcutting: "Bjorn's the name — I fell the forest's trees.", mining: "Doran, miner of these hills.", fishing: "Wren — I know every ripple of this water.", cooking: "Pol, the cook. Hungry, traveller?" };
+const ROLE_GREET = {
+  farming:     "Maren's the name, traveller. These fields have fed the valley since before the Elder's beard turned grey.",
+  woodcutting: "Bjorn. The forest gives freely to those who respect the axe — and drops branches on those who don't.",
+  mining:      "Doran, of the western crags. These hills sing to those who listen... with a pickaxe.",
+  fishing:     "Wren. Every ripple on this water tells a story — most of them end in supper.",
+  cooking:     "Pol, cook of this valley. An empty stomach has killed more adventurers than any dragon, mark my words.",
+};
 function talkToNpc() {
   const npc = currentNpc(); if (!npc) return;
   if (npc.role === "shop_store") { openShop(); return; }    // Shopkeeper inside the Store -> sell goods + buy seeds
@@ -2771,10 +2795,10 @@ function talkToNpc() {
   if (npc.role === "priest") {                              // Priest by the altar -> blessing that restores prayer + opens the prayer menu
     net.sendPrayAltar();                                    // he stands beside the altar, so talking to him restores your prayer points (server verifies altar proximity; the 'recharge' reply flashes confirmation)
     playSfx("levelup");
-    openDialog(npc.name, ["Peace be with you, traveller.", "Kneel here and your devotion is restored — go forth, and let prayer steady your hand in the wilds."], [
+    openDialog(npc.name, ["Peace be with you, traveller.", "Kneel at this altar and your devotion is restored — go forth, and let prayer steady your hand in the wilds."], [
       { label: "Show me my prayers.", act: openPrayers },
       { label: "Bless you, Father.", reply: null },
-    ]);
+    ], npc);
     return;
   }
   if (npc.role === "tutor") {
@@ -2783,10 +2807,11 @@ function talkToNpc() {
     intro.push("Each trade has a teacher: seek Maren for farming, Bjorn for the axe, Doran for the pickaxe, Wren for the rod. They'll set you up.");
     if (step) intro.push(`Your next task: ${step.desc.split(" (")[0]}. See it done for ${step.gold} coins.`);
     openDialog(npc.name, intro, [
-      { label: "Where do I find the teachers?", reply: ["Maren farms just south of here. Bjorn's lodge is east among the trees, Doran's hut west in the crags, and Wren's by the water.", "Visit each and they'll hand you the tools of their trade."] },
-      { label: "How do I earn coin?", reply: ["Gather wood, stone, fish and crops, then sell at the market or the shops by the fountain."] },
+      { label: "Where do I find the teachers?", reply: ["Maren farms just south of here. Bjorn's lodge is east among the trees, Doran's hut west in the crags, and Wren's by the water.", "Visit each and they'll hand you the tools of their trade — free of charge, for a new face."] },
+      { label: "How do I earn coin?", reply: ["Gather wood, stone, fish and crops, then sell them at the market by the fountain — or post an offer on the Grand Exchange and let another adventurer pay your price."] },
+      { label: "Is the wilderness dangerous?", reply: ["Gravely. The four arms of the valley grow deadlier the further you walk — and in the far north, adventurers may raise blades against each other.", "Bank your coin before you wander, and carry cooked food. The dead keep no purses."] },
       { label: "Farewell.", reply: null },
-    ]);
+    ], npc);
     return;
   }
   // skill teacher — hand over their tools on this visit, then teach
@@ -2801,7 +2826,7 @@ function talkToNpc() {
   openDialog(npc.name, intro, [
     { label: `Teach me ${npc.role}.`, reply: teach },
     { label: "Farewell.", reply: null },
-  ]);
+  ], npc);
 }
 function nearSpinner() { return !inside && world.spinner && Math.hypot(world.spinner.x - player.gx, world.spinner.y - player.gy) <= 1.8; }
 function doSpin() { net.sendSpin(); } // server rolls the prize + enforces the 12h cooldown (net.onSpin shows the result)
