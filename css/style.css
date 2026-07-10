@@ -515,10 +515,6 @@ button.ge-cat { width: 100%; background: none; font-family: inherit; text-align:
 }
 #username:focus, #password:focus { border-color: var(--accent); }
 #title-desc { max-width: min(560px, 86vw); text-align: center; color: #cfd4bd; font-size: 14.5px; line-height: 1.65; margin: -8px 0 14px; text-shadow: 0 1px 3px #000; }
-#title-online { display: flex; align-items: center; gap: 7px; color: #d8e0c2; font-size: 13px; letter-spacing: 1.5px; margin-bottom: 16px; text-shadow: 0 1px 3px #000; }
-#title-online b { color: #9fd06a; font-size: 15px; }
-#title-online .dot { width: 8px; height: 8px; border-radius: 50%; background: #7fd06a; box-shadow: 0 0 8px #7fd06aa8; animation: onlinePulse 2.4s ease-in-out infinite; }
-@keyframes onlinePulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 #login-note { color: #a8b092; font-size: 12px; letter-spacing: 2px; font-variant: small-caps; margin-bottom: 10px; text-shadow: 0 1px 3px #000; }
 #login-error { color: #e06b54; font-size: 12px; min-height: 16px; margin-bottom: 8px; }
 #auth-toggle { margin-top: 12px; font-size: 12px; color: var(--ui-dim); }
@@ -718,7 +714,7 @@ body:has(#title:not(.hidden)) :is(#hud, #hotbar, #chat, #minimap, #map-name, #to
 #start-btn:active { transform: translateY(2px); }
 /* gentle staggered entrance (skipped for reduced-motion users) */
 @media (prefers-reduced-motion: no-preference) {
-  #title h1, #title .tag, .title-rule, #title-desc, #title-online, #login-note, #start-btn, #title .controls { animation: titleIn .8s cubic-bezier(.2,.7,.2,1) both; }
+  #title h1, #title .tag, .title-rule, #title-desc, #login-note, #start-btn, #title .controls { animation: titleIn .8s cubic-bezier(.2,.7,.2,1) both; }
   #title .tag { animation-delay: .12s; }
   .title-rule { animation-delay: .22s; }
   #login-note { animation-delay: .3s; }
@@ -856,3 +852,105 @@ body:has(#title:not(.hidden)) :is(#hud, #hotbar, #chat, #minimap, #map-name, #to
 /* HUD cash: amount-scaled coin pile graphic beside the k/m amount */
 #cash { display: inline-flex; align-items: center; gap: 5px; }
 #cash .coin-ico { width: 22px; height: 22px; vertical-align: middle; filter: drop-shadow(0 1px 1px #0008); }
+
+/* ===================================================================================
+   Landing page refresh (Dec 2026): a readable hero card over the live valley, body copy
+   in a book serif instead of all-caps Cinzel, and the "What is Mytharus?" content on a
+   solid band so it no longer sits on top of busy buildings and labels.
+   =================================================================================== */
+:root { --read-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; --gold: #e2c46e; }
+
+#title {
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(8,10,7,.30) 0%, rgba(8,10,7,.58) 55%, rgba(5,6,4,.88) 100%);
+  padding-top: max(11vh, 48px);
+}
+
+#title .hero {
+  display: flex; flex-direction: column; align-items: center;
+  width: min(640px, 92vw);
+  padding: 34px 44px 26px;
+  background: linear-gradient(180deg, rgba(14,16,11,.80), rgba(10,12,8,.88));
+  border: 1px solid rgba(226,196,110,.28);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,236,170,.08);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.hero-eyebrow {
+  font-family: var(--read-font); font-style: italic;
+  color: #b9c2a2; font-size: 14px; letter-spacing: .5px; margin-bottom: 10px;
+}
+#title h1 { font-size: 64px; letter-spacing: 14px; margin-left: 14px; }
+#title .tag { margin-top: 6px; color: #aeb796; }
+.title-rule { margin: 16px 0 20px; }
+#title-desc {
+  font-family: var(--read-font); font-size: 18px; line-height: 1.55;
+  color: #e6e1cf; margin: 0 0 16px; max-width: 30em;
+}
+#login-note { font-family: var(--read-font); font-variant: normal; letter-spacing: 0; font-size: 13px; color: #c5ccb0; text-align: center; }
+#start-btn {
+  font-size: 17px; letter-spacing: 2px; padding: 15px 44px; border-radius: 10px;
+  background: linear-gradient(180deg, #d9b85a, #b08a2e);
+  border: 1px solid #f1dc93; color: #1d1608; text-shadow: none; font-weight: 700;
+  box-shadow: 0 8px 26px rgba(201,161,58,.30), inset 0 1px 0 rgba(255,246,210,.55);
+}
+#start-btn:hover { background: linear-gradient(180deg, #e6c768, #bf9836); border-color: #fff0b8; box-shadow: 0 10px 32px rgba(201,161,58,.42), inset 0 1px 0 rgba(255,246,210,.6); }
+.hero-links { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; justify-content: center; }
+.hero-links a {
+  font-family: var(--read-font); font-size: 14px; color: #e8dcae; text-decoration: none;
+  padding: 7px 16px; border: 1px solid rgba(226,196,110,.35); border-radius: 999px;
+  background: rgba(255,255,255,.03); transition: border-color .2s, color .2s, background .2s;
+}
+.hero-links a:hover { color: #fff3c4; border-color: var(--gold); background: rgba(226,196,110,.08); }
+#title .controls {
+  margin-top: 22px; padding-top: 14px; gap: 6px 22px;
+  border-top: 1px solid rgba(226,196,110,.16);
+  font-family: var(--read-font); font-size: 12.5px; line-height: 1.5; color: #9ea58e; max-width: 100%;
+}
+#title .controls b { color: #d8c07a; }
+
+/* "What is Mytharus?" band */
+#about {
+  align-self: stretch; width: auto; max-width: none;
+  margin: 12vh 0 0;
+  padding: 56px max(22px, calc((100% - 980px) / 2)) 64px;
+  background: linear-gradient(180deg, rgba(9,11,8,0) 0, rgba(9,11,8,.93) 72px, rgba(9,11,8,.97) 100%);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  font-family: var(--read-font); font-size: 16.5px; line-height: 1.7; color: #d4cfbd;
+}
+#about h2 {
+  font-family: "Cinzel", Georgia, serif; text-transform: none; letter-spacing: 1.5px;
+  font-size: 26px; color: var(--gold); text-align: center; margin: 22px 0 16px;
+}
+#about > p { max-width: 46em; margin: 0 auto 14px; text-align: center; }
+#about b { color: #f1ead4; }
+.about-grid { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin: 30px 0 18px; }
+.about-grid > div {
+  background: linear-gradient(180deg, #171a12, #12140e);
+  border: 1px solid #2f3526; border-radius: 14px; padding: 20px 22px;
+  transition: border-color .2s, transform .2s;
+}
+.about-grid > div:hover { border-color: rgba(226,196,110,.45); transform: translateY(-2px); }
+#about h3 { font-family: "Cinzel", Georgia, serif; font-size: 15.5px; letter-spacing: .5px; color: #efe3b4; margin-bottom: 8px; }
+.about-grid p { font-size: 15px; line-height: 1.6; color: #bdb8a6; }
+.about-links { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 28px 0 0; font-size: 0; }
+.about-links a {
+  font-size: 15px; color: #1d1608; background: linear-gradient(180deg, #d9b85a, #b08a2e);
+  border: 1px solid #f1dc93; border-bottom-color: #f1dc93; border-radius: 999px; padding: 9px 20px; font-weight: 700;
+}
+.about-links a + a { background: transparent; color: #e8dcae; border-color: rgba(226,196,110,.4); font-weight: 400; }
+.about-links a:hover { color: #1d1608; border-color: #fff0b8; }
+.about-links a + a:hover { color: #fff3c4; }
+
+@media (max-width: 640px) {
+  #title .hero { padding: 26px 18px 20px; border-radius: 14px; width: 100%; }
+  .hero-eyebrow { font-size: 13px; }
+  #title h1 { font-size: clamp(34px, 12vw, 52px); letter-spacing: 7px; margin-left: 7px; }
+  #title .tag { margin: 4px 0 0; }
+  .title-rule { margin: 14px 0 16px; }
+  #title-desc { font-size: 16px; }
+  #start-btn { padding: 14px 20px; }
+  #about { margin-top: 8vh; padding: 44px 18px 48px; font-size: 15.5px; }
+  #about > p { text-align: left; }
+  #about h2 { font-size: 22px; }
+}

@@ -2,6 +2,7 @@
   "name": "mytharus",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "node --test server/*.test.js",

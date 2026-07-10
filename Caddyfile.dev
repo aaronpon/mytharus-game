@@ -1,0 +1,23 @@
+# Local development only: serves the client and forwards /mytharus-ws and /mytharus-auth to the game
+# server, so everything shares one origin like it does in production.
+#   caddy run --config Caddyfile.dev      then open http://localhost:8080
+{
+	admin off
+}
+
+http://localhost:8080 {
+	bind 127.0.0.1
+
+	handle_path /mytharus-ws/* {
+		reverse_proxy 127.0.0.1:2567
+	}
+	handle_path /mytharus-auth/* {
+		reverse_proxy 127.0.0.1:2568
+	}
+	handle {
+		root * .
+		file_server {
+			hide .git .env server node_modules
+		}
+	}
+}

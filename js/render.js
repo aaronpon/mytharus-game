@@ -5,8 +5,11 @@ import { MOB_MODELS, LEG_H, NPC_MODELS } from "./voxelmodels.js?v=78";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { BUILDING_MODELS } from "./buildingmodels.js?v=79";
 import { hash2 } from "./noise.js?v=78";
+import { Terrain } from "./terrain.js?v=1"; // ground tiles, biome transitions, water
 import { DEFAULT_LOOK } from "./looks.js?v=79";
+import { Scenery } from "./scenery.js?v=1"; // baked trees, rocks, plants and props
 import { drawRiggedPlayer, whenFaceReady } from "./riggedplayer.js?v=1"; // EXPERIMENT: rigged voxel character
+import { paintBackdrop, drawGroundLight, drawAtmosphere, contactShadow } from "./atmosphere.js?v=1"; // lighting, shadows, weather
 export { whenFaceReady };
 
 // AI-generated painterly building sprites — drawn in place of the procedural quads for
@@ -153,47 +156,6 @@ const INWALL_H = 24, INWALL_D = 0.35, INWALL_COL = "#cfbc93", INWALL_CAP = "#7c5
 
 const PAL = {
   bg: "#a9d3ec", // light sky blue — the void around the map reads as sky (was the flat green #2b8a4a)
-  grassTop: ["#5cbd47", "#54b441", "#63c451", "#4fae3d"],
-  grassGrid: "rgba(38,110,40,0.45)",
-  tuft: ["#3f9a34", "#6fce58"],
-  flower: ["#e8d24a", "#e87ab0", "#dfe3ec", "#c98ce0"],
-  waterTop: "#3f93dd",
-  waterDeep: "#2f7ec7",
-  waterShore: "#7cc0ee",
-  waterMid: "#56a6e6",
-  waterFoam: "#bfe6f6",
-  waterGrid: "rgba(28,86,150,0.4)",
-  sandTop: "#dccd8c",
-  dirtTop: "#9a7448",
-  dirtGrid: "rgba(110,80,45,0.45)",
-  tilledTop: "#7a5634",
-  tilledWet: "#553a20",
-  tilledGrid: "rgba(60,40,22,0.65)",
-  stoneTop: "#b8b2a4",
-  stoneGrid: "rgba(90,86,78,0.5)",
-  woodTop: "#9c7142",
-  woodGrid: "rgba(70,48,26,0.5)",
-};
-
-// Minecraft-style baked tile textures. Each tile is filled with a DENSE value-noise grid
-// of texels drawn from a per-type colour `ramp` (like a 16px MC texture), then structured
-// features are layered (cobble stones+mortar, plank seams+knots, grass blades, furrows…),
-// then a baked AO gradient. Rendered once per (type,zoom) into a cached diamond (see _texTile).
-// muted, tight colour ramps (low contrast = calmer ground). Stone is a tidy brick road.
-const TEX = {
-  grass:    { base: "#54a542", grid: "rgba(40,92,42,0.35)", ramp: ["#57a845", "#52a340", "#5aac49", "#4f9d3b"], feat: "grass", texel: 1.7 },
-  dirt:     { base: "#876a46", grid: "rgba(58,42,26,0.4)",  ramp: ["#8a6d49", "#836544", "#8f7250", "#7d5f3f"], feat: "dirt", texel: 1.7 },
-  stone:    { base: "#9a9082", grid: "rgba(80,74,66,0.4)",  ramp: ["#a39a8b", "#988e7f", "#aaa192", "#918776"], mortar: "#6f685d", feat: "brick" },
-  sand:     { base: "#ddcd92", grid: "rgba(180,160,112,0.32)", ramp: ["#e0d196", "#d9c98c", "#e5d79c", "#d3c285"], feat: "sand", texel: 1.4 },
-  snow:     { base: "#edf2f6", grid: "rgba(160,178,196,0.32)", ramp: ["#f0f4f8", "#e9eef3", "#f3f6fa", "#e4ebf0"], feat: "snow", texel: 1.6 },
-  dgrass:   { base: "#2f4a2c", grid: "rgba(18,30,16,0.42)", ramp: ["#324e2f", "#2d4629", "#355230", "#2a4226"], feat: "grass", texel: 1.7 },
-  charcoal: { base: "#3a322e", grid: "rgba(16,12,10,0.42)", ramp: ["#3e362f", "#362e2a", "#423a33", "#322b27"], feat: "charcoal", texel: 1.7 },
-  cave:     { base: "#1e1c1b", grid: "rgba(8,6,4,0.55)",   ramp: ["#211f1d", "#1b1918", "#242220", "#191614"], feat: "dirt", texel: 1.6 },
-  wood:     { base: "#9c7142", grid: "rgba(64,44,24,0.5)",  ramp: ["#a07748", "#977040", "#a67e4e", "#8e6539"], feat: "planks", texel: 1.7 },
-  dock:     { base: "#9c763f", grid: "rgba(60,40,22,0.6)",  ramp: ["#a07a48", "#977240", "#a8804e", "#8c6838"], feat: "planks", texel: 1.7 },
-  tilled:   { base: "#74502e", grid: "rgba(52,36,20,0.5)",  ramp: ["#7a5634", "#6e4c2c", "#7f5d3a", "#684626"], feat: "furrows", texel: 1.7 },
-  tilledWet:{ base: "#523820", grid: "rgba(34,22,12,0.5)",  ramp: ["#563c22", "#4e361e", "#5c4126", "#48321c"], feat: "furrows", texel: 1.7 },
-  farmland: { base: "#5a3f26", grid: "rgba(30,20,12,0.55)", ramp: ["#5e4329", "#553b23", "#634830", "#4c3420"], feat: "furrows", texel: 1.9 }, // dedicated farm-plot soil: rich dark, distinct from path dirt + tilled
 };
 
 // face shading with a warm-top / cool-shadow tint for a richer voxel look
@@ -206,6 +168,18 @@ function face(hex, which) {
   else { r *= 0.55; g *= 0.6; b = b * 0.74 + 13; }                     // cool sky-shadow
   const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
   return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+// the tones one box needs, worked out once per colour (boxes are drawn by the hundred each frame)
+const BOX_TONES = new Map();
+function boxTones(hex) {
+  let t = BOX_TONES.get(hex);
+  if (!t) {
+    const l = face(hex, "left"), r = face(hex, "right"), u = face(hex, "top");
+    t = { l0: rgbScale(l, 1.16), l1: rgbScale(l, 0.66), r0: rgbScale(r, 1.12), r1: rgbScale(r, 0.62), t0: rgbScale(u, 1.08), t1: rgbScale(u, 0.94), rim: rgbScale(u, 1.22), lip: rgbScale(u, 1.12), nose: rgbScale(l, 1.3) };
+    if (BOX_TONES.size > 800) BOX_TONES.clear(); // bound growth from computed colours
+    BOX_TONES.set(hex, t);
+  }
+  return t;
 }
 // scale an "rgb(r,g,b)" string by a factor (for gradient stops / AO)
 function rgbScale(c, f) {
@@ -284,6 +258,7 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this._scn = new Scenery(); // world-object sprites (trees, rocks, plants, props)
     this._tileCache = new Map(); // pre-rendered ground-tile sprites (avoids per-frame gradients)
   }
 
@@ -308,37 +283,36 @@ export class Renderer {
     const B_ = [cx, cy + hh], R_ = [cx + hw, cy], L_ = [cx - hw, cy];
 
     // LEFT face — vertical gradient = baked ambient occlusion (light top, dark base)
-    const lc = face(baseHex, "left");
+    const tn = boxTones(baseHex);
     const lg = ctx.createLinearGradient(0, Lt[1], 0, B_[1]);
-    lg.addColorStop(0, rgbScale(lc, 1.14)); lg.addColorStop(1, rgbScale(lc, 0.64));
+    lg.addColorStop(0, tn.l0); lg.addColorStop(1, tn.l1);
     ctx.fillStyle = lg;
     ctx.beginPath();
     ctx.moveTo(L_[0], L_[1]); ctx.lineTo(B_[0], B_[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Lt[0], Lt[1]);
     ctx.closePath(); ctx.fill();
 
     // RIGHT face
-    const rc = face(baseHex, "right");
     const rg = ctx.createLinearGradient(0, Rt[1], 0, B_[1]);
-    rg.addColorStop(0, rgbScale(rc, 1.14)); rg.addColorStop(1, rgbScale(rc, 0.64));
+    rg.addColorStop(0, tn.r0); rg.addColorStop(1, tn.r1);
     ctx.fillStyle = rg;
     ctx.beginPath();
     ctx.moveTo(B_[0], B_[1]); ctx.lineTo(R_[0], R_[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]);
     ctx.closePath(); ctx.fill();
 
     // TOP face — soft gradient (far edge brighter), reads as soft light
-    const tc = face(baseHex, "top");
     const tg = ctx.createLinearGradient(0, Tt[1], 0, Bt[1]);
-    tg.addColorStop(0, rgbScale(tc, 1.07)); tg.addColorStop(1, rgbScale(tc, 0.92));
+    tg.addColorStop(0, tn.t0); tg.addColorStop(1, tn.t1);
     ctx.fillStyle = tg;
     ctx.beginPath();
     ctx.moveTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Lt[0], Lt[1]);
     ctx.closePath(); ctx.fill();
 
     // rim light on the two upper edges of the top face
-    ctx.strokeStyle = rgbScale(tc, 1.22); ctx.lineWidth = 1;
+    ctx.strokeStyle = tn.rim; ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Tt[0], Tt[1]); ctx.lineTo(Rt[0], Rt[1]);
     ctx.stroke();
+    if (hw > 7) this._boxLip(Lt, Bt, B_, h, tn, z); // furniture-sized and up: a worn, lit front edge
 
     if (edge) { // crisp voxel silhouette
       ctx.strokeStyle = "rgba(22,28,20,0.3)";
@@ -366,15 +340,16 @@ export class Renderer {
       ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]);
       ctx.closePath(); ctx.fill();
     };
-    const lc = face(hex, "left"), rc = face(hex, "right"), tc = face(hex, "top");
-    let g = ctx.createLinearGradient(0, Lt[1], 0, F[1]); g.addColorStop(0, rgbScale(lc, 1.14)); g.addColorStop(1, rgbScale(lc, 0.64));
+    const tn = boxTones(hex);
+    let g = ctx.createLinearGradient(0, Lt[1], 0, F[1]); g.addColorStop(0, tn.l0); g.addColorStop(1, tn.l1);
     quad(L, F, Ft, Lt, g);
-    g = ctx.createLinearGradient(0, Rt[1], 0, F[1]); g.addColorStop(0, rgbScale(rc, 1.14)); g.addColorStop(1, rgbScale(rc, 0.64));
+    g = ctx.createLinearGradient(0, Rt[1], 0, F[1]); g.addColorStop(0, tn.r0); g.addColorStop(1, tn.r1);
     quad(F, R, Rt, Ft, g);
-    g = ctx.createLinearGradient(0, Bt[1], 0, Ft[1]); g.addColorStop(0, rgbScale(tc, 1.07)); g.addColorStop(1, rgbScale(tc, 0.92));
+    g = ctx.createLinearGradient(0, Bt[1], 0, Ft[1]); g.addColorStop(0, tn.t0); g.addColorStop(1, tn.t1);
     quad(Bt, Rt, Ft, Lt, g);
-    ctx.strokeStyle = rgbScale(tc, 1.22); ctx.lineWidth = 1;
+    ctx.strokeStyle = tn.rim; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Bt[0], Bt[1]); ctx.lineTo(Rt[0], Rt[1]); ctx.stroke();
+    if (a * HW > 7) this._boxLip(Lt, Ft, F, h, tn, z);
     if (edge) {
       ctx.strokeStyle = "rgba(22,28,20,0.3)";
       ctx.beginPath();
@@ -384,19 +359,11 @@ export class Renderer {
     }
   }
 
-  // draw an image clipped to the tile diamond (interior floor). The texture is placed
-  // world-anchored (offset by the room-origin screen point) so planks stay continuous
-  // across tiles and don't swim when the camera follows the player.
-  _texImgTile(cx, cy, z, img, ox, oy) {
-    const ctx = this.ctx, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
-    const T = TILE_W * z; // texture repeat size in screen px (square)
-    ctx.save();
-    ctx.beginPath(); ctx.moveTo(cx, cy - hh); ctx.lineTo(cx + hw, cy); ctx.lineTo(cx, cy + hh); ctx.lineTo(cx - hw, cy); ctx.closePath(); ctx.clip();
-    // tile the texture across the diamond's bbox, phase-locked to the room origin (ox,oy)
-    const x0 = cx - hw, y0 = cy - hh, x1 = cx + hw, y1 = cy + hh;
-    const sx = x0 - ((x0 - ox) % T + T) % T, sy = y0 - ((y0 - oy) % T + T) % T;
-    for (let yy = sy; yy < y1; yy += T) for (let xx = sx; xx < x1; xx += T) ctx.drawImage(img, xx, yy, T, T);
-    ctx.restore();
+  // highlight along a box's front-left top edge and down its near corner (they face the light)
+  _boxLip(Lt, Ft, F, h, tn, z) {
+    const ctx = this.ctx; ctx.lineWidth = Math.max(0.6, 0.5 * z);
+    ctx.strokeStyle = tn.lip; ctx.beginPath(); ctx.moveTo(Lt[0], Lt[1]); ctx.lineTo(Ft[0], Ft[1]); ctx.stroke();
+    if (h > 4 * z) { ctx.strokeStyle = tn.nose; ctx.beginPath(); ctx.moveTo(Ft[0], Ft[1]); ctx.lineTo(F[0], F[1] - h * 0.35); ctx.stroke(); }
   }
 
   flat(cx, cy, z, fill, grid, s = 1, grad = false) {
@@ -414,124 +381,11 @@ export class Renderer {
     if (grid) { ctx.strokeStyle = grid; ctx.lineWidth = 1; ctx.stroke(); }
   }
 
-  // ground tiles are numerous and identical per type — render each once to an
-  // offscreen sprite and blit, instead of re-stroking a gradient diamond every frame.
-  _cachedFlat(cx, cy, z, fill, grid, s = 1, grad = false) {
-    const zs = z * s;
-    const key = `${fill}|${grid}|${grad ? 1 : 0}|${zs.toFixed(3)}`;
-    let spr = this._tileCache.get(key);
-    if (spr === undefined) {
-      const w = Math.ceil(TILE_W * zs) + 2, h = Math.ceil(TILE_H * zs) + 2;
-      const off = makeCanvas(w, h);
-      if (off) {
-        const g = off.getContext("2d");
-        const ox = w / 2, oy = h / 2, hw = (TILE_W / 2) * zs, hh = (TILE_H / 2) * zs;
-        g.beginPath(); g.moveTo(ox, oy - hh); g.lineTo(ox + hw, oy); g.lineTo(ox, oy + hh); g.lineTo(ox - hw, oy); g.closePath();
-        if (grad) { const lg = g.createLinearGradient(0, oy - hh, 0, oy + hh); lg.addColorStop(0, hexScale(fill, 1.06)); lg.addColorStop(1, hexScale(fill, 0.9)); g.fillStyle = lg; }
-        else g.fillStyle = fill;
-        g.fill();
-        if (grid) { g.strokeStyle = grid; g.lineWidth = 1; g.stroke(); }
-        spr = { c: off, w, h };
-      } else spr = null; // no offscreen support (some test envs) -> fall back to direct draw
-      if (this._tileCache.size > 200) this._tileCache.clear(); // bound growth across zoom levels
-      this._tileCache.set(key, spr);
-    }
-    if (spr) this.ctx.drawImage(spr.c, Math.round(cx - spr.w / 2), Math.round(cy - spr.h / 2));
-    else this.flat(cx, cy, z, fill, grid, s, grad);
-  }
-
-  // Minecraft-style textured ground tile: dense value-noise texel grid + structured
-  // features + baked AO, cached once per (type, zoom) into a diamond sprite.
-  _texTile(cx, cy, z, type) {
-    const key = `tex|${type}|${z.toFixed(3)}`;
-    let spr = this._tileCache.get(key);
-    if (spr === undefined) {
-      const T = TEX[type], w = Math.ceil(TILE_W * z) + 2, h = Math.ceil(TILE_H * z) + 2;
-      const off = T && makeCanvas(w, h);
-      if (off) {
-        const g = off.getContext("2d");
-        const ox = w / 2, oy = h / 2, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
-        const dia = () => { g.beginPath(); g.moveTo(ox, oy - hh); g.lineTo(ox + hw, oy); g.lineTo(ox, oy + hh); g.lineTo(ox - hw, oy); g.closePath(); };
-        g.save(); dia(); g.clip();
-        this._paintTex(g, T, w, h, z);
-        // gentle baked AO: faint sheen top, soft shadow toward the bottom
-        const ao = g.createLinearGradient(0, oy - hh, 0, oy + hh);
-        ao.addColorStop(0, "rgba(255,250,235,0.06)"); ao.addColorStop(0.5, "rgba(0,0,0,0)"); ao.addColorStop(1, "rgba(0,0,0,0.13)");
-        g.fillStyle = ao; g.fillRect(0, 0, w, h);
-        g.restore();
-        if (T.grid) { dia(); g.strokeStyle = T.grid; g.lineWidth = 1; g.stroke(); }
-        spr = { c: off, w, h };
-      } else spr = null;
-      if (this._tileCache.size > 280) this._tileCache.clear();
-      this._tileCache.set(key, spr);
-    }
-    if (spr) this.ctx.drawImage(spr.c, Math.round(cx - spr.w / 2), Math.round(cy - spr.h / 2));
-    else this.flat(cx, cy, z, (TEX[type] || {}).base || "#56b042", null, 1, true);
-  }
-  // baked pattern for one tile type (seeded so the cache is stable)
-  _paintTex(g, T, w, h, z) {
-    let s = ((T.base.charCodeAt(1) + T.feat.length * 131) * 2654435761) >>> 0;
-    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-    const ramp = T.ramp, RN = ramp.length;
-    if (T.feat === "brick") { this._paintBrick(g, T, w, h, z); return; } // tidy road, no noise base
-    const c = Math.max(2, Math.round(z * (T.texel || 1.6)));     // texel size px
-    // 1) dense value-noise base — every texel a varied shade (the muted MC "pixel" look)
-    for (let y = -c; y < h; y += c) for (let x = -c; x < w; x += c) {
-      s = (s * 1664525 + 1013904223) >>> 0;
-      g.fillStyle = ramp[(s >>> 11) % RN];
-      g.fillRect(x, y, c + 1, c + 1);
-    }
-    const dark = hexScale(T.base, 0.74), light = hexScale(T.base, 1.12);
-    // 2) softened structured features per material
-    if (T.feat === "grass") { // a few clustered blades
-      g.lineWidth = Math.max(1, c * 0.6);
-      for (let i = 0; i < 12; i++) { g.strokeStyle = ramp[(rnd() * RN) | 0]; const x = rnd() * w, y = rnd() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * c, y - c * (1.2 + rnd())); g.stroke(); }
-    } else if (T.feat === "dirt") { // sparse pebbles
-      for (let i = 0; i < 7; i++) { g.fillStyle = rnd() > 0.85 ? "#a09a8e" : dark; const x = rnd() * w, y = rnd() * h, r = c * (0.5 + rnd() * 0.7); g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0, 0, 7); g.fill(); }
-    } else if (T.feat === "sand") { // faint wind ripples
-      g.strokeStyle = "rgba(176,156,108,0.28)"; g.lineWidth = Math.max(1, c * 0.5);
-      for (let k = 0; k < 4; k++) { const y = (k / 4) * h + rnd() * 4; g.beginPath(); for (let x = 0; x <= w; x += 4) g.lineTo(x, y + Math.sin(x * 0.25 + k) * c * 0.8); g.stroke(); }
-    } else if (T.feat === "snow") { // a couple of sparkles
-      for (let i = 0; i < 5; i++) { g.fillStyle = "rgba(255,255,255,0.85)"; g.fillRect(rnd() * w, rnd() * h, c, c); }
-    } else if (T.feat === "charcoal") { // ash + a few embers
-      for (let i = 0; i < 5; i++) { g.fillStyle = rnd() > 0.65 ? "rgba(255,120,40,0.6)" : "#4a423c"; g.fillRect(rnd() * w, rnd() * h, c, c); }
-    } else if (T.feat === "planks") { // 3 boards: seams, light grain, a knot
-      const bh = h / 3; g.strokeStyle = "rgba(50,32,16,0.55)"; g.lineWidth = Math.max(1, c * 0.6);
-      for (let b = 1; b < 3; b++) { g.beginPath(); g.moveTo(0, b * bh); g.lineTo(w, b * bh); g.stroke(); }
-      g.strokeStyle = hexScale(T.base, 0.86); g.lineWidth = 1;
-      for (let i = 0; i < 6; i++) { const y = rnd() * h; g.beginPath(); g.moveTo(rnd() * w * 0.5, y); g.lineTo(rnd() * w * 0.5 + w * 0.5, y); g.stroke(); }
-      g.fillStyle = dark; g.beginPath(); g.ellipse(w * 0.62, bh * 0.5, c * 0.8, c * 0.55, 0, 0, 7); g.fill();
-    } else if (T.feat === "furrows") { // raised ridges: light crest, dark trough
-      const rows = 5;
-      for (let r = 0; r < rows; r++) { const y = (r / rows) * h; g.fillStyle = light; g.fillRect(0, y, w, c); g.fillStyle = "rgba(30,20,10,0.4)"; g.fillRect(0, y + h / rows - c, w, c); }
-    }
-  }
-  // tidy running-bond brick aligned to the iso ground plane (for paths / plaza)
-  _paintBrick(g, T, w, h, z) {
-    const ramp = T.ramp, RN = ramp.length;
-    let s = 0x9e3779b9 >>> 0; const ox = w / 2, oy = h / 2, hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
-    g.save();
-    g.translate(ox, oy);
-    g.transform(hw, hh, -hw, hh, 0, 0); // unit tile-space: diamond top face = [-0.5,0.5]^2, bricks lie flat
-    g.fillStyle = T.mortar; g.fillRect(-0.5, -0.5, 1, 1); // mortar bed
-    const NR = 4, NC = 4, bh = 1 / NR, bw = 1 / NC, gap = 0.018;
-    for (let r = 0; r < NR; r++) {
-      const ty = -0.5 + r * bh, off = (r % 2) * bw * 0.5;
-      for (let tx = -0.5 - bw + off; tx < 0.5; tx += bw) {
-        s = (s * 1664525 + 1013904223) >>> 0;
-        g.fillStyle = ramp[(s >>> 11) % RN];
-        g.fillRect(tx + gap, ty + gap, bw - gap * 2, bh - gap * 2);
-      }
-    }
-    g.restore();
-  }
-
   // ---------- main frame ----------
   draw(world, cam, player, env) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = env.bgOverride || (env.inside ? "#15110d" : PAL.bg); // bgOverride: per-map mood sky (Wilderness dusk, deep-wild reds)
-    ctx.fillRect(0, 0, cam.vw, cam.vh);
+    paintBackdrop(ctx, cam, env, env.bgOverride || (env.inside ? "#15110d" : PAL.bg), !env.inside || !!world.isDeep); // bgOverride: per-map mood sky (Wilderness dusk, deep-wild reds)
 
     const z = cam.zoom;
     this.world = world; // expose for _prop neighbour lookups (e.g. connecting fence rails)
@@ -564,62 +418,12 @@ export class Renderer {
       y0 = Math.max(y0, env.clip.y0); y1 = Math.min(y1, env.clip.y1);
     }
 
-    // ---- ground pass ----
-    for (let gy = y0; gy <= y1; gy++) {
-      for (let gx = x0; gx <= x1; gx++) {
-        const i = world.idx(gx, gy);
-        const t = world.ground[i];
-        const wpt = gridToWorld(gx, gy);
-        const s = cam.worldToScreen(wpt.x, wpt.y);
-        const cx = Math.round(s.x), cy = Math.round(s.y);
-
-        if (t === T.WATER) {
-          // seamless deep-water base (full-size, fixed level) + each tile's full-size
-          // surface bobbing up/down. Height gaps between neighbours just reveal the
-          // darker base (wave troughs) instead of a hard grid border.
-          // depth shading: shallow (touches land) -> mid (land within 2) -> deep open water
-          const shore = !world.isWater(gx + 1, gy) || !world.isWater(gx - 1, gy) ||
-                        !world.isWater(gx, gy + 1) || !world.isWater(gx, gy - 1);
-          const mid = shore || !world.isWater(gx + 2, gy) || !world.isWater(gx - 2, gy) || !world.isWater(gx, gy + 2) || !world.isWater(gx, gy - 2) ||
-                      !world.isWater(gx + 1, gy + 1) || !world.isWater(gx - 1, gy - 1) || !world.isWater(gx + 1, gy - 1) || !world.isWater(gx - 1, gy + 1);
-          this.flat(cx, cy + 5 * z, z, PAL.waterDeep, null, 1);   // continuous deep base
-          const bob = Math.sin(wave * 1.6 + gx * 0.9 + gy * 0.7) * 2.4 * z;
-          this.flat(cx, cy + 2.5 * z + bob, z, shore ? PAL.waterShore : mid ? PAL.waterMid : PAL.waterTop, null, 1);
-          if (!mid) this._waterFish(cx, cy + bob, z, gx, gy, wave); // little fish dart in open water
-        } else if (t === T.SAND) {
-          this._texTile(cx, cy, z, "sand");
-          this._sandDetail(cx, cy, z, gx, gy); // extra pebbles / ripples
-        } else if (t === T.DIRT) {
-          this._texTile(cx, cy, z, "dirt");
-        } else if (t === T.STONE) {
-          this._texTile(cx, cy, z, "stone");
-        } else if (t === T.WOOD) {
-          if (this._useFloorTex) this._texImgTile(cx, cy, z, FLOOR_TEX, this._floorOX, this._floorOY);
-          else this._texTile(cx, cy, z, "wood");
-        } else if (t === T.DOCK) {
-          this._texTile(cx, cy, z, "dock");
-        } else if (t === T.TILLED) {
-          const c = world.crops.get(i);
-          this._texTile(cx, cy, z, c && c.watered ? "tilledWet" : "tilled");
-        } else if (t === T.FARMLAND) {
-          this._texTile(cx, cy, z, "farmland");
-        } else if (t === T.SNOW) {
-          this._texTile(cx, cy, z, "snow");
-          this._snowDetail(cx, cy, z, gx, gy);
-        } else if (t === T.DGRASS) {
-          this._texTile(cx, cy, z, "dgrass");
-          this._wildDetail(cx, cy, z, gx, gy);
-        } else if (t === T.CHARCOAL) {
-          this._texTile(cx, cy, z, "charcoal");
-          this._emberDetail(cx, cy, z, gx, gy);
-        } else if (t === T.LAVA) {
-          this._lavaTile(cx, cy, z, gx, gy, wave);
-        } else if (t === T.CAVE) {
-          this._texTile(cx, cy, z, "cave");
-        } else {
-          this._texTile(cx, cy, z, "grass");
-          this._detail(cx, cy, z, gx, gy); // grass tufts / flowers
-        }
+    // ---- ground pass ---- (sprites, transitions and water live in terrain.js)
+    if (!this._terrain) { this._terrain = new Terrain({ T, hash2, makeCanvas }); this._fish = (...a) => this._waterFish(...a); }
+    if (!this._terrain.draw(ctx, world, cam, this.dpr, x0, y0, x1, y1, wave, this._fish, env.clip)) {
+      for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) { // no offscreen canvas: plain tiles
+        const i = world.idx(gx, gy), wpt = gridToWorld(gx, gy), s = cam.worldToScreen(wpt.x, wpt.y), c = world.crops.get(i);
+        this.flat(Math.round(s.x), Math.round(s.y), z, this._terrain.baseColor(world.ground[i], c && c.watered), "rgba(20,40,20,0.12)", 1);
       }
     }
 
@@ -713,6 +517,7 @@ export class Renderer {
     // past the drawn ground has nothing under it and would float over the void.
     const vis = cl ? ents.filter((e) => e.gx >= cl.x0 && e.gx <= cl.x1 && e.gy >= cl.y0 && e.gy <= cl.y1) : ents;
     vis.sort((a, b) => a.d - b.d);
+    drawGroundLight(ctx, world, cam, env, this.dpr, vis, biomeAt, player); // cast shadows lie on the ground, under every entity
     for (const e of vis) {
       if (e.kind === "house") { this._quadHouse(cam, z, { x: world.house.x, y: world.house.y, w: world.house.w, h: world.house.h, model: "elderhouse", door: world.houseDoor }); continue; }
       const wpt = gridToWorld(e.gx, e.gy);
@@ -808,24 +613,8 @@ export class Renderer {
       }
     }
 
-    // ---- day/night ambient overlay (skipped indoors — interiors have their own light) ----
-    const amb = env.ambient;
-    if (amb.a > 0.001 && !env.inside) {
-      ctx.fillStyle = `rgba(${amb.r},${amb.g},${amb.b},${amb.a})`;
-      ctx.fillRect(0, 0, cam.vw, cam.vh);
-    }
-    // ---- the Mines: cold, dim gloom (NOT the cosy warm pool) — keeps the floor dark, corners darker, still navigable ----
-    if (env.inCave) {
-      const lg = ctx.createRadialGradient(cam.vw / 2, cam.vh * 0.46, cam.vh * 0.12, cam.vw / 2, cam.vh * 0.46, cam.vh * 0.78);
-      lg.addColorStop(0, "rgba(6,8,14,0.12)"); lg.addColorStop(0.5, "rgba(5,6,11,0.28)"); lg.addColorStop(1, "rgba(2,3,6,0.6)");
-      ctx.fillStyle = lg; ctx.fillRect(0, 0, cam.vw, cam.vh);
-    }
-    // ---- cosy interior lighting (houses): warm pool of light around the room, darker corners ----
-    else if (env.inside) {
-      const lg = ctx.createRadialGradient(cam.vw / 2, cam.vh * 0.46, cam.vh * 0.12, cam.vw / 2, cam.vh * 0.46, cam.vh * 0.7);
-      lg.addColorStop(0, "rgba(255,210,140,0.16)"); lg.addColorStop(0.55, "rgba(40,28,16,0)"); lg.addColorStop(1, "rgba(10,6,2,0.5)");
-      ctx.fillStyle = lg; ctx.fillRect(0, 0, cam.vw, cam.vh);
-    }
+    // ---- time-of-day grade, light pools, clouds, weather, vignette / interior shade ----
+    drawAtmosphere(ctx, world, cam, env, this.dpr, player);
 
     // ---- auto-mine progress bar over the resource being gathered ----
     if (env.gather) {
@@ -979,43 +768,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  _detail(cx, cy, z, gx, gy) {
-    const r = hash2(gx, gy, 555);
-    if (r > 0.82) { // grass tuft
-      const ctx = this.ctx;
-      ctx.strokeStyle = PAL.tuft[(r * 10 | 0) & 1];
-      ctx.lineWidth = Math.max(1, z);
-      for (let k = -1; k <= 1; k++) {
-        const ox = (cx) + k * 3 * z + (hash2(gx, gy, k + 9) - 0.5) * 4 * z;
-        ctx.beginPath();
-        ctx.moveTo(ox, cy + 2 * z);
-        ctx.lineTo(ox + (hash2(gx, gy, k) - 0.5) * 3 * z, cy - 4 * z);
-        ctx.stroke();
-      }
-    } else if (r < 0.05) { // flower
-      const ctx = this.ctx;
-      ctx.fillStyle = PAL.flower[(r * 80 | 0) % PAL.flower.length];
-      ctx.beginPath();
-      ctx.arc(cx, cy - 3 * z, 1.8 * z, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#3f9a34";
-      ctx.fillRect(cx - 0.5 * z, cy - 3 * z, z, 4 * z);
-    }
-  }
-
-  _shadow(cx, cy, z, rx) {
-    const ctx = this.ctx;
-    const r = rx * z;
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, "rgba(0,0,0,0.30)");
-    g.addColorStop(0.7, "rgba(0,0,0,0.16)");
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.save();
-    ctx.translate(cx, cy); ctx.scale(1, 0.5);
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
+  _shadow(cx, cy, z, rx) { contactShadow(this.ctx, cx, cy, z, rx); } // soft contact shade; cast shadows are drawn by drawGroundLight
 
   // ---- interior wall-face helpers ----
   // Interiors hang art on the room-facing FACE of the tall far walls: the y=0 row faces the room
@@ -1161,16 +914,16 @@ export class Renderer {
     if (p.type === "campfire") {
       const ctx = this.ctx;
       this._shadow(cx, cy, z, 9);
-      // crossed logs
-      this.box(cx - 3 * z, cy + 1 * z, z, 3, "#6b4a2a", 0.46, true);
-      this.box(cx + 3 * z, cy + 1 * z, z, 3, "#5a3e22", 0.46, true);
-      this.box(cx, cy, z, 2, "#2a2422", 0.42, true); // embers
-      // flickering flame
-      const fl = 1 + Math.sin((this._now || 0) * 9 + gx) * 0.14;
-      const flame = (h, w, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(cx, cy - h * z * fl); ctx.lineTo(cx - w * z, cy - 2 * z); ctx.lineTo(cx + w * z, cy - 2 * z); ctx.closePath(); ctx.fill(); };
-      flame(16, 5.5, "#e0531f");
-      flame(11, 3.4, "#f0a02a");
-      flame(6.5, 1.8, "#f6d84a");
+      this._scn.prop(this, "campfire", cx, cy, z); // stone ring + stacked logs
+      const t = (this._now || 0) + gx, fl = 1 + Math.sin(t * 9) * 0.1 + Math.sin(t * 14.3) * 0.06;
+      this._scn.glow(this, cx, cy - 6 * z, z, 24, "255,150,60", 0.34 * fl);
+      const flame = (h, w, col, ph = 0) => { // a leaning tongue, pinched at the foot
+        const tip = cx + Math.sin(t * 7 + ph) * 1.6 * z, ty = cy - h * z * fl;
+        ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(tip, ty);
+        ctx.quadraticCurveTo(cx - w * 1.35 * z, cy - h * 0.42 * z, cx - w * 0.6 * z, cy - 1.5 * z); ctx.lineTo(cx + w * 0.6 * z, cy - 1.5 * z);
+        ctx.quadraticCurveTo(cx + w * 1.35 * z, cy - h * 0.42 * z, tip, ty); ctx.fill();
+      };
+      flame(18, 5.4, "#e0531f"); flame(12.5, 3.7, "#f59a2a", 0.6); flame(7.5, 2.1, "#ffe27a", 1.1);
       return;
     }
     if (p.type === "wall") {
@@ -1222,31 +975,19 @@ export class Renderer {
         this._faceQuad(pt, 0.44, 12, 0.56, 13.2, "#5a4632");  // bracket plate
         this._faceQuad(pt, 0.475, 13.2, 0.525, 15, "#5a4632"); // stem
         const s = pt(0.5, 16);
-        const gl = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], 12 * z);
-        gl.addColorStop(0, `rgba(255,214,140,${0.5 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
-        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(s[0], s[1], 12 * z, 0, 7); ctx.fill(); // warm glow
+        this._scn.glow(this, s[0], s[1], z, 13, "255,206,120", 0.5 * fl);
         ctx.fillStyle = "#ffe7a8"; ctx.beginPath(); ctx.arc(s[0], s[1], 2.2 * z, 0, 7); ctx.fill(); // flame
         return;
       }
       // freestanding lamp post (church nave sconces, altar candles)
       this._shadow(cx, cy, z, 5);
-      this.box(cx, cy, z, 12, "#5a4632", 0.16, true);          // post
-      this.box(cx, cy - 12 * z, z, 3, "#8a6038", 0.3, true);   // lantern housing
-      const ly = cy - 14 * z;
-      const gl = ctx.createRadialGradient(cx, ly, 0, cx, ly, 12 * z);
-      gl.addColorStop(0, `rgba(255,214,140,${0.5 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
-      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, ly, 12 * z, 0, 7); ctx.fill(); // warm glow
-      ctx.fillStyle = "#ffe7a8"; ctx.beginPath(); ctx.arc(cx, ly, 2.2 * z, 0, 7); ctx.fill(); // flame
+      this._scn.prop(this, "lamppost", cx, cy, z);
+      this._scn.glow(this, cx, cy - 17 * z, z, 15, "255,206,120", 0.4 + 0.12 * fl);
       return;
     }
     if (p.type === "table") {
       this._shadow(cx, cy, z, 9);
-      const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
-      // four corner legs (back first — painter's order), then the overhanging top; visible legs
-      // under the overhang are what make it read "table", not "floating slab"
-      for (const [dx, dy] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]])
-        this.box(cx + (dx - dy) * hw, cy + (dx + dy) * hh, z, 6, "#6e4a26", 0.11, true);
-      this.boxR(cx, cy - 6 * z, z, 0.78, 0.78, 1.6, "#a8763f", true);
+      this._scn.prop(this, "table", cx, cy, z);
       return;
     }
     if (p.type === "rug") {
@@ -1277,8 +1018,7 @@ export class Renderer {
     }
     if (p.type === "counter") {
       this._shadow(cx, cy, z, 9);
-      this.box(cx, cy, z, 9, "#6e4a28", 0.82, true);            // body
-      this.box(cx, cy - 9 * z, z, 2, "#a8763f", 0.9, true);     // polished top
+      this._scn.prop(this, "counter", cx, cy, z);
       return;
     }
     if (p.type === "vault") { // steel safe: plinth + body + cap, with the DOOR AND DIAL mounted on the
@@ -1306,41 +1046,23 @@ export class Renderer {
     }
     if (p.type === "shelf") {
       this._shadow(cx, cy, z, 8);
-      this.box(cx, cy, z, 22, "#5a3e22", 0.85, true);           // tall cabinet carcass
-      // wares live ON the room-facing face, skewed with it — not as flat screen-space squares
-      // straddling the corner (those read as a floating UI grid, not stocked shelves)
-      const s = 0.85, shw = (TILE_W / 2) * z * s, shh = (TILE_H / 2) * z * s;
-      const pt = (u, H) => [cx - shw + u * shw, cy + u * shh - H * z];
-      this._faceQuad(pt, 0.07, 2.5, 0.93, 20.5, "#3c2812");     // recessed interior
-      const cols = ["#d23b32", "#3a9ad8", "#e8c33a", "#5fb84a", "#c98ce0"];
-      for (let r = 0; r < 3; r++) {
-        const b = 3.4 + r * 5.8;
-        this._faceQuad(pt, 0.07, b, 0.93, b + 0.8, "#8a5e34"); // shelf board
-        for (let c = 0; c < 3; c++) this._faceQuad(pt, 0.16 + c * 0.26, b + 0.8, 0.34 + c * 0.26, b + 4.2, cols[(r * 3 + c) % cols.length]); // goods on the board
-      }
+      this._scn.prop(this, "shelf", cx, cy, z); // stocked bookcase, wares on the camera-facing side
       return;
     }
     if (p.type === "rack") {
       this._shadow(cx, cy, z, 6);
-      this.box(cx, cy, z, 20, "#5a3a1c", 0.4, true);            // post
-      const ctx = this.ctx; ctx.strokeStyle = "#c8ccd0"; ctx.lineWidth = Math.max(1, 1.4 * z);
-      for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(cx + i * 3 * z, cy - 2 * z); ctx.lineTo(cx + i * 3 * z + 2 * z, cy - 16 * z); ctx.stroke(); } // blades
-      ctx.fillStyle = "#8a5e34"; ctx.fillRect(cx - 5 * z, cy - 17 * z, 10 * z, 2 * z); // top bar
+      this._scn.prop(this, "rack", cx, cy, z);
       return;
     }
     if (p.type === "anvil") {
       this._shadow(cx, cy, z, 7);
-      this.box(cx, cy, z, 5, "#2a2622", 0.4, true);            // base
-      this.box(cx, cy - 5 * z, z, 3, "#46423e", 0.66, true);   // body
-      this.box(cx - 3 * z, cy - 8 * z, z, 2, "#54504a", 0.4, true); // horn
+      this._scn.prop(this, "anvil", cx, cy, z);
       return;
     }
     if (p.type === "forge") {
       this._shadow(cx, cy, z, 8);
-      this.box(cx, cy, z, 11, "#777067", 0.85, true);          // stone hearth
-      const ctx = this.ctx, fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 8);
-      ctx.fillStyle = fl > 0.7 ? "#ffd24a" : "#ff7a2a"; ctx.fillRect(cx - 4 * z, cy - 13 * z, 8 * z, 3 * z); // fire
-      this.box(cx + 3 * z, cy - 11 * z, z, 6, "#555049", 0.3, true); // small chimney
+      this._scn.prop(this, "forge", cx, cy, z);
+      this._scn.glow(this, cx - 3 * z, cy - 10 * z, z, 18, "255,140,50", 0.36 + 0.16 * Math.sin((this._now || 0) * 8)); // breathing coals
       return;
     }
     if (p.type === "stove") { // stone cooking RANGE: brick body, arched fire mouth with flames, hot cooktop + pot, brick chimney
@@ -1377,44 +1099,25 @@ export class Renderer {
     }
     if (p.type === "pyramid") { // stepped sandstone pyramid — a deep-Dunes landmark
       this._shadow(cx, cy, z, 26);
-      const tiers = [[1.7, 7], [1.34, 7], [1.0, 7], [0.66, 7], [0.32, 7]];
-      const sand = ["#d6b06e", "#cda561", "#c39a55", "#b98e4a", "#b08442"];
-      let base = 0;
-      for (let i = 0; i < tiers.length; i++) { this.box(cx, cy - base * z, z, tiers[i][1], sand[i], tiers[i][0], true); base += tiers[i][1] - 1; }
-      const ctx = this.ctx; ctx.fillStyle = "#241a10"; ctx.fillRect(cx - 2 * z, cy - 6 * z, 4 * z, 6 * z); // dark doorway at the base
+      this._scn.prop(this, "pyramid", cx, cy, z);
       return;
     }
     if (p.type === "crate") {
       // near-cube proportions (a 0.66-tile-wide, 8z-tall box read as a flat slab)
       this._shadow(cx, cy, z, 6);
-      this.box(cx, cy, z, 9, "#9c7142", 0.42, true);
-      // lid: inset diamond outline on the top face (iso-correct, not a screen-space square)
-      const ctx = this.ctx, lrx = 0.3 * (TILE_W / 2) * z, lry = 0.3 * (TILE_H / 2) * z, ty = cy - 9 * z;
-      ctx.strokeStyle = "rgba(70,48,26,0.7)"; ctx.lineWidth = Math.max(1, z);
-      ctx.beginPath(); ctx.moveTo(cx, ty - lry); ctx.lineTo(cx + lrx, ty); ctx.lineTo(cx, ty + lry); ctx.lineTo(cx - lrx, ty); ctx.closePath(); ctx.stroke();
+      this._scn.prop(this, "crate", cx, cy, z);
       return;
     }
     if (p.type === "barrel") {
       // barrel proportions: taller than wide, bulging middle, hoops at the seams
       // (a 0.6-tile-wide, 9z-tall box read as a slab with an "8" floating on top)
       this._shadow(cx, cy, z, 6);
-      this.box(cx, cy, z, 2.5, "#6e4a26", 0.30, true);            // base
-      this.box(cx, cy - 2.5 * z, z, 6, "#8a5e34", 0.36, true);    // bulging middle
-      this.box(cx, cy - 8.5 * z, z, 2.5, "#6e4a26", 0.30, true);  // top rim
-      const ctx = this.ctx, brx = 0.34 * (TILE_W / 2) * z, bry = 0.34 * (TILE_H / 2) * z;
-      ctx.strokeStyle = "#3f2c16"; ctx.lineWidth = Math.max(1, 1.2 * z);
-      for (const yy of [-2.5, -8.5]) { ctx.beginPath(); ctx.ellipse(cx, cy + yy * z, brx, bry, 0, 0, 7); ctx.stroke(); } // iron hoops around the seams
+      this._scn.prop(this, "barrel", cx, cy, z);
       return;
     }
     if (p.type === "chair") { // wooden side chair / pew: four turned legs, plank seat, slatted back with a top rail
-      const hw = (TILE_W / 2) * z, hh = (TILE_H / 2) * z;
       this._shadow(cx, cy, z, 5);
-      for (const [dx, dy] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) // legs, back pair first
-        this.box(cx + (dx - dy) * hw, cy + (dx + dy) * hh, z, 4, "#5a3a1e", 0.08, true);
-      this.boxR(cx, cy - 4 * z, z, 0.6, 0.6, 1.5, p.color || "#8a5e34", true);              // plank seat (slight overhang past the legs)
-      // slatted backrest along the rear (up-right) edge, with a thicker top rail
-      this.boxR(cx + 0.22 * hw, cy - 0.22 * hh - 5.5 * z, z, 0.56, 0.13, 5.5, "#6e4a26", true);
-      this.boxR(cx + 0.22 * hw, cy - 0.22 * hh - 11 * z, z, 0.62, 0.16, 1.6, "#8a5e34", true); // top rail
+      this._scn.prop(this, "chair", cx, cy, z, p.color);
       return;
     }
     if (p.type === "armchair") { // upholstered wingback: plush seat cushion, padded arms + high rolled back over wooden feet
@@ -1457,15 +1160,11 @@ export class Renderer {
     if (p.type === "cauldron") { // the apothecary's bubbling brew — iron pot, green surface, rising bubbles
       const ctx = this.ctx;
       this._shadow(cx, cy, z, 7);
-      this.box(cx, cy, z, 7, "#3a3e44", 0.7, true);            // iron pot
-      this.box(cx, cy - 3 * z, z, 0.8, "#565c64", 0.78, true); // rim band
+      this._scn.prop(this, "cauldron", cx, cy, z); // iron pot of green brew
       const t = (this._now || 0), bob = Math.sin(t * 3 + gx) * 0.6;
-      ctx.fillStyle = "#58c447"; ctx.beginPath(); ctx.ellipse(cx, cy - 7 * z, 4.2 * z, 2 * z, 0, 0, 7); ctx.fill(); // brew surface
-      const gl = ctx.createRadialGradient(cx, cy - 8 * z, 0, cx, cy - 8 * z, 9 * z);
-      gl.addColorStop(0, "rgba(120,240,110,0.30)"); gl.addColorStop(1, "rgba(120,240,110,0)");
-      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, cy - 8 * z, 9 * z, 0, 7); ctx.fill();                        // eerie glow
+      this._scn.glow(this, cx, cy - 14 * z, z, 16, "120,240,110", 0.36 + 0.06 * bob); // eerie glow
       ctx.fillStyle = "rgba(170,255,150,0.85)";
-      for (let i = 0; i < 3; i++) { const ph = (t * 1.4 + i * 0.8 + gx) % 2; ctx.beginPath(); ctx.arc(cx + (i - 1) * 2.6 * z, cy - (8 + ph * 5 + bob) * z, (1.5 - ph * 0.5) * z, 0, 7); ctx.fill(); } // bubbles float up + shrink
+      for (let i = 0; i < 3; i++) { const ph = (t * 1.4 + i * 0.8 + gx) % 2; ctx.beginPath(); ctx.arc(cx + (i - 1) * 2.6 * z, cy - (13.5 + ph * 5 + bob) * z, (1.5 - ph * 0.5) * z, 0, 7); ctx.fill(); } // bubbles float up + shrink
       return;
     }
     if (p.type === "altar") { // the temple altar — tiered stone block, gilded sun-disc on the face, twin flickering candles (pray here to recharge)
@@ -1483,9 +1182,7 @@ export class Renderer {
       const fl = 0.6 + 0.4 * Math.sin((this._now || 0) * 6 + gx); // candle flames flicker (matches the lamp/forge idiom)
       for (const off of [-5, 5]) {
         const kx = cx + off * z, ky = cy - 15 * z;
-        const gl = ctx.createRadialGradient(kx, ky, 0, kx, ky, 8 * z);
-        gl.addColorStop(0, `rgba(255,214,140,${0.45 * fl})`); gl.addColorStop(1, "rgba(255,214,140,0)");
-        ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(kx, ky, 8 * z, 0, 7); ctx.fill();     // warm glow
+        this._scn.glow(this, kx, ky, z, 9, "255,206,120", 0.46 * fl);     // warm glow
         this.box(kx, cy - 11.6 * z, z, 3, "#ece4d0", 0.2, true);                            // wax candle on the slab
         ctx.fillStyle = "#ffd76a"; ctx.beginPath(); ctx.arc(kx, ky, 1.3 * z, 0, 7); ctx.fill(); // flame
       }
@@ -1493,112 +1190,53 @@ export class Renderer {
     }
     if (p.type === "plant") {
       this._shadow(cx, cy, z, 5);
-      this.box(cx, cy, z, 4, "#9a5a30", 0.34, true);           // pot
-      this.box(cx, cy - 4 * z, z, 6, "#3f9a34", 0.42, true);   // foliage
-      this.box(cx - 2 * z, cy - 7 * z, z, 3, "#54b441", 0.3, true);
+      if (this.world && this.world.isDeep) this._scn.fern(this, cx, cy, z, gx, gy); // woodland undergrowth
+      else this._scn.prop(this, "potplant", cx, cy, z);
       return;
     }
     if (p.type === "stump") {
       this._shadow(cx, cy, z, 8);
-      this.box(cx, cy, z, 5, "#5f4126", 0.3, true);          // short trunk
-      this.box(cx, cy - 5 * z, z, 0.8, "#9a7242", 0.26, true); // pale cut top
+      this._scn.stump(this, cx, cy, z, gx, gy);
       return;
     }
-    const bio = biomeAt(gx, gy);
+    const bio = this._bioAt(gx, gy);
     if (p.type === "tree") {
       this._shadow(cx, cy, z, 11);
-      if (bio === "snow") this._pineShape(cx, cy, z, p.variant || 0, gx, gy);          // conical snowy spruce
-      else if (bio === "wilderness") this._gnarledShape(cx, cy, z, p.variant || 0, gx, gy); // twisted dark tree
-      else this._treeShape(cx, cy, z, (p.variant || 0) % 3);                           // round oak
+      this._scn.tree(this, cx, cy, z, p.variant, bio, gx, gy); // oak / poplar / broadleaf, snowy spruce, gnarled dark-forest tree
     } else if (p.type === "cactus") {
-      this._cactus(cx, cy, z, p.variant || 0);
+      this._cactus(cx, cy, z, p.variant || 0, gx, gy);
     } else if (p.type === "deadbush") {
-      this._deadbush(cx, cy, z);
+      this._deadbush(cx, cy, z, gx, gy);
     } else if (p.type === "mushroom") {
-      this._mushroom(cx, cy, z, p.variant || 0);
+      this._mushroom(cx, cy, z, p.variant || 0, gx, gy);
     } else if (p.type === "deadtree") {
-      this._deadtree(cx, cy, z);
+      this._deadtree(cx, cy, z, gx, gy);
     } else if (p.type === "shack") {
       this._shadow(cx, cy, z, 12);                              // render as a small cabin (reuses the building model)
       const E = Math.max(3, Math.round(z * 4));
       const spr = voxelSprite("shack_mdl", BUILDING_MODELS.cabin, 2, E);
       if (spr) this.ctx.drawImage(spr.canvas, Math.round(cx - spr.ax), Math.round(cy - spr.ay));
     } else if (p.type === "rock") {
-      const v = (p.variant || 0) % 4;
       this._shadow(cx, cy, z, 10);
-      if (p.ore !== undefined) { // a mine rock — the WHOLE rock is tinted by ore type so it reads at a glance
-        const ctx = this.ctx;
-        const BASE = { coal: ["#393540", "#2f2c37", "#423d49"], iron: ["#6d5a4c", "#5d4c40", "#776355"], gold: ["#6f6747", "#605840", "#787050"], _: ["#5a525c", "#48424e", "#544c56"] };
-        const b = BASE[p.ore] || BASE._;
-        this.box(cx, cy, z, 11, b[0], 0.62, true);
-        this.box(cx + 3 * z, cy + 2 * z, z, 5, b[1], 0.28, true);
-        this.box(cx - 3 * z, cy - 1 * z, z, 6, b[2], 0.24, true);
-        const OC = { coal: "#141318", iron: "#dd8a3e", gold: "#f8d23e" }; // bigger, brighter ore veins
-        if (p.ore && OC[p.ore]) {
-          ctx.fillStyle = OC[p.ore];
-          const fl = (dx, dy, s) => ctx.fillRect(cx + dx * z - s * z, cy + dy * z - s * z, 2 * s * z, 2 * s * z);
-          fl(-2, -4, 1.4); fl(2.5, -6, 1.6); fl(-1, -8.5, 1.2); fl(3, -2.5, 1.3); fl(-3.5, -2, 1.1); fl(1, -10, 1.1);
-          if (p.ore === "gold") { ctx.fillStyle = "#fff0a8"; fl(2.5, -6, 0.7); fl(-2, -4, 0.6); } // sparkle
-        }
-        return;
-      }
-      if (bio === "lava") { // basalt column
-        this.box(cx, cy, z, 13, "#2e2a30", 0.5, true);
-        this.box(cx + 2 * z, cy + 2 * z, z, 6, "#403a44", 0.26, true);
-        this.box(cx, cy - 13 * z, z, 3, "#5a3020", 0.4, true); // ember-warm top
-        return;
-      }
-      if (bio === "snow") { // snow-capped boulder
-        this.box(cx, cy, z, 10, "#9aa0a2", 0.6, true);
-        this.box(cx, cy - 10 * z, z, 2, "#eef4f8", 0.62, true);
-        return;
-      }
-      if (v === 0) { // single boulder
-        this.box(cx, cy, z, 11, "#9aa0a2", 0.62, true);
-        this.box(cx + 3 * z, cy + 2 * z, z, 5, "#868c8e", 0.28, true);
-      } else if (v === 1) { // scattered cluster
-        this.box(cx - 5 * z, cy + 1 * z, z, 6, "#9aa0a2", 0.3, true);
-        this.box(cx + 5 * z, cy + 2 * z, z, 5, "#868c8e", 0.26, true);
-        this.box(cx, cy - 2 * z, z, 7, "#aeb4b5", 0.34, true);
-      } else if (v === 2) { // tall jagged spire
-        this.box(cx, cy, z, 9, "#8d9395", 0.42, true);
-        this.box(cx + 1 * z, cy - 9 * z, z, 8, "#9aa0a2", 0.3, true);
-        this.box(cx + 3 * z, cy - 16 * z, z, 5, "#b0b6b7", 0.2, true);
-      } else { // mossy rock
-        this.box(cx, cy, z, 9, "#8a8f8c", 0.56, true);
-        this.box(cx, cy - 9 * z, z, 2, "#5d7d40", 0.5, true);   // moss cap
-        this.box(cx - 4 * z, cy + 1 * z, z, 4, "#7d8285", 0.24, true);
-      }
+      this._scn.rock(this, cx, cy, z, p.variant, p.ore, bio, gx, gy); // ore veins, biome stone, or plain boulders
     } else if (p.type === "bush") {
       this._shadow(cx, cy, z, 8);
-      this.box(cx, cy, z, 8, "#3f9a34", 0.62, true);
-      this.box(cx - 3 * z, cy - 4 * z, z, 5, "#4fae3d", 0.4, true);
-      if (p.berries) {
-        const ctx = this.ctx;
-        ctx.fillStyle = "#d23b32";
-        for (let bi = 0; bi < 4; bi++) {
-          const ang = bi * 1.6;
-          ctx.beginPath();
-          ctx.arc(cx + Math.cos(ang) * 5 * z, cy - 7 * z + Math.sin(ang) * 3 * z, 1.7 * z, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
+      this._scn.bush(this, cx, cy, z, !!p.berries, bio, gx, gy);
     } else if (p.type === "fence") {
       this._shadow(cx, cy, z, 6);
-      const ctx = this.ctx, W = this.world, wood = "#6f4a28", woodTop = "#8a6438";
-      // connect to adjacent fence tiles: draw two rails from this post to the SHARED EDGE (half-step
-      // toward each fence neighbour), so neighbouring tiles' rails meet -> one continuous fence.
+      // connect to adjacent fence tiles: rails run from this post to the SHARED EDGE, so
+      // neighbouring tiles' rails meet -> one continuous fence.
+      const W = this.world;
       const isFence = (x, y) => W && W.props && W.inBounds && W.inBounds(x, y) && (W.props[W.idx(x, y)] || {}).type === "fence";
-      const nb = [[1, 0, 16, 8], [-1, 0, -16, -8], [0, 1, -16, 8], [0, -1, 16, -8]]; // [dgx,dgy, edge dx,dy (×z)]
-      ctx.lineCap = "round";
-      for (const [dx, dy, ex, ey] of nb) {
-        if (!isFence(gx + dx, gy + dy)) continue;
-        const mx = cx + ex * z, my = cy + ey * z;
-        ctx.lineWidth = 2.3 * z; ctx.strokeStyle = woodTop; ctx.beginPath(); ctx.moveTo(cx, cy - 9.5 * z); ctx.lineTo(mx, my - 9.5 * z); ctx.stroke(); // top rail
-        ctx.strokeStyle = wood; ctx.beginPath(); ctx.moveTo(cx, cy - 3.5 * z); ctx.lineTo(mx, my - 3.5 * z); ctx.stroke();                    // lower rail
-      }
-      this.box(cx, cy, z, 13, wood, 0.09, true); // the post
+      this._scn.fence(this, cx, cy, z, (isFence(gx + 1, gy) ? 1 : 0) | (isFence(gx - 1, gy) ? 2 : 0) | (isFence(gx, gy + 1) ? 4 : 0) | (isFence(gx, gy - 1) ? 8 : 0), gx, gy);
     }
+  }
+
+  // the look a tile's scenery takes: surface biome, or the theme of a deep map (those use local coordinates)
+  _bioAt(gx, gy) {
+    const w = this.world;
+    if (w && w.isDeep) return w.deepKind === "wild" ? "wilderness" : w.deepKind;
+    return biomeAt(gx, gy);
   }
 
   _ball(X, Y, z, r, color, ridged) { // RuneScape-style low-poly FACETED produce (angular polygon rings, flat-shaded tones)
@@ -1653,19 +1291,14 @@ export class Renderer {
     const r1 = hash2(gx, gy, 31), r2 = hash2(gx, gy, 57);
     const X = cx + (r1 - 0.5) * 7 * z, Y = cy + (r2 - 0.5) * 4 * z;
     const col = def.color, leaf = "#4ea53a", leaf2 = "#6fce58", stem = "#5a7a30";
-    if (frac < 0.12) { this.box(X, Y, z, 1.4, leaf2, 0.1, true); return; } // tiny sprout — same for everything
+    if (frac < 0.12) { this._scn.prop(this, "sprout", X, Y, z); return; } // tiny sprout — same for everything
     const cspr = CROP_SPRITES[c.crop];
     if (cspr && cspr.ready) { // AI low-poly crop sprite; per-crop FOOTPRINT width keeps relative sizes natural
       const sc = 0.55 + frac * 0.45;
-      const w = TILE_W * z * (CROP_W[c.crop] || 0.5) * sc * 0.7, hh = w * (cspr.img.height / cspr.img.width); // 0.7 = 30% smaller overall
-      // grow OUT of the ground: bury the base below the soil line (clipped) so root crops emerge from
-      // the tilled tile instead of sitting on top of it. Root crops bury more of their bottom.
-      const ctx = this.ctx, groundY = Y + (TILE_H / 2) * z * 0.15;
-      const buryTop = groundY + (CROP_BURY[c.crop] || 0.1) * hh - hh; // sprite top; base sits below groundY
-      ctx.save();
-      ctx.beginPath(); ctx.rect(X - w, buryTop - 2, w * 2, groundY - buryTop + 2); ctx.clip(); // hide everything below the soil line
-      ctx.drawImage(cspr.img, X - w / 2, buryTop, w, hh);
-      ctx.restore();
+      // grow OUT of the ground: the base is buried below the soil line so root crops emerge from the tilled
+      // tile instead of sitting on it. Baked per crop + stage; unripe stages are greener than ripe ones.
+      const w = TILE_W * (CROP_W[c.crop] || 0.5) * sc * 0.7; // 0.7 = 30% smaller overall
+      this._scn.crop(this, X, Y + (TILE_H / 2) * z * 0.15, z, c.crop, cspr.img, w, CROP_BURY[c.crop] || 0.1, c.stage, ripe);
       return;
     }
     const g = 0.4 + frac * 0.6; // growth scale
@@ -1729,11 +1362,7 @@ export class Renderer {
 
   _bed(cx, cy, z) {
     this._shadow(cx, cy, z, 15);
-    this.box(cx, cy, z, 5, "#5f3d24", 0.92, true);                 // frame (darker than the floor)
-    this.box(cx - 13 * z, cy - 7 * z, z, 9, "#4e3018", 0.36, true); // headboard behind the pillow
-    this.box(cx, cy - 5 * z, z, 4, "#c23b3b", 0.8);                 // mattress + red blanket
-    this.box(cx + 5 * z, cy - 7 * z, z, 2.4, "#a03232", 0.5);       // folded blanket band lying ON the mattress at the foot
-    this.box(cx - 9 * z, cy - 9 * z, z, 4, "#e6e2d2", 0.32, true);  // pillow
+    this._scn.prop(this, "bed", cx, cy, z);
   }
 
   _bin(cx, cy, z) {
@@ -1954,6 +1583,15 @@ export class Renderer {
       ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = Math.max(1, z);
       for (let kk = 1; kk <= 4; kk++) { const hh = (wallH / 5) * kk; ctx.beginPath(); ctx.moveTo(up(Wc, hh).x, up(Wc, hh).y); ctx.lineTo(up(S, hh).x, up(S, hh).y); ctx.lineTo(up(Ec, hh).x, up(Ec, hh).y); ctx.stroke(); }
     }
+    if (!th.logs && !th.flat && !th.spire) { // half-timbering: rails, bay studs and corner braces on both walls
+      const beam = (p, q, col, bw = 2.2) => { ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, bw * z); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); };
+      for (const [a, c, n, col] of [[Wc, S, w, "#7a5434"], [S, Ec, h, "#5a3d2a"]]) {
+        beam(up(a, 8), up(c, 8), col); beam(up(a, wallH - 17), up(c, wallH - 17), col);
+        for (let i = 0; i <= n; i++) { const p = lerp(a, c, i / n); beam(up(p, 8), up(p, wallH), col); }
+        beam(up(a, wallH - 17), up(lerp(a, c, 0.5 / n), wallH - 4), col, 1.6); beam(up(c, wallH - 17), up(lerp(a, c, 1 - 0.5 / n), wallH - 4), col, 1.6);
+      }
+    }
+    ctx.fillStyle = "rgba(20,16,34,0.2)"; this._quad(up(Wc, wallH - 11), up(S, wallH - 11), up(S, wallH), up(Wc, wallH)); this._quad(up(S, wallH - 11), up(Ec, wallH - 11), up(Ec, wallH), up(S, wallH)); // shade under the eaves
     ctx.strokeStyle = th.post; ctx.lineWidth = Math.max(2, 2.4 * z); ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(up(S, wallH).x, up(S, wallH).y); ctx.stroke(); // front corner post
     // cornice band under the eaves (a trim course like the reference parapet)
     ctx.fillStyle = th.trim; this._quad(up(Wc, wallH - 4), up(S, wallH - 4), up(S, wallH), up(Wc, wallH));
@@ -2031,6 +1669,7 @@ export class Renderer {
       }
       ctx.strokeStyle = "rgba(0,0,0,0.16)"; ctx.lineWidth = Math.max(1, z * 0.7); // course lines
       for (let k = 1; k < NB; k++) { const t = k / NB, p1 = lerp(rW, RL, t), q1 = lerp(rS, RR, t); ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(q1.x, q1.y); ctx.stroke(); }
+      this._shingles(rW, rS, RL, RR, NB, 5 * w, z);
       // ridge cap (bright trim line) + fascia along the front eave
       ctx.strokeStyle = rgbScale(face(th.roof, "top"), 1.25); ctx.lineWidth = Math.max(1.6, 2 * z); ctx.beginPath(); ctx.moveTo(RL.x, RL.y); ctx.lineTo(RR.x, RR.y); ctx.stroke();
       ctx.strokeStyle = th.trim; ctx.lineWidth = Math.max(1.4, 1.5 * z); ctx.beginPath(); ctx.moveTo(rW.x, rW.y); ctx.lineTo(rS.x, rS.y); ctx.stroke();
@@ -2062,6 +1701,7 @@ export class Renderer {
         }
         ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = Math.max(1, z * 0.7); // course shadow lines
         for (let k = 1; k < bands; k++) { const t = k / bands, p = lerp(eL, apex, t), q = lerp(eR, apex, t); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); }
+        this._shingles(eL, eR, apex, apex, bands, 5 * w, z);
       };
       const NB = 8;
       slope(rW, rS, th.roof, NB);   // front-left slope (lightest)
@@ -2122,6 +1762,14 @@ export class Renderer {
       ctx.fillText(label, Wpx / 2, Hpx / 2);
       ctx.restore(); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
+  }
+
+  // staggered shingle joints across a roof slope: eave a0-b0 up to ridge a1-b1
+  _shingles(a0, b0, a1, b1, rows, cols, z) {
+    const ctx = this.ctx, at = (u, v) => { const x0 = a0.x + (b0.x - a0.x) * u, y0 = a0.y + (b0.y - a0.y) * u, x1 = a1.x + (b1.x - a1.x) * u, y1 = a1.y + (b1.y - a1.y) * u; ctx[v < 0 ? "moveTo" : "lineTo"](x0 + (x1 - x0) * Math.abs(v), y0 + (y1 - y0) * Math.abs(v)); };
+    ctx.strokeStyle = "rgba(0,0,0,0.13)"; ctx.lineWidth = Math.max(0.8, z * 0.6); ctx.beginPath();
+    for (let r = 0; r < rows; r++) for (let c = 1; c < cols; c++) { const u = (c + (r % 2 ? 0.5 : 0)) / cols; if (u < 1) { at(u, -(r + 0.001) / rows); at(u, (r + 1) / rows); } }
+    ctx.stroke();
   }
 
   _shopSign(ctx, z, p, kind) { // a hanging signboard above a shop door
@@ -2353,91 +2001,6 @@ export class Renderer {
     ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
   }
 
-  // trunk + canopy of a tree (no shadow), shared by the upright prop and the topple FX.
-  // pal (optional) tints the canopy/trunk for a biome (snow = white, wilderness = dark).
-  _treeShape(cx, cy, z, v, pal) {
-    const trunkH = [18, 22, 16][v];
-    this.box(cx, cy, z, trunkH, pal ? pal.trunk : "#6b4a2a", 0.3, true);
-    const ty = cy - trunkH * z;
-    const g1 = pal ? pal.g1 : ["#54b441", "#46963a", "#5cba48"][v];
-    const g2 = pal ? pal.g2 : ["#63c850", "#54ad44", "#69cf58"][v];
-    const tip = pal ? pal.tip : "#6fce58";
-    if (v === 1) {
-      this.box(cx, ty, z, 12, g1, 0.62, true);
-      this.box(cx, ty - 9 * z, z, 11, g2, 0.5, true);
-      this.box(cx, ty - 18 * z, z, 9, g1, 0.36, true);
-      this.box(cx - 1 * z, ty - 25 * z, z, 6, tip, 0.22, true);
-    } else if (v === 2) {
-      this.box(cx, ty, z, 11, g1, 0.92, true);
-      this.box(cx - 8 * z, ty - 4 * z, z, 9, g2, 0.48, true);
-      this.box(cx + 8 * z, ty - 4 * z, z, 9, g1, 0.48, true);
-      this.box(cx, ty - 10 * z, z, 9, g2, 0.66, true);
-    } else {
-      this.box(cx, ty, z, 13, g1, 0.78, true);
-      this.box(cx - 6 * z, ty - 5 * z, z, 10, g2, 0.48, true);
-      this.box(cx + 6 * z, ty - 5 * z, z, 10, g1, 0.48, true);
-      this.box(cx, ty - 12 * z, z, 10, g2, 0.54, true);
-      this.box(cx - 2 * z, ty - 20 * z, z, 6, tip, 0.3, true);
-    }
-  }
-
-  // snow-laden spruce — soft stacked bough layers (drooping ellipses), snow heaped on top
-  _pineShape(cx, cy, z, v, gx, gy) {
-    const ctx = this.ctx, s = 0.85 + hash2(gx, gy, 41) * 0.45;
-    this._shadow(cx, cy, z, 6 * s);
-    const trunkH = (5 + (v % 2) * 2) * s;
-    this.box(cx, cy, z, trunkH, "#4a3526", 0.16, true);                       // slim trunk
-    let ty = cy - trunkH * z - 2 * z;
-    const tiers = 5;
-    for (let i = 0; i < tiers; i++) {
-      const t = i / (tiers - 1);
-      const rw = (17 - t * 13) * s * z, rh = rw * 0.42;                       // bough radius, tapering up
-      ctx.fillStyle = "#234a30";                                              // shaded under-bough
-      ctx.beginPath(); ctx.ellipse(cx, ty + rh * 0.4, rw, rh, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = i % 2 ? "#357149" : "#2c5e3c";                          // green needles
-      ctx.beginPath(); ctx.ellipse(cx, ty, rw, rh, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = "#eef6fc";                                             // snow heaped on the bough
-      ctx.beginPath(); ctx.ellipse(cx, ty - rh * 0.45, rw * 0.86, rh * 0.72, 0, 0, 7); ctx.fill();
-      ty -= 6.5 * s * z;
-    }
-    ctx.fillStyle = "#f6fbff"; ctx.beginPath(); ctx.ellipse(cx, ty + 2 * z, 5 * s * z, 4 * s * z, 0, 0, 7); ctx.fill(); // snowy peak
-  }
-
-  // twisted dark-forest tree — leaning trunk, sparse irregular dark canopy, a dead branch
-  _gnarledShape(cx, cy, z, v, gx, gy) {
-    const s = 0.85 + hash2(gx, gy, 43) * 0.5;
-    const lean = (hash2(gx, gy, 47) - 0.5) * 7 * z;
-    const trunkH = (15 + (v % 3) * 5) * s;
-    this.box(cx, cy, z, trunkH, "#34261a", 0.26, true);
-    this.box(cx - 5 * z, cy - trunkH * 0.55 * z, z, 5 * s, "#2c2018", 0.1, true); // dead side branch
-    const ty = cy - trunkH * z;
-    this.box(cx + lean, ty, z, 9 * s, "#1e3a22", 0.6 * s, true);
-    this.box(cx + lean - 6 * z, ty - 3 * z, z, 7 * s, "#284a2b", 0.4 * s, true);
-    this.box(cx + lean + 6 * z, ty - 5 * z, z, 7 * s, "#22401f", 0.4 * s, true);
-    this.box(cx + lean, ty - 9 * z, z, 7 * s, "#2e5230", 0.42 * s, true);
-  }
-
-  // ---- per-biome ground detail (sparse, deterministic per tile) ----
-  _snowDetail(cx, cy, z, gx, gy) {
-    const h = hash2(gx, gy, 19), ctx = this.ctx;
-    if (h > 0.72) { ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(cx + (hash2(gx, gy, 23) - 0.5) * 16 * z, cy + (hash2(gx, gy, 29) - 0.5) * 8 * z, 1.5 * z, 1.5 * z); } // sparkle
-    else if (h > 0.58) this.box(cx + (h - 0.6) * 30 * z, cy, z, 2, "#f8fbfd", 0.16, true); // snow mound
-  }
-  _wildDetail(cx, cy, z, gx, gy) {
-    const h = hash2(gx, gy, 21), ctx = this.ctx;
-    if (h > 0.6) { ctx.strokeStyle = "#1f3a22"; ctx.lineWidth = Math.max(1, 1.1 * z); ctx.lineCap = "round"; const ox = (hash2(gx, gy, 27) - 0.5) * 14 * z; for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + (i - 1) * 0.5; ctx.beginPath(); ctx.moveTo(cx + ox, cy); ctx.lineTo(cx + ox + Math.cos(a) * 5 * z, cy + Math.sin(a) * 6 * z); ctx.stroke(); } } // dark fern
-    else if (h > 0.5) { ctx.fillStyle = "rgba(150,170,120,0.45)"; ctx.fillRect(cx + (h - 0.55) * 30 * z, cy, 1.4 * z, 1.4 * z); }
-  }
-  _emberDetail(cx, cy, z, gx, gy) {
-    const h = hash2(gx, gy, 25), ctx = this.ctx;
-    if (h > 0.66) { ctx.strokeStyle = "rgba(255,110,30,0.55)"; ctx.lineWidth = Math.max(1, z); ctx.beginPath(); ctx.moveTo(cx - 6 * z, cy); ctx.lineTo(cx + 2 * z, cy + 2 * z); ctx.lineTo(cx + 7 * z, cy - 1 * z); ctx.stroke(); } // glowing crack
-    else if (h > 0.54) { ctx.fillStyle = "rgba(255,150,40,0.7)"; ctx.fillRect(cx + (hash2(gx, gy, 31) - 0.5) * 14 * z, cy, 1.5 * z, 1.5 * z); } // ember
-  }
-  _sandDetail(cx, cy, z, gx, gy) {
-    const h = hash2(gx, gy, 17), ctx = this.ctx;
-    if (h > 0.74) { ctx.fillStyle = "rgba(120,100,70,0.5)"; ctx.fillRect(cx + (hash2(gx, gy, 33) - 0.5) * 16 * z, cy + (hash2(gx, gy, 37) - 0.5) * 8 * z, 1.7 * z, 1.7 * z); } // pebble
-    else if (h > 0.6) { ctx.strokeStyle = "rgba(210,190,150,0.55)"; ctx.lineWidth = Math.max(1, z); ctx.beginPath(); ctx.moveTo(cx - 8 * z, cy); ctx.lineTo(cx + 8 * z, cy - 2 * z); ctx.stroke(); } // sand ripple
-  }
   // a dark-blue fish silhouette swimming a slow loop, drawn semi-transparent so it reads as
   // being UNDER the water surface (deterministic per tile)
   _waterFish(cx, cy, z, gx, gy, wave) {
@@ -2456,102 +2019,44 @@ export class Renderer {
     ctx.restore();
   }
 
-  // varied lava: bright molten pools vs cooling crust w/ glowing cracks + rising embers
-  _lavaTile(cx, cy, z, gx, gy, wave) {
-    const ctx = this.ctx, h = hash2(gx, gy, 7);
-    this.flat(cx, cy + 3 * z, z, "#360c05", null, 1); // dark crust base
-    const glow = 0.5 + 0.5 * Math.sin(wave * 2 + gx * 0.8 + gy * 0.6 + h * 6.28);
-    if (h > 0.42) { // molten pool
-      this.flat(cx, cy + 1.7 * z, z, glow > 0.5 ? "#ff9a36" : "#ec6418", null, 1);
-      this.flat(cx, cy + 0.9 * z, z, glow > 0.66 ? "#ffe27a" : "#ff8a2a", null, 0.5); // hot core
-    } else { // cooling crust w/ glowing cracks
-      this.flat(cx, cy + 2.3 * z, z, "#561f10", null, 1);
-      ctx.strokeStyle = `rgba(255,${(120 + glow * 110) | 0},40,${(0.4 + glow * 0.4).toFixed(2)})`;
-      ctx.lineWidth = Math.max(1, 1.3 * z); ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(cx - 13 * z, cy - z); ctx.lineTo(cx - 3 * z, cy + 2 * z); ctx.lineTo(cx + 7 * z, cy - 2 * z); ctx.lineTo(cx + 13 * z, cy + z); ctx.stroke();
-    }
-    if (h > 0.82) { // rising ember
-      const t = (wave * 0.5 + h) % 1;
-      ctx.globalAlpha = 0.8 * (1 - t); ctx.fillStyle = "#ffd24a";
-      ctx.beginPath(); ctx.arc(cx + (h - 0.82) * 40 * z - 4 * z, cy - t * 18 * z, 1.4 * z, 0, 7); ctx.fill();
-      ctx.globalAlpha = 1;
-    }
+  _cactus(cx, cy, z, v, gx, gy) { this._shadow(cx, cy, z, 7); this._scn.cactus(this, cx, cy, z, v, gx, gy); }
+  _deadbush(cx, cy, z, gx, gy) { this._shadow(cx, cy, z, 5); this._scn.deadbush(this, cx, cy, z, gx, gy); }
+  _mushroom(cx, cy, z, v, gx, gy) { this._shadow(cx, cy, z, 5); this._scn.mushroom(this, cx, cy, z, v, gx, gy); }
+  _deadtree(cx, cy, z, gx, gy) { this._shadow(cx, cy, z, 8); this._scn.deadtree(this, cx, cy, z, gx, gy); }
+
+  // the running prop effect being drawn (draw() passes only its screen position), for its tile
+  _fxAt(kind, variant, prog) {
+    const list = (this.env && this.env.propFx) || [];
+    for (const f of list) if ((f.kind === "fall") === (kind === "fall") && f.variant === variant && Math.max(0, Math.min(1, f.t / f.max)) === prog) return f;
+    return null;
   }
 
-  // ---- biome flora ----
-  _cactus(cx, cy, z, v) {
-    this._shadow(cx, cy, z, 7);
-    this.box(cx, cy, z, 18 + (v % 2) * 6, "#3f8a3a", 0.4, true);          // trunk
-    this.box(cx, cy - (12 + v) * z, z, 4, "#4fa047", 0.36, true);         // lit upper segment
-    if (v !== 2) { this.box(cx - 6 * z, cy - 6 * z, z, 8, "#3f8a3a", 0.3, true); this.box(cx - 6 * z, cy - 13 * z, z, 4, "#4fa047", 0.3, true); } // left arm
-    if (v !== 1) { this.box(cx + 6 * z, cy - 9 * z, z, 7, "#46963f", 0.3, true); this.box(cx + 6 * z, cy - 15 * z, z, 4, "#4fa047", 0.28, true); } // right arm
-    if (v === 0) { const ctx = this.ctx; ctx.fillStyle = "#e8c0d8"; ctx.beginPath(); ctx.arc(cx, cy - 21 * z, 2 * z, 0, 7); ctx.fill(); } // bloom
-  }
-  _deadbush(cx, cy, z) {
-    this._shadow(cx, cy, z, 5);
-    const ctx = this.ctx; ctx.strokeStyle = "#7a5a36"; ctx.lineWidth = Math.max(1, 1.3 * z); ctx.lineCap = "round";
-    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * 0.5; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * 7 * z, cy + Math.sin(a) * 9 * z); ctx.stroke(); }
-  }
-  _mushroom(cx, cy, z, v) {
-    this._shadow(cx, cy, z, 5);
-    this.box(cx, cy, z, 6, "#e6ddc8", 0.22, true);                        // pale stem
-    this.box(cx, cy - 6 * z, z, 4, v === 0 ? "#c0392b" : "#7a4a86", 0.42, true); // red / purple cap
-    const ctx = this.ctx; ctx.fillStyle = "rgba(245,240,228,0.9)";        // spots
-    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(cx + (i - 1) * 3 * z, cy - 9 * z, 1.1 * z, 0, 7); ctx.fill(); }
-  }
-  _deadtree(cx, cy, z) {
-    this._shadow(cx, cy, z, 8);
-    this.box(cx, cy, z, 22, "#2c241e", 0.28, true);                       // charred trunk
-    this.box(cx - 5 * z, cy - 14 * z, z, 7, "#372c24", 0.16, true);       // bare branches
-    this.box(cx + 5 * z, cy - 18 * z, z, 6, "#372c24", 0.16, true);
-    this.box(cx, cy - 23 * z, z, 4, "#1f1916", 0.14, true);
-  }
-
-  // render the actual tree (its variant) once to an offscreen sprite, cached per zoom,
-  // so the topple animation uses the SAME tree rather than a placeholder
-  _treeSprite(variant, z) {
-    const key = `tree|${variant}|${z.toFixed(2)}`;
-    let spr = this._tileCache.get(key);
-    if (spr !== undefined) return spr;
-    const w = Math.ceil(86 * z), h = Math.ceil(108 * z), bx = w / 2, by = h - 6 * z;
-    const off = makeCanvas(w, h);
-    if (off) {
-      const prev = this.ctx;
-      this.ctx = off.getContext("2d");
-      this._treeShape(bx, by, z, variant % 3);
-      this.ctx = prev;
-      spr = { c: off, w, h, bx, by };
-    } else spr = null;
-    if (this._tileCache.size > 220) this._tileCache.clear();
-    this._tileCache.set(key, spr);
-    return spr;
-  }
-
-  // a chopped tree toppling over before it becomes a stump (uses the real tree sprite)
+  // a chopped tree toppling over before it becomes a stump (the very same tree that stood there)
   _fallingTree(cx, cy, z, variant, prog, dir) {
-    const spr = this._treeSprite(variant, z);
-    const ctx = this.ctx;
+    const ctx = this.ctx, f = this._fxAt("fall", variant, prog), gx = f ? f.x : 0, gy = f ? f.y : 0;
     const ang = (dir || 1) * prog * prog * 1.5; // accelerating topple, ~86°
     ctx.save();
     ctx.globalAlpha = prog > 0.75 ? 1 - (prog - 0.75) / 0.25 : 1;
     ctx.translate(cx, cy); ctx.rotate(ang); // pivot at the stump base
-    if (spr) ctx.drawImage(spr.c, -spr.bx, -spr.by);
-    else this._treeShape(0, 0, z, variant % 3); // fallback: draw upright tree at the pivot
+    this._scn.tree(this, 0, 0, z, variant, f ? this._bioAt(gx, gy) : "grass", gx, gy, true);
     ctx.restore(); ctx.globalAlpha = 1;
   }
 
-  // a mined rock shattering into fragments that pop and fall
+  // a mined rock shattering into faceted chunks that pop and fall
   _breakingRock(cx, cy, z, variant, prog) {
-    const ctx = this.ctx, cols = ["#9aa0a2", "#868c8e", "#aeb4b5", "#8a8f8c"];
+    const ctx = this.ctx, f = this._fxAt("break", variant, prog), W = this.world;
+    const p = f && W && W.props && W.inBounds && W.inBounds(f.x, f.y) ? W.props[W.idx(f.x, f.y)] : null;
+    const cols = this._scn.rockColors(this, f ? f.x : 0, f ? f.y : 0, p ? p.ore : undefined, f ? this._bioAt(f.x, f.y) : "grass", variant);
     ctx.save(); ctx.globalAlpha = Math.max(0, 1 - prog * prog);
-    const frags = [[-1, -0.5, 5], [1, -0.4, 5], [-0.6, 0.6, 4], [0.7, 0.5, 4], [0, 1, 3], [0.25, -1, 3.5]];
+    const frags = [[-1, -0.5, 6.5], [1, -0.4, 6], [-0.6, 0.6, 5], [0.7, 0.5, 5], [0, 1, 4], [0.25, -1, 4.5], [-0.3, -0.9, 3.5]];
     for (let k = 0; k < frags.length; k++) {
       const [dx, dy, base] = frags[k], d = prog * 24 * z;
       const fall = -Math.sin(prog * Math.PI) * 12 * z + prog * prog * 22 * z;
-      const fx = cx + dx * d, fy = cy - 5 * z + dy * d * 0.5 + fall;
-      const sz = Math.max(1, base - prog * 2.5) * z;
-      ctx.fillStyle = cols[(k + variant) % cols.length];
-      ctx.fillRect(fx - sz / 2, fy - sz / 2, sz, sz);
+      const fx = cx + dx * d, fy = cy - 5 * z + dy * d * 0.5 + fall, q = Math.max(1, base - prog * 2.5) * z * 0.62, a = prog * (k % 2 ? 4 : -4) + k;
+      const X = (i) => fx + Math.cos(a + i * 1.5708) * q * (i % 2 ? 0.8 : 1), Y = (i) => fy + Math.sin(a + i * 1.5708) * q * (i % 2 ? 0.8 : 1);
+      ctx.fillStyle = cols[(k + variant) % 3];
+      ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(1), Y(1)); ctx.lineTo(X(2), Y(2)); ctx.lineTo(X(3), Y(3)); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = cols[3]; ctx.beginPath(); ctx.moveTo(X(2), Y(2)); ctx.lineTo(X(3), Y(3)); ctx.lineTo(fx - q * 0.15, fy - q * 0.15); ctx.closePath(); ctx.fill(); // lit facet
     }
     ctx.restore(); ctx.globalAlpha = 1;
   }
@@ -2654,33 +2159,17 @@ export class Renderer {
   // central jet with droplets arcing OUT into the pool. cx,cy = the basin centre.
   _fountain(cx, cy, z) {
     const ctx = this.ctx, t = this._now || 0;
-    const rx = 30 * z, ry = 16 * z;            // outer basin radii (iso ellipse)
-    const el = (ex, ey, erx, ery, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(ex, ey, erx, ery, 0, 0, 7); ctx.fill(); };
-    // contact shadow
-    el(cx, cy + 4 * z, rx + 4 * z, ry + 3 * z, "rgba(0,0,0,0.18)");
-    // stepped stone rim (outer base -> mid -> top lip) with a little height
-    el(cx, cy + 4 * z, rx + 3 * z, ry + 2 * z, "#6f7477");      // base shadow side
-    el(cx, cy + 1.5 * z, rx + 3 * z, ry + 2 * z, "#9aa0a2");    // base top
-    el(cx, cy, rx, ry, "#b2b8ba");                              // rim top (lighter)
-    el(cx, cy - 1.5 * z, rx, ry, "#c2c8ca");                    // rim highlight lip
-    // water pool
-    const wr = rx - 4 * z, wry = ry - 2.5 * z;
-    el(cx, cy - 1 * z, wr, wry, "#2b7fc0");                     // deep water
-    el(cx, cy - 1.5 * z, wr * 0.92, wry * 0.92, "#3a9ad8");     // mid
-    // animated concentric ripples
+    this._scn.prop(this, "fountain", cx, cy, z); // stepped stone basin + pool
+    // rings spreading across the pool from the bowl's overflow
+    ctx.lineWidth = Math.max(0.8, 0.9 * z);
     for (let i = 0; i < 3; i++) {
-      const rp = (t * 0.5 + i / 3) % 1;
-      ctx.strokeStyle = `rgba(190,230,250,${(0.45 * (1 - rp)).toFixed(2)})`; ctx.lineWidth = Math.max(1, 1.2 * z);
-      ctx.beginPath(); ctx.ellipse(cx, cy - 1.5 * z, wr * (0.2 + rp * 0.8), wry * (0.2 + rp * 0.8), 0, 0, 7); ctx.stroke();
+      const rp = (t * 0.4 + i / 3) % 1;
+      ctx.strokeStyle = `rgba(214,240,252,${(0.55 * (1 - rp)).toFixed(2)})`;
+      ctx.beginPath(); ctx.ellipse(cx, cy - 1.4 * z, (9 + rp * 15) * z, (4.5 + rp * 7.5) * z, 0, 0, 7); ctx.stroke();
     }
-    el(cx, cy - 2.5 * z, wr * 0.42, wry * 0.42, "rgba(150,210,245,0.55)"); // bright centre
-    // central voxel pedestal + tiered bowls
-    this.box(cx, cy - 2 * z, z, 10, "#9aa0a2", 0.3, true);      // column
-    this.box(cx, cy - 12 * z, z, 2, "#b2b8ba", 0.52, true);     // lower bowl rim
-    el(cx, cy - 13.5 * z, 8 * z, 4 * z, "#3a9ad8");             // lower bowl water
-    el(cx, cy - 14 * z, 8 * z, 4 * z, "rgba(160,215,245,0.5)");
-    this.box(cx, cy - 14 * z, z, 6, "#9aa0a2", 0.16, true);     // upper stem
-    this.box(cx, cy - 20 * z, z, 2, "#b2b8ba", 0.3, true);      // top bowl
+    this._scn.prop(this, "fountaintop", cx, cy, z); // pedestal + bowls
+    ctx.strokeStyle = "rgba(196,232,250,0.55)"; ctx.lineWidth = Math.max(0.7, 0.8 * z); // thin falls off the lower bowl's rim
+    for (let i = 0; i < 5; i++) { const a = 0.3 + i * 0.63, x = cx + Math.cos(a) * 12.6 * z, y = cy - 15 * z + Math.sin(a) * 6.3 * z; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + Math.cos(a) * 2 * z, y + 2 * z, x + Math.cos(a) * 2.6 * z, y + (10 + Math.sin(t * 6 + i) * 0.8) * z); ctx.stroke(); }
     // ---- water spraying OUT of the top (animated) ----
     const topY = cy - 22 * z;
     const jetH = (9 + Math.sin(t * 5) * 1.5) * z;
@@ -2756,29 +2245,17 @@ export class Renderer {
 
   // a mine entrance — rock mound with a dark timber-framed opening (walk in to descend)
   _caveMouth(cx, cy, z) {
-    const ctx = this.ctx;
     this._shadow(cx, cy, z, 12);
-    this.box(cx, cy, z, 17, "#646a70", 0.95, true);                 // rock mound
-    this.box(cx, cy - 13 * z, z, 4, "#71777d", 0.66, true);         // top
-    ctx.fillStyle = "#0a0a0c";                                      // dark opening
-    ctx.beginPath();
-    ctx.moveTo(cx - 6 * z, cy + 1 * z); ctx.lineTo(cx - 6 * z, cy - 7 * z);
-    ctx.quadraticCurveTo(cx, cy - 14 * z, cx + 6 * z, cy - 7 * z); ctx.lineTo(cx + 6 * z, cy + 1 * z); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#5a3f24";                                      // timber frame (mine entrance)
-    ctx.fillRect(cx - 8.2 * z, cy - 9 * z, 2.4 * z, 11 * z); ctx.fillRect(cx + 5.8 * z, cy - 9 * z, 2.4 * z, 11 * z);
-    ctx.fillRect(cx - 8.2 * z, cy - 11 * z, 16.4 * z, 2.6 * z);
-    ctx.fillStyle = "rgba(255,196,86,0.85)"; ctx.beginPath(); ctx.arc(cx + 7 * z, cy - 6 * z, 1.7 * z, 0, 7); ctx.fill(); // lantern
+    this._scn.prop(this, "mouth", cx, cy, z); // rocky knoll with a timbered portal
+    this._scn.glow(this, cx - 3.2 * z, cy - 3.6 * z, z, 13, "255,190,90", 0.42 + 0.08 * Math.sin((this._now || 0) * 5)); // lantern light
   }
 
   // the Volcano rift — a glowing molten tear you step into (in the Wilderness)
   _volcanoRift(cx, cy, z) {
-    const ctx = this.ctx;
+    const pulse = 0.5 + 0.5 * Math.sin((this._now || 0) * 2.2);
     this._shadow(cx, cy, z, 11);
-    this.box(cx, cy, z, 6, "#2e2629", 1.0, true);                  // charred basalt base
-    const g = ctx.createRadialGradient(cx, cy - 7 * z, 1, cx, cy - 7 * z, 11 * z);
-    g.addColorStop(0, "#fff2c0"); g.addColorStop(0.35, "#ff8a2a"); g.addColorStop(0.7, "#d8331a"); g.addColorStop(1, "rgba(120,20,10,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy - 7 * z, 6.5 * z, 12 * z, 0, 0, 7); ctx.fill(); // molten glow
-    ctx.fillStyle = "#1a0e0c"; ctx.beginPath(); ctx.ellipse(cx, cy - 7 * z, 2.2 * z, 7 * z, 0, 0, 7); ctx.fill(); // dark rift core
+    this._scn.prop(this, "rift", cx, cy, z); // charred basalt crown around the fissure
+    this._scn.glow(this, cx, cy - 10 * z, z, 30, "255,110,40", 0.34 + 0.16 * pulse);
   }
 
   // the way out of the cave — a ladder up into daylight (press Use to climb)
@@ -2795,15 +2272,9 @@ export class Renderer {
 
   // a death-drop headstone (glows so you can find your loot)
   _tombstone(cx, cy, z, tb) {
-    const ctx = this.ctx;
     this._shadow(cx, cy, z, 8);
-    const g = ctx.createRadialGradient(cx, cy - 4 * z, 0, cx, cy - 4 * z, 15 * z);
-    g.addColorStop(0, "rgba(150,200,255,0.2)"); g.addColorStop(1, "rgba(150,200,255,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy - 4 * z, 15 * z, 0, 7); ctx.fill(); // ghostly glow
-    this.box(cx, cy + 2 * z, z, 2, "#5a4a36", 0.7, true);          // grave mound
-    this.box(cx, cy, z, 11, "#8a8f92", 0.4, true);                 // headstone
-    this.box(cx, cy - 11 * z, z, 2, "#9aa0a2", 0.46, true);        // rounded cap
-    ctx.fillStyle = "#5a5e60"; ctx.fillRect(cx - z, cy - 9 * z, 2 * z, 6 * z); ctx.fillRect(cx - 3 * z, cy - 8 * z, 6 * z, 2 * z); // cross
+    this._scn.glow(this, cx, cy - 7 * z, z, 22, "150,200,255", 0.3 + 0.08 * Math.sin((this._now || 0) * 2)); // ghostly glow
+    this._scn.prop(this, "tomb", cx, cy, z);
   }
 
   // authored front (door + windows) faces the camera (down-left).

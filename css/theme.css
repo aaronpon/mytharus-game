@@ -1,0 +1,33 @@
+/* Mytharus design tokens — shared by landing.css, hud.css and panels.css.
+   Mood: midnight green-black lacquer, hairline antique gold, warm parchment text.
+   Loaded after style.css; the three files below it only override, never redefine, these. */
+:root {
+  /* surfaces */
+  --m-ink: #0b0e0c;
+  --m-surface: rgba(16, 21, 18, 0.88);
+  --m-surface-2: #18201b;
+  --m-well: #0d110f;                 /* inset slots, inputs, bar tracks */
+  /* gold: reserved for borders, headings and the primary action */
+  --m-gold: #d9b965;
+  --m-gold-hi: #f4e3ae;
+  --m-gold-lo: #8f7436;
+  --m-line: rgba(217, 185, 101, 0.28);
+  --m-line-strong: rgba(217, 185, 101, 0.6);
+  /* text */
+  --m-text: #ece6d4;
+  --m-dim: #a9ad9a;
+  /* status */
+  --m-hp: #c8453c;
+  --m-prayer: #4f9fd0;
+  --m-good: #7fc27a;
+  --m-bad: #e2796a;
+  /* type: Cinzel for headings/labels, --m-read (the landing book serif) for sentences */
+  --m-display: "Cinzel", Georgia, serif;
+  --m-read: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  /* shape + depth */
+  --m-r-sm: 4px;
+  --m-r: 8px;
+  --m-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --m-inset: inset 0 1px 0 rgba(244, 227, 174, 0.1);
+  --m-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}

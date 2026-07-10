@@ -12,13 +12,17 @@
 // Endpoints follow the SERVING origin (mytharus.com is canonical; the legacy domain still works) —
 // still not attacker-steerable: location.host is set by the page's own origin, never a query param.
 (function () {
-  var host = (typeof location !== "undefined" && /^(mytharus\.com|www\.mytharus\.com|game\.jailmine\.co\.uk|localhost(:\d+)?)$/.test(location.host)) ? location.host : "mytharus.com";
-  window.MYTHARUS_WS = window.MYTHARUS_WS || "wss://" + host + "/mytharus-ws";
+  var page = typeof location !== "undefined" ? location.host : "";
+  var host = /^(mytharus\.com|www\.mytharus\.com|game\.jailmine\.co\.uk|localhost(:\d+)?)$/.test(page) ? page : "mytharus.com";
+  // only the legacy jailmine box runs a second world; mytharus.com (EC2) runs World 1 only
+  var world2 = /jailmine/.test(host);
+  // local dev over plain http (no TLS on localhost) -> ws:// + http://; every real host stays TLS-only
+  var s = (/^localhost(:\d+)?$/.test(host) && location.protocol === "http:") ? "" : "s";
+  window.MYTHARUS_WS = window.MYTHARUS_WS || "ws" + s + "://" + host + "/mytharus-ws";
   // Worlds: every entry shares the same accounts (Postgres) but runs its own rooms, market and
   // Grand Exchange. net.js accepts ONLY endpoints from this list (anti token-exfil).
   window.MYTHARUS_WORLDS = window.MYTHARUS_WORLDS || [
-    { id: "1", name: "World 1", ws: "wss://" + host + "/mytharus-ws" },
-    { id: "2", name: "World 2", ws: "wss://" + host + "/mytharus-ws2" },
-  ];
-  window.MYTHARUS_AUTH = window.MYTHARUS_AUTH || "https://" + host + "/mytharus-auth";
+    { id: "1", name: "World 1", ws: "ws" + s + "://" + host + "/mytharus-ws" },
+  ].concat(!world2 ? [] : [{ id: "2", name: "World 2", ws: "ws" + s + "://" + host + "/mytharus-ws2" }]);
+  window.MYTHARUS_AUTH = window.MYTHARUS_AUTH || "http" + s + "://" + host + "/mytharus-auth";
 })();

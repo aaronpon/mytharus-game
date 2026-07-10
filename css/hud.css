@@ -1,0 +1,339 @@
+/* In-game HUD: status, buttons, hotbar, chat, hints, touch controls. Tokens in theme.css.
+   One material throughout: a near-opaque lacquer plate with a hairline gold edge and a second,
+   fainter hairline just inside it. Plates stay dense enough to read over bright grass. */
+:root {
+  --h-plate: linear-gradient(180deg, rgba(24, 32, 27, 0.93), rgba(11, 14, 12, 0.93));
+  --h-frame: inset 0 0 0 1px rgba(11, 14, 12, 0.9), inset 0 0 0 2px rgba(217, 185, 101, 0.11), 0 4px 14px rgba(0, 0, 0, 0.42);
+  --h-edge: rgba(217, 185, 101, 0.42);
+  --h-rule: rgba(217, 185, 101, 0.16);
+}
+
+/* icon set (symbols live in index.html) */
+#hud-icons { position: absolute; }
+#game-wrap .ic {
+  width: 20px; height: 20px; flex: none; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* ---------- Frame ---------- */
+#hud { top: 10px; left: 10px; right: 10px; gap: 10px; }
+#hud-left { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 232px; flex: none; }
+
+/* ---------- Vitals ---------- */
+#clock {
+  width: 100%;
+  background: var(--h-plate); border: 1px solid var(--h-edge); border-radius: var(--m-r);
+  box-shadow: var(--h-frame);
+  padding: 9px 13px 10px; line-height: 1.2; text-shadow: none;
+}
+#day:empty { display: none; }
+#season {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 2.6px; color: var(--m-gold);
+  margin-bottom: 7px;
+}
+#season::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--m-line), transparent); }
+
+#clock .vital {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; height: 20px; margin: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible;
+}
+#clock .vital + .vital { margin-top: 3px; }
+#clock .vital .ic { width: 16px; height: 16px; stroke-width: 1.7; }
+#health { color: #e8857b; }
+#prayer { color: #7dbde4; pointer-events: auto; }
+.vital-track {
+  position: relative; flex: 1; min-width: 0; height: 12px;
+  background: var(--m-well); border: 1px solid rgba(236, 230, 212, 0.2); border-radius: 3px; overflow: hidden;
+}
+/* quarter marks: read the bar at a glance without the number */
+.vital-track::after {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), rgba(11, 14, 12, 0.6) calc(25% - 1px) 25%);
+}
+#health-fill, #prayer-fill { transition: none; }
+#health-fill { background: linear-gradient(180deg, #e2675c, var(--m-hp) 45%, #a5332c); }
+#prayer-fill { background: linear-gradient(180deg, #7dc0e8, var(--m-prayer) 45%, #35779f); }
+#health-txt, #prayer-txt {
+  position: static; flex: none; width: 54px; text-align: right;
+  font-size: 12.5px; font-weight: 700; line-height: 1; letter-spacing: .2px; color: var(--m-text); text-shadow: none;
+}
+
+/* a prayer is active: the flame fills and the bar takes a bright edge */
+#clock #prayer.praying { box-shadow: none; }
+#prayer.praying .ic { fill: rgba(125, 189, 228, 0.45); color: #c4e6fa; }
+#prayer.praying .vital-track { border-color: #9fd4f3; }
+#prayer.praying #prayer-txt { color: #c4e6fa; }
+
+/* 30% health or less */
+#health.low .ic { fill: var(--m-hp); color: #ffb3aa; }
+#health.low .vital-track { border-color: #f08a7e; }
+#health.low #health-txt { color: #ffa79c; }
+#clock:has(#health.low) { border-color: #c9675c; }
+@media (prefers-reduced-motion: no-preference) {
+  #health.low .ic { animation: hudBeat 1.1s ease-in-out infinite; }
+}
+@keyframes hudBeat { 0%, 60%, 100% { transform: scale(1); } 25% { transform: scale(1.18); } }
+
+/* ---------- Potion timers ---------- */
+#buffs { display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; }
+#buffs:empty { display: none; }
+.buff {
+  display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 9px 0 7px;
+  background: rgba(13, 17, 15, 0.92); border: 1px solid currentColor; border-radius: var(--m-r-sm);
+  font-size: 12px; font-weight: 700; line-height: 1;
+}
+#game-wrap .buff .ic { width: 15px; height: 15px; stroke-width: 1.8; }
+.buff-strength { color: #e6bf86; }
+.buff-regen { color: #f09c92; }
+.buff-speed { color: #98cdec; }
+.buff-antifire { color: #f0a06a; }
+
+/* ---------- Quest tracker ---------- */
+#quest-tracker {
+  position: static; max-width: 100%; width: 100%;
+  background: var(--h-plate); border: 1px solid var(--m-line); border-radius: var(--m-r);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  padding: 8px 13px 9px; text-shadow: none;
+}
+#quest-tracker .qt-label { color: var(--m-gold); font-size: 10.5px; font-weight: 600; letter-spacing: 2.2px; margin-bottom: 3px; }
+#quest-tracker .qt-text { font: 14px/1.35 var(--m-read); color: var(--m-text); }
+#quest-tracker .qt-count { color: var(--m-gold-hi); white-space: nowrap; }
+
+/* ---------- Status + menu bar ---------- */
+#hud-right {
+  gap: 0; flex: none;
+  background: var(--h-plate); border: 1px solid var(--h-edge); border-radius: var(--m-r);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+#online, #cash { background: none; border: 0; border-radius: 0; text-shadow: none; white-space: nowrap; }
+#online { padding: 0 12px 0 14px; font-size: 11px; font-weight: 600; letter-spacing: .6px; }
+#online.on { color: var(--m-good); }
+#online.off { color: var(--m-dim); }
+#cash {
+  height: 22px; padding: 0 16px 0 12px; gap: 7px;
+  border-left: 1px solid var(--h-rule);
+  font-size: 16px; font-weight: 700; color: var(--m-gold-hi);
+}
+#cash .coin-ico { width: 20px; height: 20px; filter: none; }
+#hud-right button {
+  width: 38px; height: 36px; border: 0; border-left: 1px solid var(--h-rule); border-radius: 0;
+  background: none; color: #d6c79c;
+  transition: none;
+}
+#hud-right button:last-child { border-radius: 0 7px 7px 0; }
+#hud-right button .ic { transition: transform .16s var(--m-ease); }
+#hud-right button:hover { border-color: var(--h-rule); background: rgba(217, 185, 101, 0.13); color: var(--m-gold-hi); }
+#hud-right button:active .ic { transform: scale(.9); }
+#hud-right #logout-btn { color: var(--m-dim); }
+#hud-right #logout-btn:hover { background: rgba(200, 69, 60, 0.18); color: #f0a99e; }
+#hud-right #editor-btn.on { background: rgba(217, 185, 101, 0.22); }
+#hud-right button:focus-visible, #touch-actions .tbtn:focus-visible, #touch-zoom .tbtn:focus-visible {
+  outline: 2px solid var(--m-gold-hi); outline-offset: -3px;
+}
+
+/* ---------- Minimap: same 144px box and position; the frame is drawn inside it ---------- */
+#minimap {
+  padding: 3px; border: 1px solid var(--m-line-strong); border-radius: var(--m-r-sm);
+  background: var(--m-ink);
+  box-shadow: inset 0 0 0 2px var(--m-ink), inset 0 0 0 3px rgba(217, 185, 101, 0.3), 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+
+/* ---------- Area name ---------- */
+#map-name {
+  position: fixed; top: 10px; left: 50%; z-index: 8; transform: translateX(-50%);
+  padding: 7px 52px 8px; pointer-events: none; white-space: nowrap; opacity: 0;
+  font-family: var(--m-display); font-size: 17px; font-weight: 600; line-height: 1.25; letter-spacing: 2px;
+  color: var(--m-gold-hi); text-shadow: 0 1px 2px #000;
+  background: linear-gradient(90deg, transparent, rgba(11, 14, 12, 0.84) 24%, rgba(11, 14, 12, 0.84) 76%, transparent);
+}
+#map-name::before, #map-name::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--m-gold) 50%, transparent);
+}
+#map-name::before { top: 0; }
+#map-name::after { bottom: 0; }
+#map-name.show { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  #map-name.show { animation: hudFade .7s var(--m-ease); }
+}
+@keyframes hudFade { from { opacity: 0; } }
+
+/* ---------- Hotbar ---------- */
+#hotbar { width: max-content; bottom: 15px; }
+/* the tray sits behind the slots and never takes a click from the world */
+#hotbar::before {
+  content: ""; position: absolute; inset: -6px; z-index: -1; pointer-events: none;
+  background: rgba(11, 14, 12, 0.8); border: 1px solid var(--m-line); border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+#hotbar .slot {
+  background: linear-gradient(180deg, #0b0f0d, #161d19);
+  border: 1px solid rgba(217, 185, 101, 0.34); border-radius: 5px;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 -1px 0 rgba(244, 227, 174, 0.07);
+  transition: transform .14s var(--m-ease);
+}
+#hotbar .slot:hover { border-color: var(--m-line-strong); }
+#hotbar .slot.empty { opacity: 1; border-style: solid; border-color: rgba(217, 185, 101, 0.17); }
+#hotbar .slot .ico { filter: none; }
+#hotbar .slot .ico img { display: block; width: 30px; height: 30px; }
+#hotbar .slot .lbl { display: none; }
+#hotbar .slot .key { top: 4px; left: 5px; font-size: 10.5px; font-weight: 600; line-height: 1; color: #bdb594; text-shadow: 0 0 2px #000, 0 1px 2px #000; }
+#hotbar .slot.empty .key { color: #8f8b76; }
+#hotbar .slot .qty { bottom: 3px; right: 4px; font-size: 12.5px; line-height: 1; color: var(--m-gold-hi); text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 2px #000; }
+
+#hotbar .slot .ico[style*="0.35"] ~ .qty { color: #a39d86; } /* updateHotbar fades a used-up stack */
+
+#hotbar .slot.active {
+  border-color: var(--m-gold);
+  background: linear-gradient(180deg, #1b1d14, #3a3219);
+  box-shadow: inset 0 0 0 1px var(--m-gold), 0 5px 10px rgba(0, 0, 0, 0.5);
+}
+#hotbar .slot.active .key { color: var(--m-gold-hi); }
+/* gold lozenge under the tool in hand */
+#hotbar .slot.active:not(.empty)::after {
+  content: ""; position: absolute; left: 50%; bottom: -4px; width: 7px; height: 7px; margin-left: -3.5px;
+  background: var(--m-gold-hi); border: 1px solid #4a3c18; transform: rotate(45deg); pointer-events: none;
+}
+/* bare hands light every empty slot, so those only warm slightly and stay put */
+#hotbar .slot.empty.active { transform: none; border-color: rgba(217, 185, 101, 0.48); background: linear-gradient(180deg, #0f120e, #211f14); box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6); }
+#hotbar .slot.dragover { outline: 2px dashed var(--m-gold-hi); outline-offset: -3px; }
+
+/* ---------- Chat ---------- */
+#chat { left: 10px; gap: 6px; }
+/* newest line stays whole; once the log is full the oldest one fades out at the top */
+#chat-log {
+  --log-h: 150px;
+  gap: 3px; justify-content: flex-end; max-height: var(--log-h); font: 14px/1.35 var(--m-read); text-shadow: none;
+  -webkit-mask-image: linear-gradient(to top, #000 calc(var(--log-h) - 26px), transparent var(--log-h));
+  mask-image: linear-gradient(to top, #000 calc(var(--log-h) - 26px), transparent var(--log-h));
+}
+#chat-log .cm {
+  flex: none; max-width: 100%; overflow-wrap: anywhere;
+  background: rgba(11, 14, 12, 0.8); border-radius: 3px; padding: 2px 9px 3px; color: var(--m-text);
+}
+#chat-log .cm b { color: var(--m-gold); font-weight: 700; }
+#chat-log .cm.sys { color: #bcc0ac; }
+#chat-input {
+  background: rgba(11, 14, 12, 0.86); border: 1px solid var(--m-line); border-radius: 5px;
+  font: 14px/1.3 var(--m-read); color: var(--m-text); padding: 7px 11px;
+  opacity: 1; transition: none;
+}
+#chat-input::placeholder { color: var(--m-dim); opacity: 1; }
+#chat-input:focus { border-color: var(--m-gold); background: var(--m-ink); outline: 1px solid var(--m-gold); outline-offset: 0; }
+
+/* ---------- Hint + toast ---------- */
+#hint, #toast {
+  width: max-content; text-align: center; text-wrap: balance; text-shadow: none; color: var(--m-text);
+  background: var(--h-plate); border-radius: var(--m-r);
+}
+#hint {
+  max-width: clamp(320px, calc(100vw - 690px), 560px); white-space: normal;
+  bottom: 92px; padding: 7px 18px 8px; border: 1px solid var(--m-line);
+  font: 14.5px/1.35 var(--m-read); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+#toast {
+  top: 62px; max-width: min(460px, calc(100vw - 24px)); padding: 11px 26px 12px;
+  border: 1px solid var(--m-line-strong);
+  font: 600 15.5px/1.35 var(--m-read); box-shadow: var(--h-frame);
+}
+
+/* ---------- Touch controls ---------- */
+.tbtn {
+  background: var(--h-plate); border: 1px solid var(--h-edge); color: var(--m-gold-hi);
+  box-shadow: var(--h-frame); text-shadow: none;
+}
+.tbtn.round { padding: 0; }
+.tbtn:active { background: #2b2817; border-color: var(--m-gold); }
+#game-wrap .tbtn .ic { width: 28px; height: 28px; stroke-width: 1.4; }
+#t-buy { border-color: var(--m-gold); color: var(--m-gold-hi); letter-spacing: 1px; }
+
+/* ---------- Death ---------- */
+#death-msg {
+  position: fixed; inset: 0; z-index: 70; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 0 24px; text-align: center;
+  background: radial-gradient(ellipse at center, rgba(28, 8, 7, 0.74), rgba(8, 4, 4, 0.92));
+  opacity: 0; transition: opacity .35s;
+}
+#death-msg.show { opacity: 1; }
+.death-title { font: 600 clamp(32px, 6vw, 56px)/1.15 var(--m-display); letter-spacing: .08em; color: var(--m-bad); text-shadow: 0 2px 10px #000; }
+.death-title::after { content: ""; display: block; width: min(320px, 70vw); height: 1px; margin: 18px auto 16px; background: linear-gradient(90deg, transparent, var(--m-gold), transparent); }
+#death-sub { font: 17px/1.5 var(--m-read); color: var(--m-text); max-width: 46ch; text-wrap: balance; }
+
+/* ---------- Narrower windows: the menu bar reaches the centre, so the banner drops below it ---------- */
+@media (max-width: 1240px) {
+  #map-name { top: 56px; }
+  #toast { top: 100px; }
+}
+@media (max-width: 1100px) {
+  #hint { bottom: 92px; max-width: 330px; }
+}
+@media (max-width: 900px) {
+  #hud-left { width: 196px; }
+  #chat { width: min(240px, 56vw); }
+  #cash { padding-right: 12px; }
+  #toast { max-width: 340px; }
+}
+@media (max-width: 900px) and (min-height: 501px) {
+  #hint { bottom: 282px; } /* no room beside the chat, so it sits above it */
+}
+@media (max-height: 500px) {
+  #chat-log { --log-h: 88px; }
+  /* short screens: potion timers move beside the vitals so the quest text clears the chat */
+  #buffs { position: absolute; top: 0; left: 202px; flex-direction: column; flex-wrap: nowrap; gap: 4px; }
+  .buff { height: 22px; }
+  #toast { max-width: 360px; padding: 9px 20px 10px; }
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 640px) {
+  #hud { gap: 8px; }
+  #hud-left { width: auto; flex: 1; min-width: 0; max-width: 200px; }
+  #clock { padding: 8px 10px 9px; }
+  #clock .vital { gap: 6px; }
+  #health-txt, #prayer-txt { width: 44px; font-size: 11.5px; }
+  #quest-tracker { padding: 7px 10px 8px; }
+  #quest-tracker .qt-text { font-size: 13px; }
+
+  /* status on top, menu as an even grid below */
+  #hud-right { display: grid; grid-template-columns: repeat(5, 39px); gap: 0; max-width: none; justify-content: stretch; }
+  #online { grid-column: span 3; padding: 0 0 0 11px; font-size: 10.5px; }
+  #cash { grid-column: span 2; height: 32px; padding: 0 11px 0 0; justify-content: flex-end; border-left: 0; font-size: 14px; }
+  #hud-right button { width: 39px; height: 38px; border-left: 0; }
+  #hud-right button:nth-of-type(-n+5) { border-top: 1px solid var(--h-rule); }
+  #hud-right button:hover { border-color: var(--h-rule); }
+  #hud-right button:last-child { border-radius: 0 0 7px 0; }
+
+  /* the area name hangs from the right, clear of the quest text on the left */
+  #map-name {
+    top: 128px; left: auto; right: 10px; transform: none; padding: 5px 12px 6px 40px; font-size: 14px; letter-spacing: 1.4px;
+    background: linear-gradient(90deg, transparent, rgba(11, 14, 12, 0.84) 34%);
+  }
+  #map-name::before, #map-name::after { background: linear-gradient(90deg, transparent, var(--m-gold)); }
+  #toast { top: 268px; max-width: min(330px, calc(100vw - 32px)); padding: 10px 20px 11px; }
+
+  #hotbar { bottom: 10px; }
+  #hotbar::before { inset: -5px; }
+  #hotbar .slot .ico img { width: 24px; height: 24px; }
+  #hotbar .slot .key { top: 3px; left: 4px; font-size: 9px; }
+  #hotbar .slot .qty { bottom: 2px; right: 3px; font-size: 11px; }
+
+  #chat { left: 8px; bottom: 62px; width: 56vw; }
+  #chat-log { --log-h: 92px; font-size: 13px; }
+  #chat-input { font-size: 13px; padding: 6px 10px; }
+  #hint { bottom: 202px; max-width: calc(100vw - 32px); font-size: 14px; }
+  #touch-actions { bottom: 64px; }
+}
+/* a narrow desktop window still shows the minimap: keep it off the two-row menu */
+@media (max-width: 640px) and (hover: hover) {
+  #minimap { top: 128px; }
+  #map-name { top: 240px; }
+  #toast { top: 288px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hotbar .slot, #hud-right button .ic, #hint, #toast, #death-msg { transition: none; }
+}

@@ -1,6 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=134";
 import { Camera, gridToWorld } from "./iso.js?v=78";
-import { Renderer, whenFaceReady } from "./render.js?v=183";
+import { Renderer, whenFaceReady } from "./render.js?v=184";
+import { setAtmosphere } from "./atmosphere.js?v=1"; // same ?v= as render.js, or this would load a second copy
 import { Net } from "./net.js?v=130";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=79";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
@@ -62,7 +63,7 @@ function updateMapName() {
     : (inside && activeInterior && activeInterior.isVolcano) ? "The Volcano"
     : (inside && activeInterior && activeInterior.isCave) ? "The Mines"
     : inside ? lastMapName : (MAP_NAMES[clientMap] || "Mainland");
-  if (n && n !== lastMapName) { lastMapName = n; el.textContent = n; el.style.opacity = "1"; }
+  if (n && n !== lastMapName) { lastMapName = n; el.textContent = n; el.classList.remove("show"); void el.offsetWidth; el.classList.add("show"); } // restart the entrance only when the area changes
 }
 // preload the RPG font so the canvas (not just the DOM) renders with it
 try { if (document.fonts && document.fonts.load) { document.fonts.load("700 24px Cinzel"); document.fonts.load("400 14px Cinzel"); } } catch { /* ignore */ }
@@ -652,18 +653,47 @@ let pointerTouch = false; // last input was touch -> hide the floor cursor
 // ("connect"/"retry" modes) AND on a mid-game drop ("lost", the default). The game is
 // paused (connLost) the whole time; play resumes only when we're back online.
 let connEl = null, connRetryNow = null; // connRetryNow: the "Retry" button short-circuits the auto-retry backoff
+// ---- panel chrome: one line-icon set (panels, dialogs, overlays) + the framed overlay card. Function
+// declarations on purpose: hoisted, so any renderer in this module can call them at any time. ----
+function mIco(name) {
+  const p = {
+    signal: '<path d="M12 13v8M8.5 21h7M8.8 13.6a4.5 4.5 0 1 1 6.4 0M5.7 16.3a9 9 0 1 1 12.6 0"/><circle cx="12" cy="10.4" r=".8"/>',
+    key: '<circle cx="7.5" cy="12" r="4"/><path d="M11.5 12H21v3.5M17.5 12v2.5"/>',
+    door: '<path d="M6 21V6a6 6 0 0 1 12 0v15M3.5 21h17M14.5 13v1.5"/>',
+    trophy: '<path d="M7.5 4h9v5.5a4.5 4.5 0 0 1-9 0zM7.5 5.5H4c0 3 1.2 5 3.8 5.3M16.5 5.5H20c0 3-1.2 5-3.8 5.3M12 14v4M8.5 20.5h7M10 18h4"/>',
+    leaf: '<path d="M12 21V10M12 14c-5 0-7.5-2.5-7.5-7 5 0 7.5 2.5 7.5 7zM12 11c0-4 2.5-7 7.5-7 0 4.5-2.5 7-7.5 7z"/>',
+    ore: '<path d="M4 15.5L7.5 7l6-2.5L20 10l-1.5 7.5L11 20z"/><path d="M7.5 7l4 5L20 10M11.5 12L11 20M11.5 12L4 15.5"/>',
+    food: '<path d="M4 11.5h16a8 8 0 0 1-5 7.4V20.5H9v-1.6a8 8 0 0 1-5-7.4zM9 8c-1-1.5 1-2.5 0-4M13.5 8c-1-1.5 1-2.5 0-4"/>',
+    fish: '<path d="M3 12c3-5 10.5-6.5 14.5-1.5L21 7.5v9l-3.5-3C13.5 18.5 6 17 3 12z"/><circle cx="7.5" cy="11.3" r=".7"/>',
+    ledger: '<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3.5"/>',
+    lock: '<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    open: '<path d="M12 4.5l7.5 7.5-7.5 7.5L4.5 12z"/>',
+    crown: '<path d="M4 18.5h16M4.5 15.5L3.5 7l5 4L12 5l3.5 6 5-4-1 8.5z"/>',
+    swords: '<path d="M4.5 4.5L16 16M19.5 4.5L8 16M13.5 18.5l5-5M10.5 18.5l-5-5M16 16l4 4M8 16l-4 4"/>',
+    helmet: '<path d="M5 20v-8a7 7 0 0 1 14 0v8h-4.5v-6h-5v6zM12 5v9"/>',
+    body: '<path d="M8 4L4 6.5 5.5 11 7 10.5V20h10v-9.5l1.5.5L20 6.5 16 4c-1 2-2.3 2.8-4 2.8S9 6 8 4zM12 7v13"/>',
+    legs: '<path d="M7 4h10l1 16h-4.5L12 10.5 10.5 20H6zM7 7.5h10"/>',
+    close: '<path d="M4.5 4.5l15 15M19.5 4.5l-15 15"/>',
+  }[name] || "";
+  return `<svg class="mi" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+}
+function noEmoji(s) { return String(s).replace(/\p{Extended_Pictographic}\uFE0F?\s*/gu, ""); } // quest/badge copy carries emoji for toasts; panels use the icon set instead
+function veilCard(icon, title, sub, action, busy) { // static copy only — nothing user-supplied reaches this markup
+  return `<div class="m-card" role="alertdialog" aria-label="${title}"><span class="m-sigil${busy ? " busy" : ""}">${mIco(icon)}</span><h2>${title}</h2><p>${sub}</p>${action || ""}</div>`;
+}
 function showConnLost(mode) {
   connLost = true;
   if (!connEl) {
     connEl = document.createElement("div");
-    connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.74);color:#e8ecdd;font:600 19px Cinzel, serif;text-align:center;backdrop-filter:blur(2px)";
+    connEl.className = "m-veil";
     document.body.appendChild(connEl);
   }
   connEl.innerHTML = mode === "connect"
-    ? `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connecting…<br><span style="font:400 14px Cinzel, serif;opacity:.82">Reaching the Mytharus server</span></div>`
+    ? veilCard("signal", "Connecting…", "Reaching the Mytharus server", "", true)
     : mode === "retry"
-    ? `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Server unavailable<br><span style="font:400 14px Cinzel, serif;opacity:.82">Retrying automatically…</span><br><button id="conn-retry" style="margin-top:14px;padding:9px 22px;font:700 15px Cinzel, serif;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:8px;cursor:pointer">Retry now</button></div>`
-    : `<div><div style="font-size:36px;margin-bottom:10px">📡</div>Connection lost<br><span style="font:400 14px Cinzel, serif;opacity:.82">Reconnecting to the server…</span></div>`;
+    ? veilCard("signal", "Server unavailable", "Retrying automatically…", `<button id="conn-retry" class="m-primary">Retry now</button>`)
+    : veilCard("signal", "Connection lost", "Reconnecting to the server…", "", true);
   const rb = connEl.querySelector("#conn-retry");
   if (rb) rb.onclick = () => { if (connRetryNow) connRetryNow(); };
   connEl.style.display = "flex";
@@ -678,10 +708,10 @@ function showSessionExpired() {
   connLost = true; // pause the world — playing on as an anonymous guest would just lose progress
   if (!connEl) {
     connEl = document.createElement("div");
-    connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.74);color:#e8ecdd;font:600 19px Cinzel, serif;text-align:center;backdrop-filter:blur(2px)";
+    connEl.className = "m-veil";
     document.body.appendChild(connEl);
   }
-  connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">🔑</div>Session expired<br><span style="font:400 14px Cinzel, serif;opacity:.82">Your login is no longer valid — sign in again to trade and keep progress</span><br><button id="conn-relogin" style="margin-top:14px;padding:9px 22px;font:700 15px Cinzel, serif;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:8px;cursor:pointer">Log in</button></div>`;
+  connEl.innerHTML = veilCard("key", "Session expired", "Your login is no longer valid — sign in again to trade and keep progress", `<button id="conn-relogin" class="m-primary">Log in</button>`);
   const rb = connEl.querySelector("#conn-relogin");
   if (rb) rb.onclick = () => location.reload(); // auth is cleared -> the reload lands on the login screen
   connEl.style.display = "flex";
@@ -1454,18 +1484,30 @@ let last = performance.now();
 let buffStrengthUntil = 0, buffRegenUntil = 0, buffSpeedUntil = 0, buffAntifireUntil = 0, healthDrinkCd = 0; // potion buffs — the SERVER enforces the real effect; these drive the on-screen indicator + (speed) the local move multiplier; healthDrinkCd mirrors the server's ~1s health-potion drink gate
 // combined local move-speed multiplier: mounts +70%, Speed Potion +40% while active (server tracks speedUntil too)
 function moveSpeedMult() { return (player.mount ? 1.7 : 1) * (buffSpeedUntil > Date.now() ? 1.4 : 1); }
-let _buffEl = null;
+let _buffEl = null, _buffHtml = "";
+const buffChip = (kind, icon, secs) => `<span class="buff buff-${kind}"><svg class="ic" aria-hidden="true"><use href="#ic-${icon}"></use></svg>${secs}s</span>`;
 function updateBuffBadge() {
-  if (!_buffEl) { _buffEl = document.createElement("div"); _buffEl.id = "buffs"; _buffEl.style.cssText = "position:fixed;top:62px;left:10px;z-index:9;display:flex;gap:6px;font-size:13px;font-weight:700;text-shadow:0 1px 2px #000;pointer-events:none"; document.body.appendChild(_buffEl); }
+  if (!_buffEl) _buffEl = document.getElementById("buffs");
   const t = Date.now(), s = Math.ceil((buffStrengthUntil - t) / 1000), r = Math.ceil((buffRegenUntil - t) / 1000), sp = Math.ceil((buffSpeedUntil - t) / 1000), af = Math.ceil((buffAntifireUntil - t) / 1000);
   let h = "";
-  if (s > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #d8a060;border-radius:5px;padding:2px 6px">💪 ${s}s</span>`;
-  if (r > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #d86060;border-radius:5px;padding:2px 6px">❤️ ${r}s</span>`;
-  if (sp > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #60a0d8;border-radius:5px;padding:2px 6px">💨 ${sp}s</span>`;
-  if (af > 0) h += `<span style="background:rgba(40,30,20,.75);border:1px solid #e07030;border-radius:5px;padding:2px 6px">🔥 ${af}s</span>`;
-  if (_buffEl.innerHTML !== h) _buffEl.innerHTML = h;
+  if (s > 0) h += buffChip("strength", "might", s);
+  if (r > 0) h += buffChip("regen", "heart", r);
+  if (sp > 0) h += buffChip("speed", "swift", sp);
+  if (af > 0) h += buffChip("antifire", "ward", af);
+  if (_buffHtml !== h) { _buffHtml = h; _buffEl.innerHTML = h; }
+}
+// slow device -> drop the heavier lighting effects (cast shadows, clouds, particles) for this session:
+// trips when most frames in a 120-frame window take over 32 ms (~30 fps), ignoring load-in and background tabs
+let _slowN = 0, _frameN = 0, _liteFx = false;
+function watchFrameRate(ms, now) {
+  if (_liteFx || now < 6000 || ms > 500) return;
+  if (ms > 32) _slowN++;
+  if (++_frameN < 120) return;
+  if (_slowN > 80) { _liteFx = true; setAtmosphere({ heavy: false }); }
+  _slowN = _frameN = 0;
 }
 function loop(now) {
+  watchFrameRate(now - last, now);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (started && !connLost) { update(dt); } // freeze the world while reconnecting (online-only)
@@ -1952,10 +1994,16 @@ const elHint = document.getElementById("hint");
 const hotbarEl = document.getElementById("hotbar");
 const elHealthFill = document.getElementById("health-fill");
 const elHealthTxt = document.getElementById("health-txt");
-function updateHealth() {
+const elHealth = document.getElementById("health");
+let _hpKey = "";
+function updateHealth() { // called every frame — touches the DOM only when the numbers change
+  const key = player.health + "/" + player.maxHealth;
+  if (key === _hpKey) return;
+  _hpKey = key;
   const pct = Math.max(0, Math.min(100, (player.health / player.maxHealth) * 100));
   elHealthFill.style.width = pct + "%";
-  elHealthTxt.textContent = Math.ceil(player.health);
+  elHealthTxt.textContent = `${Math.ceil(player.health)}/${Math.ceil(player.maxHealth)}`;
+  elHealth.classList.toggle("low", pct <= 30);
 }
 // energy system removed — actions no longer cost energy
 const _energyHud = document.getElementById("energy");
@@ -1963,12 +2011,13 @@ if (_energyHud) _energyHud.style.display = "none";
 function updateEnergy() {}
 function spendEnergy() {}
 
+let _cashShown = null;
 function updateHud() {
   elDay.textContent = ""; // day NUMBER hidden (it was client-local flavour; crops grow on the server's real-time clock and dailies roll silently off env.day)
   const hh = Math.floor(env.timeMin / 60), mm = Math.floor(env.timeMin % 60);
   elTime.textContent = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
   elSeason.textContent = env.season;
-  elCash.innerHTML = `<img class="coin-ico" src="${coinGraphic(inv.money)}" alt="">${fmtGold(inv.money)}`;
+  if (_cashShown !== inv.money) { _cashShown = inv.money; elCash.innerHTML = `<img class="coin-ico" src="${coinGraphic(inv.money)}" alt="">${fmtGold(inv.money)}`; } // rebuilt only when the purse changes
   if (player.badges && !player.badges.tycoon && inv.money >= 5000) checkBadges(); // wealth milestone
 }
 
@@ -2057,13 +2106,12 @@ function showDeath(by) {
   let el = document.getElementById("death-msg");
   if (!el) {
     el = document.createElement("div"); el.id = "death-msg";
-    el.style.cssText = "position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(50,0,0,0.55);color:#fff;font-family:Cinzel,Georgia,serif;pointer-events:none;opacity:0;transition:opacity .35s";
-    el.innerHTML = '<div style="font-size:44px;font-weight:800;color:#ff4a4a;text-shadow:0 3px 8px #000,0 0 3px #000">You have died</div><div id="death-sub" style="font-size:17px;margin-top:12px;color:#f0d4d4;text-shadow:0 2px 4px #000"></div>';
+    el.innerHTML = '<div class="death-title">You have died</div><div id="death-sub"></div>';
     document.body.appendChild(el);
   }
   el.querySelector("#death-sub").textContent = (by ? `Slain by ${by}. ` : "") + "Your items dropped where you fell — hurry back to grab them.";
-  el.style.opacity = "1";
-  clearTimeout(el._t); el._t = setTimeout(() => { el.style.opacity = "0"; }, 3200);
+  void el.offsetWidth; el.classList.add("show");
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3200);
 }
 // prominent toast for important notices (e.g. running out of energy)
 const elToast = document.getElementById("toast");
@@ -2213,6 +2261,7 @@ function sessionToLogin() {
 }
 
 // ---- Sign-In With Ethereum (EIP-4361) over any EVM wallet (EIP-6963 discovery) ----
+let _netBusy = false; // declared BEFORE the announce listener: wallets answer eip6963:requestProvider synchronously, and checkHomeNetwork() would hit this binding's TDZ
 const eipWallets = new Map(); // rdns -> { info, provider } (MetaMask, Coinbase, Rabby, Brave, …)
 window.addEventListener("eip6963:announceProvider", (e) => { if (e.detail && e.detail.info) { eipWallets.set(e.detail.info.rdns, e.detail); renderWalletModal(); renderMobileWalletHelp(); checkHomeNetwork(); } });
 try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch { /* ignore */ }
@@ -2276,7 +2325,6 @@ async function ensureMonad(provider) {
 }
 // HOME SCREEN network guard: if a wallet is ALREADY connected but on the wrong chain while the title
 // screen is up, proactively switch/add Base for them (fresh connects are handled inside siweLogin).
-let _netBusy = false;
 async function checkHomeNetwork() {
   if (_netBusy) return;                                                 // one switch prompt at a time
   try {
@@ -2345,7 +2393,7 @@ function renderWalletPicker() {
   const list = [...eipWallets.values()];
   if (list.length <= 1) { walletListEl.innerHTML = ""; return; } // one wallet -> the button connects it directly
   const clean = (s) => String(s || "").replace(/[<>"]/g, "");
-  walletListEl.innerHTML = list.map((w) => `<button class="wallet-opt" data-rdns="${clean(w.info.rdns)}" style="display:flex;align-items:center;gap:8px;width:100%;margin:4px 0;padding:8px;background:#2a3122;border:1px solid #5a6150;border-radius:6px;color:#e8e2d0;cursor:pointer"><img src="${clean(w.info.icon)}" width="20" height="20" alt=""> ${clean(w.info.name)}</button>`).join("");
+  walletListEl.innerHTML = list.map((w) => `<button class="wallet-opt" data-rdns="${clean(w.info.rdns)}"><img src="${clean(w.info.icon)}" width="24" height="24" alt=""><span>${clean(w.info.name)}</span></button>`).join("");
   walletListEl.querySelectorAll(".wallet-opt").forEach((b) => b.addEventListener("click", () => connectAndPlay(eipWallets.get(b.dataset.rdns))));
 }
 // ---- mobile-wallet detection ----
@@ -2388,22 +2436,22 @@ function renderWalletModal() {
   if (!listEl) return;
   const list = [...eipWallets.values()];
   const clean = (s) => String(s || "").replace(/[<>"]/g, "");
-  const opt = (inner, attr) => `<button class="wallet-opt" ${attr} style="display:flex;align-items:center;gap:10px;width:100%;margin:6px 0;padding:11px 12px;background:#2a3122;border:1px solid #5a6150;border-radius:8px;color:#e8e2d0;cursor:pointer;font-family:inherit;font-size:15px;text-align:left">${inner}</button>`;
+  const opt = (inner, attr) => `<button class="wallet-opt" ${attr}>${inner}</button>`;
   if (list.length) {
-    listEl.innerHTML = list.map((w) => opt(`<img src="${clean(w.info.icon)}" width="24" height="24" alt="" style="border-radius:5px">${clean(w.info.name)}`, `data-rdns="${clean(w.info.rdns)}"`)).join("");
+    listEl.innerHTML = list.map((w) => opt(`<img src="${clean(w.info.icon)}" width="24" height="24" alt=""><span>${clean(w.info.name)}</span>`, `data-rdns="${clean(w.info.rdns)}"`)).join("");
   } else if (window.ethereum) {
     // injected provider but no EIP-6963 announcement — typical of a wallet app's in-app
     // browser on mobile (MetaMask / Coinbase / Trust internal browser). One tap connects it.
-    listEl.innerHTML = `<p style="color:#b8c0a8;font-size:13px;margin:2px 0 10px">Wallet detected in this browser.</p>` +
+    listEl.innerHTML = `<p class="wm-lead">Wallet detected in this browser.</p>` +
       opt(isMobileClient() ? "Connect this wallet" : "Connect injected wallet", `data-generic="1"`);
   } else if (isMobileClient()) {
     // regular mobile browser with no wallet: deep-link this page into a wallet app instead
-    listEl.innerHTML = `<p style="color:#b8c0a8;font-size:13px;margin:2px 0 10px">No wallet in this browser — open this page inside your wallet app to connect:</p>` +
+    listEl.innerHTML = `<p class="wm-lead">No wallet in this browser — open this page inside your wallet app to connect:</p>` +
       deepLinkHtml() +
-      `<p style="color:#8a917c;font-size:12px;margin:10px 0 0;line-height:1.55">Don't have one? Get <a href="https://metamask.io/download/" target="_blank" rel="noopener" style="color:#ffe9b0">MetaMask</a>, <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener" style="color:#ffe9b0">Coinbase Wallet</a> or <a href="https://trustwallet.com/download" target="_blank" rel="noopener" style="color:#ffe9b0">Trust</a>, then tap its button above.</p>`;
+      `<p class="wm-help">Don't have one? Get <a href="https://metamask.io/download/" target="_blank" rel="noopener">MetaMask</a>, <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener">Coinbase Wallet</a> or <a href="https://trustwallet.com/download" target="_blank" rel="noopener">Trust</a>, then tap its button above.</p>`;
   } else {
-    listEl.innerHTML = `<p style="color:#b8c0a8;font-size:13px;margin:2px 0 10px">No EVM wallet detected in this browser.</p>` +
-      `<p style="color:#8a917c;font-size:12px;margin:10px 0 0;line-height:1.55">Install <a href="https://metamask.io/download/" target="_blank" rel="noopener" style="color:#ffe9b0">MetaMask</a>, <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener" style="color:#ffe9b0">Coinbase Wallet</a> or <a href="https://rabby.io" target="_blank" rel="noopener" style="color:#ffe9b0">Rabby</a>, then reopen.</p>`;
+    listEl.innerHTML = `<p class="wm-lead">No EVM wallet detected in this browser.</p>` +
+      `<p class="wm-help">Install <a href="https://metamask.io/download/" target="_blank" rel="noopener">MetaMask</a>, <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener">Coinbase Wallet</a> or <a href="https://rabby.io" target="_blank" rel="noopener">Rabby</a>, then reopen.</p>`;
   }
   listEl.querySelectorAll(".wallet-opt").forEach((b) => b.addEventListener("click", () => { hideWalletModal(); connectAndPlay(b.dataset.generic ? null : eipWallets.get(b.dataset.rdns)); }));
 }
@@ -2448,8 +2496,8 @@ async function beginGame(name, token) {
   };
   net.onKicked = () => { // this account logged in on another world/tab/device -> this session ended
   connLost = true;
-  if (!connEl) { connEl = document.createElement("div"); connEl.style.cssText = "position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.82);color:#e8ecdd;font:600 19px Cinzel, serif;text-align:center;backdrop-filter:blur(2px)"; document.body.appendChild(connEl); }
-  connEl.innerHTML = `<div><div style="font-size:36px;margin-bottom:10px">👋</div>Logged in elsewhere<br><span style="font:400 14px Cinzel, serif;opacity:.82">This account just started a session on another world, tab or device — only one can be live at a time.</span><br><button id="conn-reload" style="margin-top:16px;padding:10px 26px;font:700 15px Cinzel, serif;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:8px;cursor:pointer">Play here instead</button></div>`;
+  if (!connEl) { connEl = document.createElement("div"); connEl.className = "m-veil"; document.body.appendChild(connEl); }
+  connEl.innerHTML = veilCard("door", "Logged in elsewhere", "This account just started a session on another world, tab or device — only one can be live at a time.", `<button id="conn-reload" class="m-primary">Play here instead</button>`);
   const rb = connEl.querySelector("#conn-reload"); if (rb) rb.onclick = () => location.reload();
   connEl.style.display = "flex";
 };
@@ -2531,7 +2579,8 @@ function dashRenderChar(canvas, appearance) {
   const pc = renderer.ctx, pd = renderer.dpr;
   renderer.ctx = g; renderer.dpr = 1;
   try {
-    renderer._player(canvas.width / 2, canvas.height - 18, 2.7, {
+    const z = canvas.height * 0.0148; // scale with the canvas so the feet land on the alcove floor
+    renderer._player(canvas.width / 2 - 2 * z, canvas.height * 0.905 - 6.3 * z, z, {
       facing: 0, moving: false, animT: 0, appearance: appearance || player.appearance,
       swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0,
     });
@@ -2554,80 +2603,46 @@ function showDashboard(name, token) {
   if (sumv(d.fish)) items.push({ ic: "🐟", n: sumv(d.fish) });
   if (sumv(d.produce)) items.push({ ic: "🌾", n: sumv(d.produce) });
   items = items.slice(0, 12);
-  const slot = (inner, dashed) => `<div class="dslot"${dashed ? ' style="border-style:dashed"' : ""}>${inner}</div>`;
-  const itemsHtml = items.length ? items.map((x) => slot(`${x.ic}<span class="ct">${x.n}</span>`)).join("") : `<div class="empty">Empty — gather some resources!</div>`;
+  const slot = (inner, dashed) => `<div class="dslot${dashed ? " none" : ""}">${inner}</div>`;
+  const itemsHtml = items.length ? items.map((x) => slot(`${x.ic}<span class="ct">${x.n}</span>`)).join("") : `<div class="empty">Nothing in your pack yet. What you gather in the valley shows up here.</div>`;
   const MICON = { horse: "🐎", stag: "🦌", boar: "🐗" };
-  const mountsHtml = (d.mount ? slot(MICON[d.mount] || "🐎") : "") + Array.from({ length: d.mount ? 6 : 7 }, () => slot("", true)).join("");
+  const mountsHtml = d.mount ? slot(MICON[d.mount] || "🐎") : slot("", true) + `<div class="empty">None tamed yet</div>`; // one mount at a time
   const newsHtml = DASH_UPDATES.map((u) => `<div class="dnews"><div class="nt">${dEsc(u.t)}</div><div class="nb">${dEsc(u.b)}</div></div>`).join("");
   let el = document.getElementById("dashboard");
   if (!el) { el = document.createElement("div"); el.id = "dashboard"; document.body.appendChild(el); }
-  el.innerHTML = `<style>
-    #dashboard{position:fixed;inset:0;z-index:80;overflow-y:auto;background:radial-gradient(130% 130% at 50% -10%,#16170f,#0c0d0b 60%);font-family:"Cinzel",Georgia,serif;color:var(--ui-text);display:block}
-    #dashboard .dwrap{max-width:1180px;margin:0 auto;padding:14px 16px 44px}
-    #dashboard .dnav{display:flex;align-items:center;gap:16px;padding:12px 18px;margin-bottom:16px;background:var(--ui-bg);border:2px solid var(--ui-edge);border-radius:10px}
-    #dashboard .logo{font-weight:800;font-size:20px;letter-spacing:3px;color:var(--accent);text-transform:uppercase}
-    #dashboard .beta{font-size:9px;background:#2a3122;border:1px solid var(--ui-edge);color:var(--ui-dim);padding:3px 7px;border-radius:6px;margin-left:7px;vertical-align:middle;letter-spacing:1px}
-    #dashboard .links{display:flex;gap:18px;margin-left:14px}
-    #dashboard .dnav a{color:var(--ui-dim);text-decoration:none;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;cursor:pointer}
-    #dashboard .dnav a.active{color:var(--ui-text)}
-    #dashboard .dnav a:hover{color:var(--accent)}
-    #dashboard .spacer{flex:1}
-    #dashboard .pill{background:linear-gradient(#3fd07a,#2fae63);color:#06351c;font-weight:800;padding:7px 14px;border-radius:20px;font-size:12px;letter-spacing:1px;white-space:nowrap}
-    #dashboard .pill.off{background:linear-gradient(#e06b5b,#c0432c);color:#fff}
-    #dashboard .panel{background:var(--ui-bg);border:2px solid var(--ui-edge);border-radius:10px;padding:15px 17px;box-shadow:0 10px 40px #000}
-    #dashboard .ph{font-size:13px;font-weight:800;letter-spacing:3px;color:var(--accent);margin-bottom:12px;text-transform:uppercase}
-    #dashboard .grid2{display:grid;grid-template-columns:minmax(300px,0.9fr) 1.1fr;gap:16px}
-    #dashboard .rcol{display:flex;flex-direction:column;gap:16px}
-    #dashboard .dslot{width:54px;height:54px;border-radius:8px;background:#14160f;border:1px solid var(--ui-edge);display:flex;align-items:center;justify-content:center;position:relative;font-size:24px}
-    #dashboard .dslot .ct{position:absolute;bottom:1px;right:4px;font-size:11px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000}
-    #dashboard .shelf{display:flex;gap:6px;flex-wrap:wrap}
-    #dashboard .empty{color:var(--ui-dim);font-size:13px;padding:8px 2px}
-    #dashboard .playbtn{display:block;width:100%;padding:14px;font-size:18px;font-weight:800;font-family:inherit;letter-spacing:1px;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:10px;cursor:pointer;box-shadow:0 4px 0 #b5601f;margin-top:16px}
-    #dashboard .playbtn:active{transform:translateY(2px);box-shadow:0 2px 0 #b5601f}
-    #dashboard .stat{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px;color:var(--ui-dim)}
-    #dashboard .stat b{color:var(--ui-text);font-weight:800}
-    #dashboard .dnews{background:#14160f;border:1px solid var(--ui-edge);border-radius:8px;padding:11px 13px;margin-bottom:9px}
-    #dashboard .dnews .nt{font-weight:800;color:var(--accent);font-size:13px;margin-bottom:3px;letter-spacing:.5px}
-    #dashboard .dnews .nb{font-size:12px;color:var(--ui-dim);line-height:1.5}
-    @media(max-width:760px){#dashboard .grid2{grid-template-columns:1fr}#dashboard .links{display:none}}
-  </style>
-  <div class="dwrap">
-    <div class="dnav">
-      <span class="logo">MYTHARUS<span class="beta">BETA</span></span>
-      <span class="links">
-        <a class="active">Dashboard</a><a data-go="news">Updates</a>
-      </span>
-      <span class="spacer"></span>
-      <span class="pill" id="dash-conn">● Online</span>
-    </div>
-    <div class="grid2">
-      <div class="panel">
-        <div class="ph">PROFILE</div>
-        <div style="display:flex;gap:16px;flex-wrap:wrap">
-          <canvas id="dash-avatar" width="150" height="186" style="background:#14160f;border:1px solid var(--ui-edge);border-radius:10px;flex:0 0 auto"></canvas>
-          <div style="flex:1;min-width:190px">
-            <div style="font-size:23px;font-weight:800;color:var(--ui-text);margin-bottom:10px;word-break:break-word">${dEsc(dashUname || (String(name).startsWith("0x") ? name.slice(0, 6) + "…" + name.slice(-4) : name))}</div>
-            ${dashUname ? "" : `<div style="margin:-4px 0 10px"><div style="font-size:12px;color:var(--ui-dim);margin-bottom:6px">Choose the name other players will see:</div><div style="display:flex;gap:6px"><input id="dash-uname" maxlength="16" placeholder="Your name" style="flex:1;background:#14160f;border:1px solid var(--ui-edge);color:var(--ui-text);border-radius:6px;padding:8px 10px;font-family:inherit;font-size:14px"><button id="dash-uname-btn" style="padding:8px 16px;font-family:inherit;font-weight:700;background:linear-gradient(#f3ab4c,#e07d2c);color:#3a2410;border:none;border-radius:6px;cursor:pointer">Claim</button></div><div id="dash-uname-err" style="color:#e06b54;font-size:12px;min-height:15px;margin-top:4px"></div></div>`}
-            <div class="stat">📊 Total Level: <b>${total}</b></div>
-            <div class="stat">⚔️ Combat Level: <b>${combat}</b></div>
-            <div class="stat">👥 Friends Online: <b id="dash-fo">0</b></div>
-            <div class="stat">🕐 Last Login: <b>${dEsc(loginStr)}</b></div>
-          </div>
+  el.innerHTML = `<div class="dwrap">
+    <header class="dnav">
+      <span class="logo d-logo">MYTHARUS <span class="d-beta">Beta</span></span>
+      <nav class="links d-links"><span aria-current="page">Dashboard</span><button type="button" data-go="news">Updates</button></nav>
+      <span class="pill d-conn" id="dash-conn">Online</span>
+    </header>
+    <main class="d-hero">
+      <div class="d-stage"><canvas id="dash-avatar" width="760" height="1000" role="img" aria-label="Your character"></canvas></div>
+      <div class="d-main">
+        <h1 class="d-name">${dEsc(dashUname || (String(name).startsWith("0x") ? name.slice(0, 6) + "…" + name.slice(-4) : name))}</h1>
+        ${dashUname ? "" : `<div class="d-claim"><label for="dash-uname">Choose the name other players will see</label><div><input id="dash-uname" class="m-input" maxlength="16" placeholder="Your name" autocomplete="off"><button id="dash-uname-btn" class="m-btn">Claim</button></div><div id="dash-uname-err" role="alert"></div></div>`}
+        <dl class="d-stats">
+          <div class="stat"><dt>Total level</dt><dd><b>${total}</b></dd></div>
+          <div class="stat"><dt>Combat level</dt><dd><b>${combat}</b></dd></div>
+          <div class="stat"><dt>Friends online</dt><dd><b id="dash-fo">0</b></dd></div>
+          <div class="stat d-last"><dt>Last login</dt><dd class="d-when"><b>${dEsc(loginStr)}</b></dd></div>
+        </dl>
+        <div class="d-go">
+          <button class="playbtn m-primary" id="dash-play">Play Now</button>
+          <div id="dash-worlds" role="group" aria-label="World">${(window.MYTHARUS_WORLDS || []).map((w) => `<button data-world="${dEsc(w.id)}" class="${w.id === net.worldId ? "on" : ""}" aria-pressed="${w.id === net.worldId}">${dEsc(w.name)}</button>`).join("")}</div>
         </div>
-        <div id="dash-worlds" style="display:flex;gap:8px;margin-top:16px">${(window.MYTHARUS_WORLDS || []).map((w) => `<button data-world="${dEsc(w.id)}" style="flex:1;padding:9px;font-family:inherit;font-weight:700;font-size:13px;letter-spacing:1px;border-radius:8px;cursor:pointer;background:${w.id === net.worldId ? "#2a3122" : "#14160f"};border:1px solid ${w.id === net.worldId ? "var(--accent)" : "var(--ui-edge)"};color:${w.id === net.worldId ? "#e8efcf" : "var(--ui-dim)"}">${dEsc(w.name)}</button>`).join("")}</div>
-        <button class="playbtn" id="dash-play" style="margin-top:10px">▶  Play Now</button>
+        <div class="d-goods">
+          <section><h2 class="ph">Gold &amp; items</h2><div class="shelf">${itemsHtml}</div></section>
+          <section><h2 class="ph">Mount</h2><div class="shelf">${mountsHtml}</div></section>
+        </div>
       </div>
-      <div class="rcol">
-        <div class="panel"><div class="ph">GOLD &amp; ITEMS</div><div class="shelf">${itemsHtml}</div></div>
-        <div class="panel"><div class="ph">MOUNTS</div><div class="shelf">${mountsHtml}</div></div>
-      </div>
-    </div>
-    <div class="panel" id="dash-news" style="margin-top:16px"><div class="ph">RECENT UPDATES</div>${newsHtml}</div>
+    </main>
+    <section id="dash-news"><h2 class="ph">Recent updates</h2><div class="d-news">${newsHtml}</div></section>
   </div>`;
   el.style.display = "block";
   dashRenderChar(el.querySelector("#dash-avatar"), appearance);
   try { const fo = (typeof friendsList !== "undefined" && Array.isArray(friendsList)) ? friendsList.filter((f) => f && f.online).length : 0; const foEl = el.querySelector("#dash-fo"); if (foEl) foEl.textContent = fo; } catch { /* ignore */ }
-  el.querySelectorAll(".dnav a[data-go]").forEach((a) => { a.onclick = () => { const t = el.querySelector("#dash-" + a.dataset.go); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }; });
+  el.querySelectorAll(".dnav [data-go]").forEach((a) => { a.onclick = () => { const t = el.querySelector("#dash-" + a.dataset.go); if (t) t.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }; });
   el.querySelectorAll("#dash-worlds [data-world]").forEach((b) => { b.onclick = () => { setWorld(b.dataset.world); showDashboard(name, token); }; }); // re-render highlights the pick
   const unameBtn = el.querySelector("#dash-uname-btn");
   if (unameBtn) unameBtn.onclick = async () => {
@@ -2649,9 +2664,9 @@ function showDashboard(name, token) {
     const ok = await beginGame(dashUname || name, token);
     if (ok) el.style.display = "none";
     else {
-      play.disabled = false; play.textContent = "▶  Play Now";
+      play.disabled = false; play.textContent = "Play Now";
       const c = el.querySelector("#dash-conn");
-      if (c) { c.textContent = "● Server unreachable"; c.style.background = "linear-gradient(#e06b5b,#c0432c)"; c.style.color = "#fff"; }
+      if (c) { c.textContent = "Server unreachable"; c.classList.add("off"); }
     }
   };
 }
@@ -2683,12 +2698,12 @@ function openLeaderboard() {
 function renderLeaderboard(rows) {
   if (!lbEl) {
     lbEl = document.createElement("div");
-    lbEl.style.cssText = "position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:60;background:rgba(20,24,18,.95);color:#e8ecdd;border:2px solid #6b5a3a;border-radius:10px;padding:14px 18px;min-width:240px;font:14px Cinzel, serif;box-shadow:0 8px 28px rgba(0,0,0,.5);cursor:pointer";
+    lbEl.className = "m-card lb";
     lbEl.addEventListener("click", () => { lbEl.style.display = "none"; });
     document.body.appendChild(lbEl);
   }
-  const list = (rows || []).map((r, i) => `<div style="display:flex;justify-content:space-between;gap:20px;padding:2px 0"><span>${i + 1}. ${escapeHtml((r.name || "?").slice(0, 14))}</span><span style="color:#f3c63a">$${r.coins | 0}</span></div>`).join("") || "<div>No players yet</div>";
-  lbEl.innerHTML = `<div style="font-weight:bold;margin-bottom:8px;color:#f3c63a">🏆 Richest Players</div>${list}<div style="margin-top:8px;opacity:.55;font-size:12px">click to close</div>`;
+  const list = (rows || []).map((r, i) => `<div class="lb-row"><i>${i + 1}</i><span>${escapeHtml((r.name || "?").slice(0, 14))}</span><b>${COIN} ${(r.coins | 0).toLocaleString()}</b></div>`).join("") || `<div class="m-empty">No players yet</div>`;
+  lbEl.innerHTML = `<h2>${mIco("trophy")}Richest players</h2>${list}<div class="lb-foot">click to close</div>`;
   lbEl.style.display = "block";
 }
 
@@ -2700,9 +2715,9 @@ let dlg = null, convo = null;
 function drawNpcPortrait(canvas, npc) { // render the ACTUAL in-game character model (same path the world uses)
   const c = canvas.getContext("2d");
   c.clearRect(0, 0, 96, 96);
-  c.fillStyle = "#20281c"; c.fillRect(0, 0, 96, 96); // mossy backdrop + soft vignette
+  c.fillStyle = "#18201b"; c.fillRect(0, 0, 96, 96); // lacquer backdrop + soft vignette
   const g = c.createRadialGradient(48, 42, 8, 48, 52, 66);
-  g.addColorStop(0, "rgba(140,160,105,.28)"); g.addColorStop(1, "rgba(0,0,0,.55)");
+  g.addColorStop(0, "rgba(217,185,101,.26)"); g.addColorStop(1, "rgba(0,0,0,.55)");
   c.fillStyle = g; c.fillRect(0, 0, 96, 96);
   const look = (npc && npc.look) || { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" };
   // RS-chathead style: FRONT-facing (dir 3 = the model's camera-facing view), zoomed so the face fills the frame
@@ -2720,16 +2735,14 @@ function drawNpcPortrait(canvas, npc) { // render the ACTUAL in-game character m
 }
 function buildDialog() {
   const el = document.createElement("div");
-  el.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(680px,94vw);z-index:70;display:none;background:linear-gradient(#2b2620,#1f1a14);border:2px solid #6b5836;border-radius:10px;box-shadow:0 12px 44px #000c, inset 0 1px 0 #ffffff14;font-family:inherit;color:#e8e2d0;user-select:none;cursor:pointer";
-  el.innerHTML = `<div style="display:flex;gap:13px;padding:13px 15px">
-    <div style="flex:0 0 auto;text-align:center">
-      <canvas width="96" height="96" style="width:92px;height:92px;background:#15170f;border:2px solid #8a6a3a;border-radius:8px;box-shadow:inset 0 2px 8px #0009"></canvas>
-    </div>
-    <div style="flex:1;min-width:0;display:flex;flex-direction:column">
-      <div class="dlg-name" style="font-weight:700;font-size:16px;color:#e8c860;letter-spacing:2px;text-transform:uppercase;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #6b5836;text-shadow:0 1px 2px #000"></div>
-      <div class="dlg-text" style="font-size:15px;line-height:1.5;flex:1;font-family:Georgia,serif"></div>
-      <div class="dlg-opts" style="display:none;flex-direction:column;gap:5px;margin-top:8px"></div>
-      <div class="dlg-foot" style="text-align:right;font-size:11px;color:#9a8f70;margin-top:7px;letter-spacing:.5px"></div>
+  el.className = "dlg";
+  el.innerHTML = `<div class="dlg-in">
+    <canvas width="96" height="96"></canvas>
+    <div class="dlg-main">
+      <div class="dlg-name"></div>
+      <div class="dlg-text"></div>
+      <div class="dlg-opts"></div>
+      <div class="dlg-foot"></div>
     </div></div>`;
   document.body.appendChild(el);
   dlg = { el, canvas: el.querySelector("canvas"), name: el.querySelector(".dlg-name"), text: el.querySelector(".dlg-text"), opts: el.querySelector(".dlg-opts"), foot: el.querySelector(".dlg-foot") };
@@ -2749,10 +2762,7 @@ function renderDialog() {
     dlg.opts.innerHTML = "";
     convo.options.forEach((o, i) => {
       const b = document.createElement("div"); b.className = "dlg-opt";
-      b.innerHTML = `<span style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;background:#3a3326;border:1px solid #6a5a38;border-radius:4px;font-size:11px;color:#e8c860;margin-right:8px">${i + 1}</span>${o.label}`;
-      b.style.cssText = "padding:7px 10px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid transparent;font-size:14px;font-family:Georgia,serif;transition:background .1s,border-color .1s";
-      b.onmouseenter = () => { b.style.background = "rgba(232,200,96,.14)"; b.style.borderColor = "#8a6a3a"; };
-      b.onmouseleave = () => { b.style.background = "rgba(255,255,255,.05)"; b.style.borderColor = "transparent"; };
+      b.innerHTML = `<i>${i + 1}</i><span>${o.label}</span>`;
       b.onclick = (e) => { e.stopPropagation(); playSfx("door"); selectOption(o); };
       dlg.opts.appendChild(b);
     });
@@ -2917,7 +2927,7 @@ function renderInventory() {
   const chip = (emoji, t) => `<span style="background:${GC[t - 1] || '#8a7a5a'};border-radius:4px;padding:0 2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)">${emoji}</span>`;
   const cell = (ico, name, qty, kind, id) => {
     let html = invItem(ico, name, qty, kind, id);
-    { const sv = bagSellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', `data-sell="1" title="Sell ${name} for 🪙${sv}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">$${sv}</div></div>`; } } // store open: mark sellable items + show price (badge + hover tooltip)
+    { const sv = bagSellValue(kind, id); if (sv > 0) { html = html.replace('class="inv-item bag', `data-sell="1" title="Sell ${name} for 🪙${sv}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">${COIN}${sv}</div></div>`; } } // store open: mark sellable items + show price (badge + hover tooltip)
     if (invCookMode && (kind === "fish" || (kind === "material" && id === "meat"))) { html = html.replace('class="inv-item bag', `title="Cook ${name}" class="inv-item bag selling`); html = html.slice(0, html.lastIndexOf("</div>")) + `<div class="ii-sell">COOK</div></div>`; } // fire tapped: mark the raw stacks (tap = cook one, the normal path)
     return { key: kind + ":" + id, html };
   };
@@ -2926,12 +2936,12 @@ function renderInventory() {
   for (const id of ["axe", "rod", "hoe", "can"]) if (player.tools[id] && !hotbarSlots.includes(id)) // picks are per-tier (below); hide a tool that's already on the hotbar
     stacks.push({ key: "tool:" + id, html: `<div class="inv-item bag clickable${invPick === id ? " picked" : ""}" draggable="true" data-tool="${id}" data-key="tool:${id}" data-name="${TOOL_NM[id]}" title="${TOOL_NM[id]}"><div class="ii-ico"><img src="${TOOL_ICONS[id] || ""}" width="28" height="28" style="border-radius:5px"></div></div>` });
   // ---- worn-equipment slots (RuneScape-style): the equipped weapon + armor; tap a filled slot to unequip ----
-  const eqSlot = (kind, label, tier, arr, emoji) => {
+  const eqSlot = (kind, label, tier, arr) => {
     const g = tier > 0 && arr[tier - 1];
-    const eqIco = g ? gearIco(kind, tier) : `<span class="eq-ph">${emoji}</span>`;
+    const eqIco = g ? gearIco(kind, tier) : `<span class="eq-ph">${mIco(kind)}</span>`;
     return `<div class="eq-slot${g ? " filled clickable" : ""}"${g ? ` data-kind="${kind}" data-id="${tier}" role="button" title="${arr[tier - 1].name} — tap to unequip"` : ` title="Empty ${label} slot — tap a ${label} in your pack to wear it"`}><div class="eq-ico">${eqIco}</div></div>`;
   };
-  const equipHtml = `<div class="inv-section-title">Armour</div><div class="equip-slots">${eqSlot("helmet", "helmet", player.helmetTier, HELMETS, "⛑️")}${eqSlot("body", "chestplate", player.bodyTier, BODIES, "🛡️")}${eqSlot("legs", "leggings", player.legsTier, LEGS, "👖")}</div>`; // weapons are wielded from the hotbar now, not an equip slot
+  const equipHtml = `<div class="inv-section-title">Armour</div><div class="equip-slots">${eqSlot("helmet", "helmet", player.helmetTier, HELMETS)}${eqSlot("body", "chestplate", player.bodyTier, BODIES)}${eqSlot("legs", "leggings", player.legsTier, LEGS)}</div>`; // weapons are wielded from the hotbar now, not an equip slot
   // owned-but-not-worn gear sits in the pack (the worn tier shows in the equipment slot above); tap to equip
   for (const t of (inv.weaponsOwned || [])) if (WEAPONS[t - 1] && !hotbarSlots.includes("weapon:" + t)) stacks.push(cell(WEAPON_IMG(t), WEAPONS[t - 1].name, "", "weapon", t)); // weapons live in the hotbar; hide one already placed
   for (const t of (inv.helmetsOwned || [])) if (HELMETS[t - 1] && player.helmetTier !== t) stacks.push(cell(ARMOR_IMG("helmet", t), HELMETS[t - 1].name, "", "helmet", t));
@@ -2970,7 +2980,7 @@ function renderInventory() {
   for (const st of overflow) { let f = slots.indexOf(null); if (f < 0) { f = slots.length; slots.push(null); } slots[f] = st; }
   invSlots = slots.map((st) => st ? st.key : null);
   const grid = slots.map((st, i) => st ? st.html.replace('class="inv-item', `data-slot="${i}" class="inv-item`) : `<div class="inv-item bag empty-cell" data-slot="${i}"></div>`).join("");
-  const coinHdr = `<div style="text-align:center;font-weight:700;font-size:15px;color:#f3c63a;text-shadow:0 1px 2px #000;padding:2px 0 6px" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${coinImg(inv.money || 0)} ${fmtGold(inv.money || 0)}</div>`; // carried coins only — bank balance shows in the Bank UI, not the backpack
+  const coinHdr = `<div class="inv-purse" title="Coins — your money. Spent when you buy; bank them to keep them safe (carried coins drop on death in the wilderness).">${coinImg(inv.money || 0)} ${fmtGold(inv.money || 0)}</div>`; // carried coins only — bank balance shows in the Bank UI, not the backpack
   invBody.innerHTML = coinHdr + equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
@@ -3138,10 +3148,10 @@ const GE_ITEMS = ["bond", "wood", "stone", "coal", "iron", "gold", "flint", "ber
 let geNav = "produce", geBackCat = "produce", gePrices = {}, geSearch = "";
 let gePricesLoaded = false; // false until the first ge_prices packet — cards show "…" (loading) instead of "—" (no orders)
 const GE_CATS = [
-  { id: "produce",    label: "Produce",    ico: "🌾", type: "Crop",     match: (it) => it.startsWith("p_") },
-  { id: "materials",  label: "Materials",  ico: "⛏️", type: "Material", match: (it) => ["wood", "stone", "coal", "iron", "gold", "flint", "bond"].includes(it) },
-  { id: "provisions", label: "Provisions", ico: "🍗", type: "Food",     match: (it) => ["berry", "meat", "cookedFish", "cookedMeat"].includes(it) },
-  { id: "fish",       label: "Fish",       ico: "🐟", type: "Fish",     match: (it) => it.startsWith("f_") },
+  { id: "produce",    label: "Produce",    ico: "leaf", type: "Crop",     match: (it) => it.startsWith("p_") },
+  { id: "materials",  label: "Materials",  ico: "ore",  type: "Material", match: (it) => ["wood", "stone", "coal", "iron", "gold", "flint", "bond"].includes(it) },
+  { id: "provisions", label: "Provisions", ico: "food", type: "Food",     match: (it) => ["berry", "meat", "cookedFish", "cookedMeat"].includes(it) },
+  { id: "fish",       label: "Fish",       ico: "fish", type: "Fish",     match: (it) => it.startsWith("f_") },
 ];
 const geCatOf = (it) => (GE_CATS.find((c) => c.match(it)) || GE_CATS[0]); // which category an item belongs to
 function coinGraphic(n) { // RS-style: the pile grows with the amount (low-poly Imagen renders)
@@ -3181,10 +3191,10 @@ function geSyncTotal() { // live total = qty × price + INLINE affordability che
 function geSideBar() { // left rail: category browse + My Orders (real <button>s: keyboard-focusable, screen-reader friendly)
   return `<div class="ge-side">
     <div class="ge-sh">Browse</div>
-    ${GE_CATS.map((c) => `<button class="ge-cat${geNav === c.id ? " on" : ""}" data-nav="${c.id}"><span class="ge-ci">${c.ico}</span>${c.label}</button>`).join("")}
-    <div class="ge-sh" style="margin-top:14px">Trade</div>
-    <button class="ge-cat${geNav === "orders" ? " on" : ""}" data-nav="orders"><span class="ge-ci">📋</span>My Orders${geBoxHas() ? ` <span class="ge-badge">●</span>` : ""}</button>
-    ${(mythCfg && mythCfg.enabled) ? `<button class="ge-cat${geNav === "myth" ? " on" : ""}" data-nav="myth"><span class="ge-ci"><img src="img/ui/myth.png?v=1" alt="" style="width:18px;height:18px;vertical-align:middle"></span>MYTH Market</button>` : ""}
+    ${GE_CATS.map((c) => `<button class="ge-cat${geNav === c.id ? " on" : ""}" data-nav="${c.id}"><span class="ge-ci">${mIco(c.ico)}</span>${c.label}</button>`).join("")}
+    <div class="ge-sh">Trade</div>
+    <button class="ge-cat${geNav === "orders" ? " on" : ""}" data-nav="orders"><span class="ge-ci">${mIco("ledger")}</span>My Orders${geBoxHas() ? ` <span class="ge-badge">●</span>` : ""}</button>
+    ${(mythCfg && mythCfg.enabled) ? `<button class="ge-cat${geNav === "myth" ? " on" : ""}" data-nav="myth"><span class="ge-ci"><img src="img/ui/myth.png?v=1" alt=""></span>MYTH Market</button>` : ""}
   </div>`;
 }
 function geGridHtml(catId) { // a category's items as a card grid (icon, guide price, best buy/sell, BUY/SELL)
@@ -3207,22 +3217,22 @@ function geDetailHtml() { // an item's order book + the buy/sell offer form (was
   const b = geBook && geBook.item === geItem ? geBook : null, guide = (b && b.guide) || 0;
   const sideBtn = (s, lbl) => `<button class="mk-act${geSide === s ? " on" : ""}" data-side="${s}">${lbl}</button>`;
   const step = (a, v, lbl) => `<button class="ge-step" data-${a}="${v}">${lbl}</button>`;
-  const obRow = (label, list, col) => (list && list.length)
-    ? `<div class="mk-sub" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:2px 0"><span style="color:${col}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="Match at ${fmtGold(o.price)} each — ${geFmt(o.qty)} available" style="display:inline-flex;align-items:center;gap:3px;font-size:11px">${COIN}<b>${fmtGold(o.price)}</b><span style="opacity:.55">×${geFmt(o.qty)}</span></button>`).join("")}</div>`
-    : `<div class="mk-sub" style="margin:1px 0;opacity:.55">${label} — none yet</div>`;
-  const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub" style="opacity:.7;margin-top:3px">recently sold: ${b.trades.slice(0, 5).map((t) => COIN + geFmt(t.price)).join(", ")}</div>` : "";
+  const obRow = (label, list, cls) => (list && list.length)
+    ? `<div class="mk-sub ge-ob"><span class="${cls}">${label}</span> ${list.slice(0, 4).map((o) => `<button class="ge-step" data-p="${o.price}" title="Match at ${fmtGold(o.price)} each — ${geFmt(o.qty)} available">${COIN}<b>${fmtGold(o.price)}</b><i>×${geFmt(o.qty)}</i></button>`).join("")}</div>`
+    : `<div class="mk-sub ge-ob">${label} — none yet</div>`;
+  const lastT = (b && b.trades && b.trades.length) ? `<div class="mk-sub">recently sold: ${b.trades.slice(0, 5).map((t) => COIN + geFmt(t.price)).join(", ")}</div>` : "";
   const bookHtml = b
-    ? `<div class="ge-book"><div class="mk-sub ge-book-hd">📊 Live market — tap a price to match</div>${obRow("Sellers want", b.sells, "#e08a6a")}${obRow("Buyers offer", b.buys, "#6fd06f")}${lastT}</div>`
-    : `<div class="ge-book"><div class="mk-sub" style="opacity:.6">📊 Loading the order book…</div></div>`; // book not fetched yet ≠ empty book
+    ? `<div class="ge-book"><div class="mk-sub ge-book-hd">Live market — tap a price to match</div>${obRow("Sellers want", b.sells, "is-sell")}${obRow("Buyers offer", b.buys, "is-buy")}${lastT}</div>`
+    : `<div class="ge-book"><div class="mk-sub">Loading the order book…</div></div>`; // book not fetched yet ≠ empty book
   // bond: the MYTH market is its OWN tab (single path — the old in-detail Gold/MYTH toggle duplicated it); link across
-  const mythLink = (geItem === "bond" && mythCfg && mythCfg.enabled) ? `<button class="mk-act" data-nav="myth" style="margin-left:8px" title="Trade bonds for MYTH">${MYTH_ICO} MYTH Market ›</button>` : "";
+  const mythLink = (geItem === "bond" && mythCfg && mythCfg.enabled) ? `<button class="mk-act" data-nav="myth" title="Trade bonds for MYTH">${MYTH_ICO} MYTH Market ›</button>` : "";
   return `<div class="ge-detail">
-    <div class="ge-dhead"><button class="mk-act" data-act="back" aria-label="Back to ${geBackCat}">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b style="font-size:16px;color:var(--ui-text)">${itemMeta(geItem).name}</b><span class="mk-sub" style="margin-left:auto">guide ${guide ? COIN + geFmt(guide) : "—"}</span>${mythLink}</div>
+    <div class="ge-dhead"><button class="mk-act" data-act="back" aria-label="Back to ${geBackCat}">‹ Back</button><span class="ii-ico">${itemMeta(geItem).ico}</span><b class="ge-dname">${itemMeta(geItem).name}</b><span class="mk-sub ge-guide">guide ${guide ? COIN + geFmt(guide) : "—"}</span>${mythLink}</div>
     <div class="ge-sides">${sideBtn("buy", "Buy")}${sideBtn("sell", "Sell")}</div>
-    <div class="mk-sub" style="margin-bottom:3px">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</div>
-    <div class="ge-frow"><input id="ge-qty" type="number" min="${geSide === "sell" ? 0 : 1}" value="${geSide === "sell" ? itemCount(geItem) : 1}" style="width:74px">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
-    <div class="mk-sub" style="margin-bottom:3px">Price per item${guide ? ` · <span style="color:#f3c63a">guide ${COIN}${geFmt(guide)}</span>` : ""}</div>
-    <div class="ge-frow"><input id="ge-price" type="number" min="1" value="${guide || ""}" placeholder="price" style="width:90px">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
+    <label class="mk-sub ge-lbl" for="ge-qty">Quantity${geSide === "sell" ? ` — you have ${itemCount(geItem)}` : ""}</label>
+    <div class="ge-frow"><input id="ge-qty" type="number" min="${geSide === "sell" ? 0 : 1}" value="${geSide === "sell" ? itemCount(geItem) : 1}">${step("q", "1", "1")}${step("q", "10", "10")}${step("q", "100", "100")}${step("q", "max", "Max")}</div>
+    <label class="mk-sub ge-lbl" for="ge-price">Price per item${guide ? ` · guide ${COIN}${geFmt(guide)}` : ""}</label>
+    <div class="ge-frow"><input id="ge-price" type="number" min="1" value="${guide || ""}" placeholder="price">${step("p", "guide", "Guide")}${step("p", "-5", "−5%")}${step("p", "5", "+5%")}</div>
     ${bookHtml}
     <div id="ge-total" class="ge-total">Total: ${COIN}${(guide || 0).toLocaleString()}</div>
     <button class="mk-act ge-confirm ${geSide}" data-act="confirm">Confirm ${geSide === "buy" ? "Buy" : "Sell"} offer</button>
@@ -3235,18 +3245,18 @@ function geMineHtml() { // My Offers — coin offers + MYTH bond listings SHARE 
   for (const it of items) {
     if (it.coin) {
       const o = it.coin, pct = o.qty ? Math.round((1 - o.remaining / o.qty) * 100) : 0;
-      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta(o.item).ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:${o.side === "buy" ? "#6fd06f" : "#e08a6a"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<br><span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price}</span></div></div><div class="ge-fill" title="${pct}% filled"><i style="width:${pct}%"></i></div><button class="mk-act danger ge-x" data-act="cancel" data-id="${o.id}" aria-label="Cancel this offer">✕</button></div>`;
+      slots += `<div class="ge-slot"><div class="ge-offer"><span class="ii-ico">${itemMeta(o.item).ico}</span><div><b class="${o.side === "buy" ? "is-buy" : "is-sell"}">${o.side === "buy" ? "Buy" : "Sell"}</b> ${itemMeta(o.item).name}<span class="mk-sub">×${o.remaining}/${o.qty} @ ${COIN}${o.price}</span></div></div><div class="ge-fill" title="${pct}% filled"><i style="width:${pct}%"></i></div><button class="mk-act danger ge-x" data-act="cancel" data-id="${o.id}" aria-label="Cancel this offer">✕</button></div>`;
     } else if (it.myth) {
       const l = it.myth, price = mythUnitsToStr(l.priceUnits);
-      slots += `<div class="ge-slot"><div style="display:flex;align-items:center;gap:6px"><span class="ii-ico">${itemMeta("bond").ico}</span><div style="font-size:12px;line-height:1.3"><b style="color:#c9a0ff">${MYTH_ICO} MYTH</b> Sell ${l.qty}× Bond<br><span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? ' disabled title="A buyer is paying — can\'t cancel mid-settlement"' : ' aria-label="Cancel this listing"'}>✕</button></div>`;
+      slots += `<div class="ge-slot"><div class="ge-offer"><span class="ii-ico">${itemMeta("bond").ico}</span><div><b class="is-myth">${MYTH_ICO} MYTH</b> Sell ${l.qty}× Bond<span class="mk-sub">${price} MYTH${l.reserved ? " · selling…" : ""}</span></div></div><button class="mk-act danger ge-x" data-myth="cancel" data-id="${l.id}"${l.reserved ? ' disabled title="A buyer is paying — can\'t cancel mid-settlement"' : ' aria-label="Cancel this listing"'}>✕</button></div>`;
     }
   }
-  for (let i = items.length; i < GE_SLOTS; i++) slots += `<div class="ge-slot empty" data-act="new"><span style="font-size:20px">＋</span><span class="mk-sub">New offer</span></div>`; // show EVERY free slot as its own box (all slots visible at once)
+  for (let i = items.length; i < GE_SLOTS; i++) slots += `<div class="ge-slot empty" data-act="new"><span>＋</span><span class="mk-sub">New offer</span></div>`; // show EVERY free slot as its own box (all slots visible at once)
   const box = geMine.box || { coins: 0, items: {} };
   const chips = [];
   if ((box.coins | 0) > 0) chips.push(`<span class="ge-chip">${coinImg(box.coins)} ${fmtGold(box.coins)}</span>`);
   for (const k of Object.keys(box.items || {})) if (box.items[k] > 0) chips.push(`<span class="ge-chip"><span class="ii-ico">${itemMeta(k).ico}</span> ${box.items[k]}× ${itemMeta(k).name}</span>`);
-  return `<div class="mk-sub" style="text-align:center;margin-bottom:6px">Your offers — ${items.length}/${GE_SLOTS} slots</div>
+  return `<div class="inv-section-title">Your offers — <b>${items.length} / ${GE_SLOTS}</b></div>
     <div class="ge-slots">${slots}</div>
     <div class="inv-section-title">Collection Box</div><div class="mk-row"><div class="mk-info">${chips.length ? `<span class="ge-boxchips">${chips.join("")}</span>` : "empty"}</div>${geBoxHas() ? `<button class="mk-act" data-act="collect">Collect all</button>` : ""}</div>`;
 }
@@ -3254,7 +3264,7 @@ function renderMarket() { // Grand Exchange — browse ALL items as a grid; tap 
   refreshMarketCoins();
   const badge = document.getElementById("ge-title-badge"); if (badge) badge.classList.toggle("hidden", !geBoxHas()); // header ● — visible even when the mobile chip bar is scrolled away
   if (!net.connected) { marketBody.innerHTML = `<div class="inv-empty">Reconnecting to the server…</div>`; return; } // connection-status guard (play is paused while disconnected)
-  const main = geNav === "orders" ? geMineHtml() : geNav === "myth" ? ('<div class="inv-section-title" style="margin-top:0">Bond ⇄ MYTH</div>' + mythMarketHtml()) : geNav === "detail" ? geDetailHtml() : geGridHtml(geNav);
+  const main = geNav === "orders" ? geMineHtml() : geNav === "myth" ? ('<div class="inv-section-title">Bond ⇄ MYTH</div>' + mythMarketHtml()) : geNav === "detail" ? geDetailHtml() : geGridHtml(geNav);
   marketBody.innerHTML = `<div class="ge-wrap">${geSideBar()}<div class="ge-main">${main}</div></div>`;
   if (geNav === "detail") geSyncTotal();
   // phones: the sidebar is a horizontal chip bar — keep the ACTIVE chip scrolled into view so nav never hides
@@ -3959,31 +3969,22 @@ function renderSkills() {
   if (!SKILL_ICONS.combat) buildSkillIcons();
   let total = 0;
   // RuneScape-style grid: icon + level/99 + a thin XP bar; hover shows XP & XP-to-next
-  skillsBody.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:7px;padding:4px"; // auto-reflow: 3 cols desktop, 2 cols on phones
   const cells = SKILLS.map((s) => {
     const xp = Math.floor(player.skills[s.id].xp), l = skillLevel(xp); total += l;
     const cur = xpForLevel(l), next = xpForLevel(l + 1);
     const pct = l >= SKILL_CAP ? 100 : Math.max(3, Math.round(((xp - cur) / (next - cur)) * 100));
     const toNext = l >= SKILL_CAP ? "MAX level" : `${(next - xp).toLocaleString()} XP to level ${l + 1}`;
-    return `<div title="${s.name} · Level ${l}/${SKILL_CAP}&#10;${xp.toLocaleString()} XP&#10;${toNext}" style="display:flex;align-items:center;gap:7px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:7px 8px;cursor:default">
-      ${SKILL_ICONS[s.id] ? `<img src="${SKILL_ICONS[s.id]}" width="30" height="30" alt="${s.name}" style="flex:0 0 auto;border-radius:6px;filter:drop-shadow(0 1px 2px #000)">` : `<span style="flex:0 0 auto;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:24px">${s.ico}</span>`}
-      <span style="display:flex;flex-direction:column;line-height:1.1;flex:1;min-width:0">
-        <span style="color:#e8dcc0;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 0 #000">${s.name}</span>
-        <span style="color:#ffd24a;font-weight:700;font-size:15px;text-shadow:0 1px 0 #000;margin-top:1px">${l}<span style="color:#9a8048;font-size:11px;font-weight:600">/${SKILL_CAP}</span></span>
-        <span style="height:4px;background:#15110a;border-radius:2px;overflow:hidden;margin-top:4px"><i style="display:block;height:100%;width:${pct}%;background:linear-gradient(#7fe04a,#4fa030)"></i></span>
-      </span>
+    return `<div class="sk" title="${s.name} · Level ${l}/${SKILL_CAP}&#10;${xp.toLocaleString()} XP&#10;${toNext}">
+      ${SKILL_ICONS[s.id] ? `<img src="${SKILL_ICONS[s.id]}" width="34" height="34" alt="">` : `<span class="sk-emo">${s.ico}</span>`}
+      <span class="m-main"><span class="m-name">${s.name}</span><span class="sk-lv">${l} <small>/ ${SKILL_CAP}</small></span></span>
+      <span class="m-bar"><i style="width:${pct}%"></i></span>
     </div>`;
   }).join("");
   // prominent Combat-level banner (the RuneScape-style combo) + the deep-Wilderness gate thresholds
   const cl = combatLevel();
-  const banner = `<div style="grid-column:1/-1;display:flex;align-items:center;gap:11px;background:linear-gradient(#5a2222,#3a1414);border:2px solid #9a3a2a;border-radius:8px;padding:9px 12px;margin-bottom:1px">
-    <span style="font-size:23px;filter:drop-shadow(0 1px 1px #000)">⚔️</span>
-    <span style="display:flex;flex-direction:column;line-height:1.12;flex:0 0 auto">
-      <span style="color:#ffcaa0;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:1px;text-shadow:0 1px 0 #000">Combat Level</span>
-      <span style="color:#ffe24a;font-weight:800;font-size:23px;text-shadow:0 1px 0 #000">${cl}</span>
-    </span>
-    <span style="color:#e0c0a8;font-size:10px;line-height:1.4;text-shadow:0 1px 0 #000;margin-left:auto;text-align:right">Wilderness&nbsp;II&nbsp;·&nbsp;10<br>III&nbsp;·&nbsp;15&nbsp;&nbsp;&nbsp;IV&nbsp;·&nbsp;20</span>
-  </div>`;
+  const gate = (zone, need) => `<span>Wilderness ${zone}</span><i class="${cl >= need ? "met" : ""}">level ${need}</i>`;
+  const banner = `<div class="sk-combat">${mIco("swords")}<span><span class="m-sub">Combat level</span><b>${cl}</b></span>
+    <span class="sk-gates">${gate("II", 10)}${gate("III", 15)}${gate("IV", 20)}</span></div>`;
   skillsBody.innerHTML = banner + cells;
   skillsTotalEl.textContent = `Total Level ${total}`;
 }
@@ -4003,28 +4004,21 @@ const bestiaryTiers = (def) => (def && def.boss) ? [3, 10, 25] : [10, 50, 250];
 function renderBestiary() {
   const kills = (inv && inv.kills) || {}, claims = (inv && inv.bestiaryClaims) || {}; // defensive: fields may be absent until the server ships them
   let total = 0;
-  bestiaryBody.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:6px;max-height:62vh;overflow-y:auto";
   bestiaryBody.innerHTML = Object.keys(MOB_TYPES).map((t) => {
     const def = MOB_TYPES[t] || {};
     const n = kills[t] | 0; total += n;
     const tiers = bestiaryTiers(def), next = tiers.find((m) => n < m);
     const chips = tiers.map((m) => { // milestone pips: ✓ once claimed (or already reached, before the claim syncs)
       const done = !!claims[`${t}:${m}`] || n >= m;
-      return `<span style="font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px;border:1px solid ${done ? "#7fe04a" : "#5a4a30"};color:${done ? "#7fe04a" : "#9a8048"}">${done ? "✓" : ""}${m}</span>`;
+      return `<span class="bs-pip${done ? " done" : ""}">${done ? mIco("check") : ""}${m}</span>`;
     }).join("");
-    const swatch = `<span style="position:relative;flex:0 0 auto;width:42px;height:42px;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%, #4a3a22, #281e10);border-radius:8px;box-shadow:inset 0 0 6px rgba(0,0,0,.5)"><img src="img/mobs/${t}.png?v=78" width="40" height="40" alt="" draggable="false" style="filter:drop-shadow(0 1px 2px #000)" onerror="this.replaceWith(Object.assign(document.createElement('span'),{style:'width:14px;height:14px;border-radius:50%;background:${def.blood || "#888"}'}))"></span>`;
-    return `<div style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid ${def.boss ? "#8a5a2a" : "#6b5232"};border-radius:7px;padding:7px 10px" title="${def.label || t} — milestones pay coins + combat XP automatically">
-      ${swatch}
-      <span style="display:flex;flex-direction:column;line-height:1.2;flex:1;min-width:0">
-        <span style="color:#e8dcc0;font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 0 #000">${def.boss ? "👑 " : ""}${def.label || t}</span>
-      </span>
-      <span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:0 0 auto">
-        <span style="color:#ffd24a;font-weight:800;font-size:14px;text-shadow:0 1px 0 #000">${n}<span style="color:#9a8048;font-size:10px;font-weight:600"> kill${n === 1 ? "" : "s"}</span></span>
-        <span style="display:flex;gap:3px">${chips}</span>
-      </span>
-      ${next ? `<span style="flex:0 0 auto;color:#c9a36a;font-size:10px;text-align:right;line-height:1.25">next<br><b style="color:#ffe9b0;font-size:12px">${n}/${next}</b></span>` : `<span style="flex:0 0 auto;color:#7fe04a;font-size:11px;font-weight:700">MASTERED</span>`}
+    return `<div class="m-row${def.boss ? " boss" : ""}" title="${def.label || t} — milestones pay coins + combat XP automatically">
+      <span class="bs-pic"><img src="img/mobs/${t}.png?v=78" width="42" height="42" alt="" draggable="false" data-blood="${def.blood || "#888"}"></span>
+      <span class="m-main"><span class="m-name">${def.boss ? mIco("crown") : ""}${def.label || t}</span><span class="bs-pips">${chips}</span></span>
+      <span class="bs-num"><b>${n.toLocaleString()}</b><span class="m-sub${next ? "" : " met"}">${next ? `next at ${next}` : "Mastered"}</span></span>
     </div>`;
   }).join("");
+  bestiaryBody.querySelectorAll("img[data-blood]").forEach((im) => { im.onerror = () => { const dot = document.createElement("i"); dot.style.background = im.dataset.blood; im.replaceWith(dot); }; }); // missing portrait -> a dot in the mob's colour
   bestiaryTotalEl.textContent = `${total.toLocaleString()} kills`;
 }
 function openBestiary() { renderBestiary(); bestiaryEl.classList.remove("hidden"); }
@@ -4072,12 +4066,12 @@ function renderPrayers(force) {
     const fx = (PRAY_FX[pr.effect] || (() => ""))(pr.mag);
     const tip = unlocked ? (active ? `${pr.name} — click to deactivate` : `${pr.name} — click to activate (${pr.drain} pts/s)`) : `Requires Prayer level ${pr.level} — bury bones to train Prayer`;
     return `<div class="pray-row${active ? " active" : ""}${unlocked ? "" : " locked"}" data-pray="${pr.id}" title="${tip}">
-      <span class="pray-ico"><img src="img/prayers/${pr.id}.png?v=78" width="34" height="34" alt="" draggable="false" style="border-radius:6px;filter:drop-shadow(0 1px 2px #000)"></span>
+      <span class="pray-ico"><img src="img/prayers/${pr.id}.png?v=78" width="34" height="34" alt="" draggable="false"></span>
       <span class="pray-meta">
         <span class="pray-name">${pr.name}</span>
         <span class="pray-fx">${fx} · drains ${pr.drain}/s</span>
       </span>
-      <span class="pray-lvl">${unlocked ? (active ? "ACTIVE" : "Lv " + pr.level) : "🔒 Lv " + pr.level}</span>
+      <span class="pray-lvl">${unlocked ? (active ? "Active" : "Level " + pr.level) : mIco("lock") + "Level " + pr.level}</span>
     </div>`;
   }).join("");
 }
@@ -4133,21 +4127,18 @@ function renderFriends(list) {
     // drop malformed entries (missing/blank name) so one bad row from the server can't kill the whole menu
     const fl = friendsList.filter((f) => f && typeof f.name === "string" && f.name.length);
     friendsCount.textContent = `${fl.length}/50`;
-    if (!fl.length) { friendsBody.innerHTML = `<div style="padding:20px;text-align:center;color:#9a8048;font-size:13px">No friends yet.<br>Tap another player in the world to add them.</div>`; return; }
+    if (!fl.length) { friendsBody.innerHTML = `<div class="m-empty"><b>No friends yet</b>Tap another player in the world to add them.</div>`; return; }
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    friendsBody.style.cssText = "display:flex;flex-direction:column;gap:5px;padding:6px;max-height:60vh;overflow-y:auto";
     friendsBody.innerHTML = fl.slice().sort((a, b) => ((b.online ? 1 : 0) - (a.online ? 1 : 0)) || String(a.name).localeCompare(String(b.name))).map((f) => {
       const nm = esc(f.name); // escaped for the markup; dataset round-trips back to the real name on read
-      return `<div data-dmfriend="${nm}" title="Tap to message" style="display:flex;align-items:center;gap:9px;background:linear-gradient(#3a2c1a,#281e10);border:2px solid #6b5232;border-radius:7px;padding:8px 10px;cursor:pointer">
-      <span style="font-size:13px;pointer-events:none">${f.online ? "🟢" : "⚪"}</span>
-      <span style="flex:1;color:#e8dcc0;font-weight:700;font-size:13px;text-shadow:0 1px 0 #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${nm}</span>
-      <span style="color:${f.online ? "#7fe04a" : "#9a8048"};font-size:11px;font-weight:600;pointer-events:none">${f.online ? "online" : "offline"}</span>
-      <button data-dmfriend="${nm}" style="background:#2a4a5a;border:1px solid #3a6a7a;color:#bfe6f0;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">💬 message</button>
-      <button data-rmfriend="${nm}" style="background:#5a2a26;border:1px solid #8a3a32;color:#f0c0b8;border-radius:5px;padding:3px 8px;cursor:pointer;font-size:11px">remove</button>
+      return `<div class="m-row fr${f.online ? " on" : ""}" data-dmfriend="${nm}" title="Tap to message">
+      <span class="m-main"><span class="m-name">${nm}</span><span class="m-sub">${f.online ? "Online" : "Offline"}</span></span>
+      <button class="m-btn" data-dmfriend="${nm}">Message</button>
+      <button class="m-btn danger" data-rmfriend="${nm}">Remove</button>
     </div>`;
     }).join("");
   } catch (err) { // never leave the menu dead/unopenable because of bad data
-    try { friendsBody.innerHTML = `<div style="padding:20px;text-align:center;color:#c9a36a;font-size:13px">Couldn't load your friends list.<br>Try reopening shortly.</div>`; } catch {}
+    try { friendsBody.innerHTML = `<div class="m-empty"><b>Couldn't load your friends list</b>Try reopening shortly.</div>`; } catch {}
     console.warn("renderFriends failed:", err);
   }
 }
@@ -4170,33 +4161,33 @@ function drawWardrobePreview() {
   if (!drawWardrobePreview._hooked) { drawWardrobePreview._hooked = true; whenFaceReady(() => drawWardrobePreview()); } // redraw once the face texture loads
   const g = wardrobeCv.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, wardrobeCv.width, wardrobeCv.height);
   const pc = renderer.ctx, pd = renderer.dpr; renderer.ctx = g; renderer.dpr = 1;
-  renderer._player(wardrobeCv.width / 2, wardrobeCv.height - 16, 2.6, { facing: 0, moving: false, animT: 0, appearance: player.appearance, swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0 });
+  const z = wardrobeCv.height * 0.0148;
+  renderer._player(wardrobeCv.width / 2 - 2 * z, wardrobeCv.height * 0.905 - 6.3 * z, z, { facing: 0, moving: false, animT: 0, appearance: player.appearance, swingT: 0, swingMax: 0.3, swingTool: null, equip: null, weaponTier: 0, armorTier: 0 });
   renderer.ctx = pc; renderer.dpr = pd;
 }
-function refreshWardrobeSel() { if (wardrobeEl) wardrobeEl.querySelectorAll("button[data-key]").forEach((b) => { b.style.borderColor = player.appearance[b.dataset.key] === b.dataset.val ? "#ffd86a" : "transparent"; }); }
+function refreshWardrobeSel() { if (wardrobeEl) wardrobeEl.querySelectorAll("button[data-key]").forEach((b) => { const on = player.appearance[b.dataset.key] === b.dataset.val; b.classList.toggle("sel", on); b.setAttribute("aria-pressed", on); }); }
 function buildWardrobe() {
   if (wardrobeEl) return;
   wardrobeEl = document.createElement("div");
-  wardrobeEl.style.cssText = "position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);z-index:60;";
-  const box = document.createElement("div");
-  box.style.cssText = "background:#2a2620;border:2px solid #6a5a40;border-radius:10px;padding:14px 16px;width:88%;max-width:330px;max-height:88vh;overflow:auto;color:#eee;font-family:Cinzel,Georgia,serif;";
-  const head = document.createElement("div"); head.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;";
-  head.innerHTML = '<b style="font-size:16px">👕 Wardrobe</b>';
-  const x = document.createElement("button"); x.textContent = "✕"; x.style.cssText = "background:#5a4a30;border:none;color:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;"; x.addEventListener("click", closeWardrobe); head.appendChild(x);
+  wardrobeEl.className = "wd";
+  const box = document.createElement("div"); box.className = "inv-box";
+  const head = document.createElement("div"); head.className = "inv-head"; head.innerHTML = "<span>Wardrobe</span>";
+  const x = document.createElement("button"); x.innerHTML = mIco("close"); x.setAttribute("aria-label", "Close wardrobe"); x.addEventListener("click", closeWardrobe); head.appendChild(x);
   box.appendChild(head);
-  wardrobeCv = document.createElement("canvas"); wardrobeCv.width = 130; wardrobeCv.height = 140; wardrobeCv.style.cssText = "display:block;margin:0 auto 10px;background:#3a4a2c;border-radius:8px;"; box.appendChild(wardrobeCv);
+  const body = document.createElement("div"); body.className = "wd-body"; box.appendChild(body);
+  wardrobeCv = document.createElement("canvas"); wardrobeCv.width = 480; wardrobeCv.height = 640; wardrobeCv.className = "wd-stage"; body.appendChild(wardrobeCv);
+  const rows = document.createElement("div"); body.appendChild(rows);
   for (const key of ["skin", "hair", "shirt", "pants"]) {
-    const row = document.createElement("div"); row.style.cssText = "margin:7px 0;";
-    const lbl = document.createElement("div"); lbl.textContent = LOOK_LABELS[key]; lbl.style.cssText = "font-size:12px;color:#cbb;margin-bottom:4px;"; row.appendChild(lbl);
-    const sws = document.createElement("div"); sws.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
-    for (const val of LOOKS[key]) {
+    const row = document.createElement("div"); row.className = "wd-row";
+    const lbl = document.createElement("div"); lbl.textContent = LOOK_LABELS[key]; lbl.className = "m-sub"; row.appendChild(lbl);
+    const sws = document.createElement("div"); sws.className = "wd-sws";
+    LOOKS[key].forEach((val, i) => {
       const b = document.createElement("button"); b.dataset.key = key; b.dataset.val = val;
-      if (key === "hairStyle") { b.textContent = val; b.style.cssText = "padding:4px 8px;border-radius:6px;border:2px solid transparent;background:#4a4030;color:#fff;cursor:pointer;font-size:11px;"; }
-      else { b.style.cssText = `width:26px;height:26px;border-radius:6px;border:2px solid transparent;background:${val};cursor:pointer;`; }
+      b.className = "wd-sw"; b.style.background = val; b.setAttribute("aria-label", `${LOOK_LABELS[key]} ${i + 1}`);
       b.addEventListener("click", () => { player.appearance[key] = val; lookEdited = true; refreshWardrobeSel(); drawWardrobePreview(); if (net.connected) net.sendAppearance(player.appearance); saveGame(); });
       sws.appendChild(b);
-    }
-    row.appendChild(sws); box.appendChild(row);
+    });
+    row.appendChild(sws); rows.appendChild(row);
   }
   wardrobeEl.appendChild(box);
   wardrobeEl.addEventListener("click", (e) => { if (e.target === wardrobeEl) closeWardrobe(); });
@@ -4215,26 +4206,25 @@ function renderQuests() {
   const step = TUTORIAL[quests.tutorialStep];
   let html = `<div class="q-section">Tutorial</div>`;
   if (step) {
-    html += `<div class="q-row"><div class="q-check">▶️</div><div class="q-text">${step.desc}</div><div class="q-reward">+$${step.gold}</div></div>`;
-    html += `<div class="q-prog" style="padding-left:4px">Step ${quests.tutorialStep + 1} of ${TUTORIAL.length}</div>`;
-  } else html += `<div class="q-row done"><div class="q-check">✅</div><div class="q-text">Tutorial complete!</div></div>`;
+    html += `<div class="q-row now"><div class="q-check">${mIco("open")}</div><div class="q-text">${noEmoji(step.desc)}<div class="q-prog">Step ${quests.tutorialStep + 1} of ${TUTORIAL.length}</div></div><div class="q-reward">+${COIN}${step.gold}</div></div>`;
+  } else html += `<div class="q-row done"><div class="q-check">${mIco("check")}</div><div class="q-text">Tutorial complete!</div></div>`;
   html += `<div class="q-section">Daily Quests</div>`;
   if (quests.daily.length) for (const q of quests.daily) {
-    html += `<div class="q-row ${q.done ? "done" : ""}"><div class="q-check">${q.done ? "✅" : "⬜"}</div><div class="q-text">${q.label}</div><div class="q-prog">${Math.min(q.count, q.target)}/${q.target}</div><div class="q-reward">+$${q.gold}</div></div>`;
+    html += `<div class="q-row ${q.done ? "done" : ""}"><div class="q-check">${mIco(q.done ? "check" : "open")}</div><div class="q-text">${noEmoji(q.label)}</div><div class="q-prog">${Math.min(q.count, q.target)}/${q.target}</div><div class="q-reward">+${COIN}${q.gold}</div></div>`;
   } else html += `<div class="q-prog">New dailies each morning — sleep in your bed.</div>`;
   html += `<div class="q-section">Badges</div>`;
   for (const b of BADGES) {
     const got = !!player.badges[b.id];
     const have = b.stat === "gold" ? inv.money : (player.stats[b.stat] || 0);
-    html += `<div class="q-row ${got ? "done" : ""}"><div class="q-check">${got ? "🏆" : "🔒"}</div><div class="q-text">${b.name} — ${b.desc}</div><div class="q-prog">${got ? "earned" : Math.min(have, b.n) + "/" + b.n}</div></div>`;
+    html += `<div class="q-row ${got ? "done" : ""}"><div class="q-check">${mIco(got ? "trophy" : "lock")}</div><div class="q-text"><b>${noEmoji(b.name)}</b>${noEmoji(b.desc)}</div><div class="q-prog">${got ? "earned" : Math.min(have, b.n) + "/" + b.n}</div></div>`;
   }
   questsBody.innerHTML = html;
 }
 function updateTracker() {
   const step = TUTORIAL[quests.tutorialStep];
-  if (step) { trackerEl.innerHTML = `<div class="qt-label">Quest</div>${step.desc.split(" (")[0]}`; trackerEl.classList.remove("hidden"); return; }
+  if (step) { trackerEl.innerHTML = `<div class="qt-label">Quest</div><div class="qt-text">${step.desc.split(" (")[0]}</div>`; trackerEl.classList.remove("hidden"); return; }
   const active = quests.daily.find((q) => !q.done);
-  if (active) { trackerEl.innerHTML = `<div class="qt-label">Daily</div>${active.label} — ${Math.min(active.count, active.target)}/${active.target}`; trackerEl.classList.remove("hidden"); }
+  if (active) { trackerEl.innerHTML = `<div class="qt-label">Daily</div><div class="qt-text">${active.label} — <span class="qt-count">${Math.min(active.count, active.target)}/${active.target}</span></div>`; trackerEl.classList.remove("hidden"); }
   else trackerEl.classList.add("hidden");
 }
 function openQuests() { renderQuests(); questsEl.classList.remove("hidden"); }
@@ -4367,14 +4357,14 @@ function sellCell(s) {
 const shopChip = (label, on, attrs) => `<button class="ge-step${on ? " on" : ""}"${attrs}>${label}</button>`;
 function renderShop() {
   shopCash.innerHTML = COIN + " " + fmtGold(inv.money);
-  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
+  const dim = (s) => `<span class="m-aside">${s}</span>`;
   // ---- BUY column (wares vary by shopMode) ----
   let buyHtml;
   if (shopMode === "potions") { // Potions Master — apothecary wares (potions moved here, out of the general store)
     buyHtml =
-      `<div class="inv-section-title" style="margin-top:0">Buy — Potions${dim("tap to buy · drink from your backpack")}</div>` +
+      `<div class="inv-section-title m-title-row">Buy potions ${dim("tap to buy · drink from your backpack")}</div>` +
       `<div class="inv-grid">${shopCell("💗", "Health Potion", inv.healthPotion | 0, 90, ' data-act="buypotion" data-id="health"', inv.money < 90)}${shopCell("💨", "Speed Potion", inv.speedPotion | 0, 120, ' data-act="buypotion" data-id="speed"', inv.money < 120)}${shopCell("💪", "Strength Potion", inv.strengthPotion | 0, 120, ' data-act="buypotion" data-id="strength"', inv.money < 120)}${shopCell("❤️", "Regen Potion", inv.regenPotion | 0, 80, ' data-act="buypotion" data-id="regen"', inv.money < 80)}${shopCell("🔥", "Antifire Potion", inv.antifirePotion | 0, 80, ` data-act="buypotion" data-id="antifire" title="Craft: 2× Ember + 1× Venom + 🪙80 — halves fire damage for 60s (you have ${inv.ember | 0} ember, ${inv.venom | 0} venom)"`, inv.money < 80 || (inv.ember | 0) < 2 || (inv.venom | 0) < 1)}</div>` +
-      `<div style="text-align:center;color:var(--ui-dim);font-size:11px;padding:7px 2px 2px">🔥 Antifire is crafted: 2× Ember + 1× Venom + ${COIN}80 · halves demon &amp; dragonfire for 60s</div>`;
+      `<div class="m-aside shop-foot">Antifire is crafted: 2× Ember + 1× Venom + ${COIN}80. It halves demon &amp; dragonfire for 60s.</div>`;
   } else {
     const fLvl = lvl("farming");
     // sorted by Farming level (ties by seed price) with a corner level badge — green when plantable,
@@ -4382,16 +4372,16 @@ function renderShop() {
     const seedOrder = [...SEED_ORDER].sort((a, b) => ((CROPS[a].lvl || 1) - (CROPS[b].lvl || 1)) || (CROPS[a].seed - CROPS[b].seed));
     const buy = seedOrder.map((c) => {
       const need = CROPS[c].lvl || 1, locked = fLvl < need, cant = inv.money < CROPS[c].seed * shopBuyN;
-      return `<div class="inv-item clickable seed-cell${cant ? " cant" : ""}" data-act="buy" data-id="${c}"${locked ? ' style="opacity:.6"' : ""} title="${CROPS[c].name} seed — plant at Farming ${need}"><div class="lvl-badge${locked ? " lk" : ""}">Lv ${need}</div><div class="ii-ico">${CROP_ICO[c]}</div>${(inv.seeds[c] | 0) > 0 ? `<div class="ii-qty">${inv.seeds[c]}</div>` : ""}<div class="ii-name">${CROPS[c].name} seed</div><div class="ii-price">${COIN}${CROPS[c].seed * shopBuyN}</div></div>`;
+      return `<div class="inv-item clickable seed-cell${cant ? " cant" : ""}${locked ? " locked" : ""}" data-act="buy" data-id="${c}" title="${CROPS[c].name} seed — plant at Farming ${need}"><div class="lvl-badge${locked ? " lk" : ""}">Lv ${need}</div><div class="ii-ico">${CROP_ICO[c]}</div>${(inv.seeds[c] | 0) > 0 ? `<div class="ii-qty">${inv.seeds[c]}</div>` : ""}<div class="ii-name">${CROPS[c].name} seed</div><div class="ii-price">${COIN}${CROPS[c].seed * shopBuyN}</div></div>`;
     }).join("");
-    buyHtml = `<div class="inv-section-title" style="margin-top:0">Buy — Seeds ${shopChip("×1", shopBuyN === 1, ' data-buyn="1"')}${shopChip("×10", shopBuyN === 10, ' data-buyn="10"')}</div><div class="inv-grid">${buy}</div>`;
+    buyHtml = `<div class="inv-section-title m-title-row">Buy seeds <span class="m-chips">${shopChip("×1", shopBuyN === 1, ' data-buyn="1"')}${shopChip("×10", shopBuyN === 10, ' data-buyn="10"')}</span></div><div class="inv-grid">${buy}</div>`;
   }
   // ---- SELL column: your backpack side-by-side — tap a stack to sell ×1/×10/all of it ----
   const sellable = sellableStacks();
   const sellHtml =
-    `<div class="inv-section-title" style="margin-top:0">Your backpack — tap to sell ${shopChip("×1", shopSellN === 1, ' data-selln="1"')}${shopChip("×10", shopSellN === 10, ' data-selln="10"')}${shopChip("Stack", shopSellN === "all", ' data-selln="all"')}</div>` +
+    `<div class="inv-section-title m-title-row">Your backpack ${dim("tap to sell")}<span class="m-chips">${shopChip("×1", shopSellN === 1, ' data-selln="1"')}${shopChip("×10", shopSellN === 10, ' data-selln="10"')}${shopChip("Stack", shopSellN === "all", ' data-selln="all"')}</span></div>` +
     (sellable.length
-      ? `<div class="inv-grid shop-sell-grid">${sellable.map(sellCell).join("")}</div><div class="shop-sellall-row"><button class="shop-allbtn">💰 Sell all produce</button></div>`
+      ? `<div class="inv-grid shop-sell-grid">${sellable.map(sellCell).join("")}</div><div class="shop-sellall-row"><button class="shop-allbtn">Sell all produce</button></div>`
       : `<div class="inv-empty">Nothing to sell — harvest crops, catch fish or gather materials.</div>`);
   shopBody.innerHTML = `<div class="shop-cols"><div class="shop-col">${buyHtml}</div><div class="shop-col shop-col-sell">${sellHtml}</div></div>`;
 }
@@ -4453,19 +4443,19 @@ function armouryRow(label, kind) {
 }
 function renderTrader() {
   traderCash.innerHTML = COIN + " " + fmtGold(inv.money);
-  const dim = (s) => `&nbsp;<span style="color:var(--ui-dim);font-size:10px">${s}</span>`;
+  const dim = (s) => `<span class="m-aside">${s}</span>`;
   // ---- your OWNED gear, side by side — tap to sell at half price (two-tap confirm) ----
   const mine = [];
   for (const kind of Object.keys(GEAR_KINDS)) for (const tier of ownedList(kind)) {
     const item = gearTable(kind)[tier - 1]; if (!item) continue;
     const eq = equippedTier(kind) === tier;
-    mine.push(`<button class="ar-cell" data-sellkind="${kind}" data-sellidx="${tier - 1}" title="Sell ${item.name} for ${Math.floor(item.price * 0.5)} coins">${gearIco(kind, tier)}<span class="ar-m"><span class="ar-nm">${gearMat(item.name)} ${label4(kind)}${eq ? " ✓" : ""}</span><span class="ar-sub">sell ${COIN}${fmtGold(Math.floor(item.price * 0.5))}</span></span></button>`);
+    mine.push(`<button class="ar-cell" data-sellkind="${kind}" data-sellidx="${tier - 1}" title="Sell ${item.name} for ${Math.floor(item.price * 0.5)} coins">${gearIco(kind, tier)}<span class="ar-m"><span class="ar-nm">${gearMat(item.name)} ${label4(kind)}${eq ? ` <span class="ar-worn">worn</span>` : ""}</span><span class="ar-sub">sell ${COIN}${fmtGold(Math.floor(item.price * 0.5))}</span></span></button>`);
   }
   traderBody.innerHTML = `<div class="shop-cols"><div class="shop-col">` +
-    `<div class="inv-section-title" style="margin-top:0">Buy${dim("tap twice to buy · equip from your backpack")}</div>` +
+    `<div class="inv-section-title m-title-row">Buy ${dim("tap twice to buy · equip from your backpack")}</div>` +
     armouryRow("Swords", "weapon") + armouryRow("Pickaxes", "pick") + armouryRow("Helmets", "helmet") + armouryRow("Chest", "body") + armouryRow("Legs", "legs") +
     `</div><div class="shop-col shop-col-sell">` +
-    `<div class="inv-section-title" style="margin-top:0">Your backpack — tap twice to sell${dim("½ price · ✓ = worn")}</div>` +
+    `<div class="inv-section-title m-title-row">Your backpack ${dim("tap twice to sell at half price")}</div>` +
     (mine.length ? `<div class="ar-sellgrid">${mine.join("")}</div>` : `<div class="inv-empty">You don't own any gear yet.</div>`) +
     `</div></div>`;
 }
@@ -4564,19 +4554,18 @@ function renderBank() { // a full 64-slot vault grid; drag (or tap) stacks betwe
   for (let i = vaultIds.length; i < BANK_SLOTS; i++) vault += `<div class="inv-item bag bank-empty"></div>`; // always show all 64 slots (user preference: full capacity visible)
   const bp = bankBackpackIds().map((id) => bankCell(id, itemCount(id), "bag")).join("");
   const cc = inv.money || 0, bc = inv.bankCoins || 0;
-  const cbtn = (op, a) => `<button data-cop="${op}" data-cn="${a}" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">${a === "All" ? "All" : a >= 1000 ? a / 1000 + "k" : a}</button>`;
+  const cbtn = (op, a, lbl) => `<button class="ge-step" data-cop="${op}" data-cn="${a}">${lbl || (a === "All" ? "All" : a >= 1000 ? a / 1000 + "k" : a)}</button>`;
   const mchip = (v, lbl) => `<button class="ge-step${bankMoveN === v ? " on" : ""}" data-moven="${v}">${lbl}</button>`;
   const coinRow =
-    `<div style="background:rgba(40,34,22,.6);border:1px solid #5a4a2c;border-radius:8px;padding:8px 10px;margin-bottom:8px;text-align:center">` +
-    `<div style="color:#f3c63a;font-weight:700;margin-bottom:6px">${coinImg(cc)} Carried <b>${fmtGold(cc)}</b> &nbsp;·&nbsp; 🏦 Banked <b>${fmtGold(bc)}</b> <span style="color:#9fd0ff;font-size:11px;font-weight:400">(safe on death)</span></div>` +
-    `<div style="font-size:12px;color:#cbbf9c;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center;align-items:center"><span><b>Deposit</b> ${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><b>Withdraw</b> ${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span>` +
-    `<span><input id="bank-coin-n" type="number" min="1" placeholder="amount" value="${keepN}" style="width:86px;background:#14160f;border:1px solid var(--ui-edge);color:var(--ui-text);border-radius:4px;padding:3px 6px;font-family:inherit"> <button data-cop="deposit" data-cn="N" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">Deposit</button><button data-cop="withdraw" data-cn="N" style="background:#3a3326;color:#f3c63a;border:1px solid #6a5a38;border-radius:5px;padding:3px 9px;margin:0 2px;font-size:12px;font-weight:700;cursor:pointer">Withdraw</button></span></div></div>`;
+    `<div class="bank-purse"><div class="bank-bal"><span><span class="m-sub">Carried</span><b>${coinImg(cc)} ${fmtGold(cc)}</b></span><span><span class="m-sub">Banked, safe on death</span><b>${coinImg(bc)} ${fmtGold(bc)}</b></span></div>` +
+    `<div class="bank-moves"><span><span class="m-sub">Deposit</span>${cbtn("deposit", 100)}${cbtn("deposit", 1000)}${cbtn("deposit", "All")}</span><span><span class="m-sub">Withdraw</span>${cbtn("withdraw", 100)}${cbtn("withdraw", 1000)}${cbtn("withdraw", "All")}</span>` +
+    `<span><input id="bank-coin-n" type="number" min="1" placeholder="amount" aria-label="Coin amount" value="${keepN}">${cbtn("deposit", "N", "Deposit")}${cbtn("withdraw", "N", "Withdraw")}</span></div></div>`;
   bankBody.innerHTML =
-    `<div class="mk-note">Drag items between your backpack and the vault — or tap a stack to move ${mchip(1, "×1")}${mchip(10, "×10")}${mchip(100, "×100")}${mchip("all", "All")}. Saved server-side.</div>` +
     coinRow +
+    `<div class="bank-help"><span class="m-aside">Drag items between your backpack and the vault, or tap a stack to move</span><span class="m-chips">${mchip(1, "×1")}${mchip(10, "×10")}${mchip(100, "×100")}${mchip("all", "All")}</span></div>` +
     `<div class="bank-cols">` + // vault + backpack side by side (wide panel); stacks back to a column on phones
     `<div class="bank-col"><div class="inv-section-title">Vault — <b>${used} / ${BANK_SLOTS}</b></div><div class="inv-grid bank-zone" data-zone="vault">${vault}</div></div>` +
-    `<div class="bank-col bank-col-bag"><div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">— nothing to deposit —</div>'}</div></div>` +
+    `<div class="bank-col bank-col-bag"><div class="inv-section-title">Backpack</div><div class="inv-grid bank-zone" data-zone="bag">${bp || '<div class="inv-empty">Nothing to deposit</div>'}</div></div>` +
     `</div>`;
 }
 function bankMove(src, id) {
@@ -4658,19 +4647,6 @@ window.__mytharus = {
   gainXp, skillLevel, lvl, SKILLS,
   get quests() { return quests; }, rollDailies, fireQuest: (e, d) => questHook && questHook(e, d),
 };
-
-// title-screen "adventurers online" — presentation number on a time-of-day curve (90-200) with a
-// slow deterministic wobble (seeded by the clock, so a refresh doesn't jump the count)
-{
-  const el = document.getElementById("title-online-n");
-  const calc = () => {
-    const t = Date.now() / 1000, hour = (t / 3600) % 24;
-    const day = 145 + 45 * Math.sin(((hour - 4) / 24) * Math.PI * 2);            // daily curve: quiet ~4am, busy evenings
-    const wobble = 12 * Math.sin(t / 700) + 7 * Math.sin(t / 173 + 2.1);         // slow drift, ±19
-    return Math.max(90, Math.min(200, Math.round(day + wobble)));
-  };
-  if (el) { el.textContent = calc(); setInterval(() => { el.textContent = calc(); }, 45000); }
-}
 
 // remembered session -> skip the login screen entirely (but require a live connection)
 {

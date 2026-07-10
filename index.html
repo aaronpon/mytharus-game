@@ -40,51 +40,72 @@
      "offers":{"@type":"Offer","price":"0","priceCurrency":"USD","availability":"https://schema.org/InStock"}},
     {"@type":"WebSite","name":"Mytharus","url":"https://mytharus.com/"}]}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=134" />
-  <style>
-    /* Bestiary panel — mirrors the #skills/#quests overlay rules in css/style.css (kept inline so that file stays untouched) */
-    #bestiary { position: absolute; inset: 0; background: rgba(6, 8, 6, 0.55); display: flex; align-items: center; justify-content: center; z-index: 8; }
-    #bestiary.hidden { display: none; }
-    #bestiary-total { color: #d8c98a; font-size: 14px; }
-    #bestiary .inv-box { width: min(560px, 94vw); }
-  </style>
+  <link rel="stylesheet" href="css/style.css?v=136" />
+  <link rel="stylesheet" href="css/theme.css?v=1" />
+  <link rel="stylesheet" href="css/landing.css?v=1" />
+  <link rel="stylesheet" href="css/hud.css?v=1" />
+  <link rel="stylesheet" href="css/panels.css?v=1" />
 </head>
 <body>
   <div id="game-wrap">
     <canvas id="game"></canvas>
 
+    <!-- HUD icon set: 24-unit grid, one stroke weight (styled in css/hud.css) -->
+    <svg id="hud-icons" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="ic-heart" viewBox="0 0 24 24"><path d="M12 20.2C6.2 16 3.2 12.7 3.2 9a4.6 4.6 0 0 1 8.8-1.9A4.6 4.6 0 0 1 20.8 9c0 3.7-3 7-8.8 11.2Z"/></symbol>
+      <symbol id="ic-prayer" viewBox="0 0 24 24"><path d="M12 2.6c1.6 1.8 2.3 2.9 2.3 4a2.3 2.3 0 0 1-4.6 0c0-1.1.7-2.2 2.3-4Z"/><path d="M12 8.9v2.6M9 20.5v-9h6v9M5.5 20.5h13M5.8 4.3l1.3 1M18.2 4.3l-1.3 1"/></symbol>
+      <symbol id="ic-exchange" viewBox="0 0 24 24"><path d="M12 3.5v17M8 20.5h8M4.5 7 12 5.5 19.5 7"/><path d="M4.5 7 2 13.5h5L4.5 7ZM19.5 7 17 13.5h5L19.5 7Z"/><path d="M2 13.5a2.5 2.5 0 0 0 5 0M17 13.5a2.5 2.5 0 0 0 5 0"/></symbol>
+      <symbol id="ic-quests" viewBox="0 0 24 24"><path d="M7 4h11.5A1.5 1.5 0 0 0 17 5.5V18a2.5 2.5 0 0 1-2.5 2.5H5"/><path d="M7 4a2 2 0 0 0-2 2v2.5h3.5V6A2 2 0 0 0 7 4ZM18.5 4A1.5 1.5 0 0 1 20 5.5V8h-3M8.5 8v10A2.5 2.5 0 0 1 6 20.5 2.5 2.5 0 0 1 3.5 18v-1h5"/><path d="M11.3 10h3M11.3 13.5h3"/></symbol>
+      <symbol id="ic-skills" viewBox="0 0 24 24"><path d="M4.5 20.5v-6h4v6M10 20.5v-11h4v11M15.5 20.5v-16h4v16M2.5 20.5h19"/></symbol>
+      <symbol id="ic-bestiary" viewBox="0 0 24 24"><path d="M12 12.2c2.6 0 5 2.6 5 5 0 1.7-1.2 2.6-2.6 2.6-1 0-1.5-.4-2.4-.4s-1.4.4-2.4.4C8.2 19.8 7 18.9 7 17.2c0-2.4 2.4-5 5-5Z"/><ellipse cx="9.2" cy="6.6" rx="1.6" ry="2.3"/><ellipse cx="14.8" cy="6.6" rx="1.6" ry="2.3"/><ellipse cx="4.9" cy="11.3" rx="1.5" ry="2.1"/><ellipse cx="19.1" cy="11.3" rx="1.5" ry="2.1"/></symbol>
+      <symbol id="ic-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M2.8 19.5c0-3.6 2.7-5.8 6.2-5.8s6.2 2.2 6.2 5.8"/><path d="M15.4 4.9a3.3 3.3 0 0 1 0 6.2M17.5 14.2c2.3.7 3.7 2.6 3.7 5.3"/></symbol>
+      <symbol id="ic-wardrobe" viewBox="0 0 24 24"><path d="M8.5 4 3 7l1.8 4.5L7.5 10.5V20h9v-9.5l2.7 1L21 7l-5.5-3a3.5 3.5 0 0 1-7 0Z"/></symbol>
+      <symbol id="ic-pack" viewBox="0 0 24 24"><path d="M5.5 11a6.5 6.5 0 0 1 13 0v7.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V11Z"/><path d="M9 4.9V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v.9M8.5 20.5V15h7v5.5M8.5 10h7M12 15v2"/></symbol>
+      <symbol id="ic-leave" viewBox="0 0 24 24"><path d="M13.5 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20h7M10.5 12H20M16.5 8.5 20 12l-3.5 3.5"/></symbol>
+      <symbol id="ic-flame" viewBox="0 0 24 24"><path d="M12.5 3c.6 3.6 5.5 5.7 5.5 11a6 6 0 0 1-12 0c0-2.4 1.2-4 2.6-5.3.2 1.5.8 2.4 1.7 2.9C10 8.4 10.7 5.3 12.5 3Z"/><path d="M12 20c-1.6 0-2.5-1.1-2.5-2.5 0-1.5 1.2-2.3 2.5-3.8 1.3 1.5 2.5 2.3 2.5 3.8 0 1.4-.9 2.5-2.5 2.5Z"/></symbol>
+      <symbol id="ic-might" viewBox="0 0 24 24"><path d="M20.5 3.5 9.5 14.5M20.5 3.5 16 4.2 7.8 12.4l3.8 3.8L19.8 8l.7-4.5ZM5.5 13l5.5 5.5M7.5 16.5 3.5 20.5"/></symbol>
+      <symbol id="ic-swift" viewBox="0 0 24 24"><path d="M3 9h10.5A2.7 2.7 0 1 0 11 5.3M3 13h15a2.7 2.7 0 1 1-2.5 3.7M3 17h7.5"/></symbol>
+      <symbol id="ic-ward" viewBox="0 0 24 24"><path d="M12 3 4.5 5.8V11c0 4.7 3 8 7.5 10 4.5-2 7.5-5.3 7.5-10V5.8L12 3Z"/><path d="M12 8.5c1.9 2 2.8 3.2 2.8 4.5a2.8 2.8 0 0 1-5.6 0c0-1.3.9-2.5 2.8-4.5Z"/></symbol>
+    </svg>
+
     <!-- HUD -->
     <div id="hud">
-      <div id="clock">
-        <div id="day">Day 1</div>
-        <div id="time" style="display:none">06:00</div>
-        <div id="season">Spring</div>
-        <div id="health"><div id="health-fill"></div><span id="health-txt">100</span></div>
-        <div id="prayer" title="Prayer points — press P"><div id="prayer-fill"></div><span id="prayer-txt">0/1</span></div>
-        <div id="energy"><div id="energy-fill"></div><span id="energy-txt">100</span></div>
+      <div id="hud-left">
+        <div id="clock">
+          <div id="day">Day 1</div>
+          <div id="time" style="display:none">06:00</div>
+          <div id="season">Spring</div>
+          <div id="health" class="vital" title="Health"><svg class="ic" aria-hidden="true"><use href="#ic-heart"></use></svg><div class="vital-track"><div id="health-fill"></div></div><span id="health-txt">100</span></div>
+          <div id="prayer" class="vital" title="Prayer points — press P"><svg class="ic" aria-hidden="true"><use href="#ic-prayer"></use></svg><div class="vital-track"><div id="prayer-fill"></div></div><span id="prayer-txt">0/1</span></div>
+          <div id="energy"><div id="energy-fill"></div><span id="energy-txt">100</span></div>
+        </div>
+        <!-- active potion timers (filled by updateBuffBadge) -->
+        <div id="buffs"></div>
+        <!-- Quest tracker (current objective) -->
+        <div id="quest-tracker" class="hidden"></div>
       </div>
       <div id="hud-right">
         <div id="online" class="off">connecting…</div>
         <div id="cash">🪙 0</div>
-        <button id="market-btn" title="Grand Exchange (M)">🏪</button>
-        <button id="quests-btn" title="Quests (J)">📜</button>
-        <button id="skills-btn" title="Skills (K)">📊</button>
-        <button id="prayer-btn" title="Prayer (P)"><img src="img/skills/prayer.png?v=78" width="26" height="26" alt="Prayer" draggable="false"></button>
-        <button id="bestiary-btn" title="Bestiary (G)"><img src="img/ui/bestiary.png?v=78" width="26" height="26" alt="Bestiary" draggable="false"></button>
-        <button id="friends-btn" title="Friends (F)">👥</button>
-        <button id="wardrobe-btn" title="Customize (O)">👕</button>
-        <button id="inv-btn" title="Inventory (I)">🎒</button>
-        <button id="logout-btn" title="Log out">⎋</button>
+        <button id="market-btn" title="Grand Exchange (M)" aria-label="Grand Exchange"><svg class="ic" aria-hidden="true"><use href="#ic-exchange"></use></svg></button>
+        <button id="quests-btn" title="Quests (J)" aria-label="Quests"><svg class="ic" aria-hidden="true"><use href="#ic-quests"></use></svg></button>
+        <button id="skills-btn" title="Skills (K)" aria-label="Skills"><svg class="ic" aria-hidden="true"><use href="#ic-skills"></use></svg></button>
+        <button id="prayer-btn" title="Prayer (P)" aria-label="Prayer"><svg class="ic" aria-hidden="true"><use href="#ic-prayer"></use></svg></button>
+        <button id="bestiary-btn" title="Bestiary (G)" aria-label="Bestiary"><svg class="ic" aria-hidden="true"><use href="#ic-bestiary"></use></svg></button>
+        <button id="friends-btn" title="Friends (F)" aria-label="Friends"><svg class="ic" aria-hidden="true"><use href="#ic-friends"></use></svg></button>
+        <button id="wardrobe-btn" title="Customize (O)" aria-label="Customize"><svg class="ic" aria-hidden="true"><use href="#ic-wardrobe"></use></svg></button>
+        <button id="inv-btn" title="Inventory (I)" aria-label="Inventory"><svg class="ic" aria-hidden="true"><use href="#ic-pack"></use></svg></button>
+        <button id="logout-btn" title="Log out" aria-label="Log out"><svg class="ic" aria-hidden="true"><use href="#ic-leave"></use></svg></button>
       </div>
     </div>
 
     <!-- current-area name banner (top centre) -->
-    <div id="map-name" style="position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:8;pointer-events:none;font-family:Cinzel,Georgia,serif;font-weight:700;font-size:18px;color:#ffe9b0;text-shadow:0 2px 4px #000,0 0 2px #000;letter-spacing:1px;transition:opacity .4s;opacity:0"></div>
+    <div id="map-name"></div>
 
     <!-- Inventory panel -->
     <div id="inventory" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Inventory</span><button id="inv-close">✕</button></div>
+        <div class="inv-head"><span>Inventory</span><button id="inv-close" aria-label="Close inventory"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="inv-body"></div>
       </div>
     </div>
@@ -92,7 +113,7 @@
     <!-- Shop panel — ONE unified GUI: Buy (wares) + Sell (your sellable items) sections rendered into #shop-body -->
     <div id="shop" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Market</span><span id="shop-cash">🪙 0</span><button id="shop-close">✕</button></div>
+        <div class="inv-head"><span>Market</span><span id="shop-cash">🪙 0</span><button id="shop-close" aria-label="Close shop"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="shop-body"></div>
       </div>
     </div>
@@ -100,7 +121,7 @@
     <!-- Trader (armor & weapons) -->
     <div id="trader" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Armoury</span><span id="trader-cash">🪙 0</span><button id="trader-close">✕</button></div>
+        <div class="inv-head"><span>Armoury</span><span id="trader-cash">🪙 0</span><button id="trader-close" aria-label="Close armoury"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="trader-body"></div>
       </div>
     </div>
@@ -108,7 +129,7 @@
     <!-- Player marketplace (online, server-authoritative) -->
     <div id="market" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Grand Exchange <span id="ge-title-badge" class="ge-badge hidden" title="Your collection box has items">●</span></span><span id="market-coins">🪙 0</span><button id="market-close" aria-label="Close the Grand Exchange">✕</button></div>
+        <div class="inv-head"><span>Grand Exchange <span id="ge-title-badge" class="ge-badge hidden" title="Your collection box has items">●</span></span><span id="market-coins">🪙 0</span><button id="market-close" aria-label="Close the Grand Exchange"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="market-body"></div>
       </div>
     </div>
@@ -116,7 +137,7 @@
     <!-- Bank vault (deposit / withdraw items) -->
     <div id="bank" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Bank Vault</span><button id="bank-close">✕</button></div>
+        <div class="inv-head"><span>Bank Vault</span><button id="bank-close" aria-label="Close bank"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="bank-body"></div>
       </div>
     </div>
@@ -124,7 +145,7 @@
     <!-- Skills panel -->
     <div id="skills" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Skills</span><span id="skills-total"></span><button id="skills-close">✕</button></div>
+        <div class="inv-head"><span>Skills</span><span id="skills-total"></span><button id="skills-close" aria-label="Close skills"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="skills-body"></div>
       </div>
     </div>
@@ -132,7 +153,7 @@
     <!-- Prayer panel (points bar + prayer toggles — points/actives are server-authoritative) -->
     <div id="prayers" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Prayer</span><span id="prayers-lvl"></span><button id="prayers-close">✕</button></div>
+        <div class="inv-head"><span>Prayer</span><span id="prayers-lvl"></span><button id="prayers-close" aria-label="Close prayers"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="prayers-points"><div id="prayers-points-fill"></div><span id="prayers-points-txt">0 / 0</span></div>
         <div id="prayers-body"></div>
       </div>
@@ -141,7 +162,7 @@
     <!-- Bestiary panel (kill milestones — server-authoritative counts) -->
     <div id="bestiary" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Bestiary</span><span id="bestiary-total"></span><button id="bestiary-close">✕</button></div>
+        <div class="inv-head"><span>Bestiary</span><span id="bestiary-total"></span><button id="bestiary-close" aria-label="Close bestiary"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="bestiary-body"></div>
       </div>
     </div>
@@ -149,7 +170,7 @@
     <!-- Friends panel -->
     <div id="friends" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Friends</span><span id="friends-count"></span><button id="friends-close">✕</button></div>
+        <div class="inv-head"><span>Friends</span><span id="friends-count"></span><button id="friends-close" aria-label="Close friends"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="friends-body"></div>
       </div>
     </div>
@@ -157,25 +178,22 @@
     <!-- Quests panel -->
     <div id="quests" class="hidden">
       <div class="inv-box">
-        <div class="inv-head"><span>Quests</span><button id="quests-close">✕</button></div>
+        <div class="inv-head"><span>Quests</span><button id="quests-close" aria-label="Close quests"><svg class="mi" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
         <div id="quests-body"></div>
       </div>
     </div>
-
-    <!-- Quest tracker (current objective) -->
-    <div id="quest-tracker" class="hidden"></div>
 
     <!-- Hotbar -->
     <div id="hotbar"></div>
 
     <!-- On-screen touch controls (mobile only) -->
     <div id="touch-zoom">
-      <button id="tz-out" class="tbtn">&minus;</button>
-      <button id="tz-in" class="tbtn">+</button>
+      <button id="tz-out" class="tbtn" aria-label="Zoom out">&minus;</button>
+      <button id="tz-in" class="tbtn" aria-label="Zoom in">+</button>
     </div>
     <div id="touch-actions">
       <button id="t-buy" class="tbtn round hidden">Buy</button>
-      <button id="t-fire" class="tbtn round">🔥</button>
+      <button id="t-fire" class="tbtn round" title="Build a campfire" aria-label="Build a campfire"><svg class="ic" aria-hidden="true"><use href="#ic-flame"></use></svg></button>
       <button id="t-action" class="tbtn round">Use</button>
     </div>
 
@@ -186,67 +204,101 @@
     <!-- Chat (multiplayer) -->
     <div id="chat" class="hidden">
       <div id="chat-log"></div>
-      <input id="chat-input" maxlength="140" placeholder="Press Enter to chat…" autocomplete="off" />
+      <input id="chat-input" maxlength="140" placeholder="Press Enter to chat…" aria-label="Chat message" autocomplete="off" />
     </div>
 
     <!-- Title / loading screen -->
     <div id="title">
-      <h1>MYTHARUS</h1>
-      <p class="tag">a quiet little valley</p>
-      <div class="title-rule" aria-hidden="true"><span>✦</span></div>
-      <p id="title-desc">Farm, fish, mine, fight and trade in a shared fantasy valley — free in your browser.</p>
-      <div id="title-online"><span class="dot"></span><b id="title-online-n">—</b>&nbsp;adventurers online</div>
-      <div id="login-note"></div>
-      <div id="login-error"></div>
-      <button id="start-btn">Connect a Wallet to Play</button>
-      <div id="wallet-list"></div>
-      <div class="controls">
-        <span><b>Desktop:</b> WASD move · 1–6 tools (shift+scroll) · scroll to zoom · click use · E interact · Space sleep</span>
-        <span><b>Mobile:</b> tap to walk · tap a tile near you to use the tool · pinch to zoom · Use button to interact</span>
-      </div>
+      <header class="hero">
+        <div class="hero-frame" aria-hidden="true"></div>
+        <p class="hero-eyebrow">Free browser MMORPG · No download</p>
+        <nav class="hero-links" aria-label="Guides"><a href="/docs/">Player guide</a><a href="/bestiary/">Bestiary</a></nav>
+        <div class="hero-main">
+          <!-- engraved wordmark: tall outer capitals, with the tagline set in the space beneath the inner letters -->
+          <div class="wordmark">
+            <h1 aria-label="Mytharus"><span class="wm-cap wm-l">M</span><span class="wm-mid">YTHARU</span><span class="wm-cap wm-r">S</span></h1>
+            <p class="tag"><span>a quiet little valley</span></p>
+          </div>
+          <p id="title-desc">Farm, fish, mine, fight and trade in a shared fantasy valley — free in your browser.</p>
+          <button id="start-btn">Connect a Wallet to Play</button>
+          <div id="wallet-list"></div>
+          <div class="hero-status" role="status">
+            <div id="login-note"></div>
+            <div id="login-error"></div>
+          </div>
+        </div>
+        <div class="controls">
+          <span class="ctl-desk"><b>Desktop</b> WASD move · 1–6 tools (shift+scroll) · scroll to zoom · click use · E interact · Space sleep</span>
+          <a class="hero-more" href="#about">What is Mytharus?<svg viewBox="0 0 12 22" width="12" height="22" aria-hidden="true"><path d="M6 0v20M1 15l5 5.5L11 15" fill="none" stroke="currentColor"/></svg></a>
+          <span class="ctl-touch"><b>Mobile</b> tap to walk · tap a tile near you to use the tool · pinch to zoom · Use button to interact</span>
+        </div>
+      </header>
       <!-- crawlable landing content (SEO): scroll below the fold; hidden with the title once in-game -->
       <section id="about">
-        <h2>What is Mytharus?</h2>
-        <p>Mytharus is a <b>free multiplayer online RPG that runs entirely in your browser</b> — nothing to download or install. Inspired by classic games like RuneScape, you start with empty pockets in a quiet valley and build your fortune however you like: work the land, fish the rivers, dig the mines, or take your sword to the wilderness. Every coin, item and level is saved server-side, and everyone plays in the same persistent world.</p>
-        <div class="about-grid">
-          <div><h3>🌾 Farming</h3><p>Till soil, plant 18 different crops from turnips to sunflowers, and harvest them for food or profit. Higher Farming levels unlock rarer seeds.</p></div>
-          <div><h3>🎣 Fishing &amp; Cooking</h3><p>Cast a line off the docks, then cook your catch over a fire — cooked food is what keeps you alive in a fight.</p></div>
-          <div><h3>⛏️ Mining &amp; Woodcutting</h3><p>Chop pine forests and dig for coal, iron and gold. Better pickaxes mine faster; ore feeds the economy.</p></div>
-          <div><h3>⚔️ Combat &amp; Defence</h3><p>Fight wolves, golems, dragons and two bosses across escalating wild zones. RuneScape-style accuracy rolls, trainable Combat and Defence skills, prayers, potions — and a PvP wilderness for the brave.</p></div>
-          <div><h3>🏪 Grand Exchange</h3><p>A fully player-run marketplace: post buy and sell offers on any resource and let the order book match you, RS-style.</p></div>
-          <div><h3>🪙 Player economy</h3><p>Sell to NPC shops or other players, bank your coins so death can't touch them, and trade rare Bonds on the open market.</p></div>
+        <div class="about-intro">
+          <h2>What is Mytharus?</h2>
+          <p>Mytharus is a <b>free multiplayer online RPG that runs entirely in your browser</b> — nothing to download or install. Inspired by classic games like RuneScape, you start with empty pockets in a quiet valley and build your fortune however you like: work the land, fish the rivers, dig the mines, or take your sword to the wilderness. Every coin, item and level is saved server-side, and everyone plays in the same persistent world.</p>
         </div>
-        <h2>Explore the valley</h2>
-        <p>Four arms stretch out from the peaceful town: the grassy <b>Greenwood</b>, the frozen <b>Frostpeak</b>, the scorching <b>Dunes</b> with their tomb-guarding Pharaoh, and the lawless <b>Wilderness</b> that ends in a fiery pit where dragons roost. Each runs deeper through ever-more-dangerous zones — the further you push, the better the loot.</p>
-        <nav class="about-links"><a href="/docs/">📖 Read the player guide</a> · <a href="/bestiary/">🐺 Browse the bestiary</a></nav>
+        <div class="about-grid">
+          <div><span class="about-art"><img src="img/skills/farming.png" width="128" height="128" alt="" loading="lazy"></span><h3>Farming</h3><p>Till soil, plant 18 different crops from turnips to sunflowers, and harvest them for food or profit. Higher Farming levels unlock rarer seeds.</p></div>
+          <div><span class="about-art"><img src="img/skills/cooking.png" width="128" height="128" alt="" loading="lazy"></span><h3>Fishing &amp; Cooking</h3><p>Cast a line off the docks, then cook your catch over a fire — cooked food is what keeps you alive in a fight.</p></div>
+          <div><span class="about-art"><img src="img/tools/pick.png" width="128" height="128" alt="" loading="lazy"></span><h3>Mining &amp; Woodcutting</h3><p>Chop pine forests and dig for coal, iron and gold. Better pickaxes mine faster; ore feeds the economy.</p></div>
+          <div><span class="about-art"><img src="img/skills/combat.png" width="128" height="128" alt="" loading="lazy"></span><h3>Combat &amp; Defence</h3><p>Fight wolves, golems, dragons and two bosses across escalating wild zones. RuneScape-style accuracy rolls, trainable Combat and Defence skills, prayers, potions — and a PvP wilderness for the brave.</p></div>
+          <div><span class="about-art"><img src="img/ui/coin.png" width="128" height="128" alt="" loading="lazy"></span><h3>Grand Exchange</h3><p>A fully player-run marketplace: post buy and sell offers on any resource and let the order book match you, RS-style.</p></div>
+          <div><span class="about-art"><img src="img/ui/coins-heap.png" width="128" height="128" alt="" loading="lazy"></span><h3>Player economy</h3><p>Sell to NPC shops or other players, bank your coins so death can't touch them, and trade rare Bonds on the open market.</p></div>
+        </div>
+        <div class="about-explore">
+          <div>
+            <h2>Explore the valley</h2>
+            <p>Four arms stretch out from the peaceful town: the grassy <b>Greenwood</b>, the frozen <b>Frostpeak</b>, the scorching <b>Dunes</b> with their tomb-guarding Pharaoh, and the lawless <b>Wilderness</b> that ends in a fiery pit where dragons roost. Each runs deeper through ever-more-dangerous zones — the further you push, the better the loot.</p>
+          </div>
+          <!-- compass chart; bearings match the world map (Wilderness N, Greenwood E, Dunes S, Frostpeak W) -->
+          <svg class="about-chart" viewBox="0 0 480 440" aria-hidden="true">
+            <g fill="none" stroke="currentColor">
+              <g opacity=".35"><circle cx="240" cy="220" r="96"/><circle cx="240" cy="220" r="90" stroke-dasharray="1 6.07"/><circle cx="240" cy="220" r="34"/></g>
+              <path opacity=".6" d="M240 116V94M240 324v22M344 220h22M136 220h-22"/>
+            </g>
+            <g fill="currentColor">
+              <path opacity=".3" d="M240 220l44-44-32 44 32 44zM240 220l-44-44 32 44-32 44z"/>
+              <path d="M240 128l10 82-10 10zM332 220l-82 10-10-10zM240 312l-10-82 10-10zM148 220l82-10 10 10z"/>
+              <path opacity=".5" d="M240 128l-10 82 10 10zM332 220l-82-10-10 10zM240 312l10-82-10-10zM148 220l82 10 10-10z"/>
+            </g>
+            <image href="img/mobs/dragon.png" x="204" y="0" width="72" height="72"/>
+            <image href="img/mobs/treant.png" x="384" y="158" width="72" height="72"/>
+            <image href="img/mobs/pharaoh.png" x="204" y="350" width="72" height="72"/>
+            <image href="img/mobs/wolf.png" x="24" y="158" width="72" height="72"/>
+            <g class="chart-names" text-anchor="middle"><text x="240" y="88">Wilderness</text><text x="420" y="250">Greenwood</text><text x="240" y="438">Dunes</text><text x="60" y="250">Frostpeak</text></g>
+          </svg>
+        </div>
+        <nav class="about-links" aria-label="Learn more"><a href="/docs/">Read the player guide</a><a href="/bestiary/">Browse the bestiary</a></nav>
       </section>
     </div>
   </div>
 
   <!-- first-join username picker (wallet accounts choose a display name once) -->
-  <div id="uname-modal" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.72); align-items:center; justify-content:center; font-family:Cinzel,Georgia,serif">
-    <div style="background:#1a1d16; border:1px solid #5a6150; border-radius:12px; padding:24px; max-width:340px; width:86%; text-align:center; color:#e8e2d0; box-shadow:0 8px 32px #000">
-      <h2 style="margin:0 0 8px; color:#ffe9b0">Choose your name</h2>
-      <p style="font-size:13px; color:#b8c0a8; margin:0 0 14px">Pick a display name — 3–16 letters, numbers or _. This is how others see you.</p>
-      <input id="uname-input" maxlength="16" placeholder="Username" autocomplete="off" style="width:100%; box-sizing:border-box; padding:9px; background:#14160f; border:1px solid #5a6150; border-radius:6px; color:#fff; font-family:inherit; font-size:15px" />
-      <div id="uname-err" style="color:#e08a6a; font-size:12px; min-height:16px; margin:6px 0"></div>
-      <button id="uname-go" style="width:100%; padding:10px; background:#2e7d32; border:1px solid #6fd06f; border-radius:6px; color:#fff; font-family:inherit; font-size:15px; cursor:pointer">Choose</button>
+  <div id="uname-modal" class="lp-modal" style="display:none">
+    <div class="lp-dialog" role="dialog" aria-labelledby="uname-title">
+      <h2 id="uname-title">Choose your name</h2>
+      <p id="uname-help">Pick a display name — 3–16 letters, numbers or _. This is how others see you.</p>
+      <input id="uname-input" maxlength="16" placeholder="Username" aria-label="Username" aria-describedby="uname-help uname-err" autocomplete="off" />
+      <div id="uname-err" role="alert"></div>
+      <button id="uname-go">Choose</button>
     </div>
   </div>
 
   <!-- wallet picker modal: lists every detected EVM wallet (EIP-6963) -->
-  <div id="wallet-modal" style="display:none; position:fixed; inset:0; z-index:62; background:rgba(0,0,0,.72); align-items:center; justify-content:center; font-family:Cinzel,Georgia,serif">
-    <div style="background:#1a1d16; border:1px solid #5a6150; border-radius:12px; padding:22px; max-width:360px; width:88%; color:#e8e2d0; box-shadow:0 8px 32px #000">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin:0 0 14px"><h2 style="margin:0; color:#ffe9b0; font-size:20px">Connect a wallet</h2><button id="wallet-modal-close" style="background:none; border:none; color:#b8c0a8; font-size:22px; cursor:pointer; line-height:1; padding:0 4px">✕</button></div>
+  <div id="wallet-modal" class="lp-modal" style="display:none">
+    <div class="lp-dialog" role="dialog" aria-labelledby="wallet-title">
+      <div class="lp-head"><h2 id="wallet-title">Connect a wallet</h2><button id="wallet-modal-close" aria-label="Close">✕</button></div>
       <div id="wallet-modal-list"></div>
-      <p style="font-size:11px; color:#8a917c; margin:14px 0 0; text-align:center">You'll sign a free message to prove ownership — on Base. No gas, no approval.</p>
+      <p class="lp-foot">You'll sign a free message to prove ownership — on Base. No gas, no approval.</p>
     </div>
   </div>
 
   <!-- per-deploy runtime config: sets window.MYTHARUS_WS (the backend URL). Must load before the game module. -->
-  <script src="js/config.js?v=4"></script>
+  <script src="js/config.js?v=8"></script>
   <!-- self-hosted multiplayer client (no external CDN at runtime) -->
   <script src="js/vendor/colyseus.js"></script>
-  <script type="module" src="js/main.js?v=289"></script>
+  <script type="module" src="js/main.js?v=291"></script>
 </body>
 </html>

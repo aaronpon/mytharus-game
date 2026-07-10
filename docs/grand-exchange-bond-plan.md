@@ -55,7 +55,7 @@ From the server-authoritative work already shipped:
   server-side** (`econ.take` on list, `give` on buy/cancel) and conserves coins. The
   "list items you don't own / cancel-dupe" exploit is already closed.
 - Coins are server-authoritative (carried `acct.coins` + `inv.bankCoins`), with a
-  death-drop model. (See `mytharus-security-mandate` memory.)
+  death-drop model.
 - Hardening already in place: HMAC token auth (secret off-git, 0600), anti-teleport
   move clamp, per-account shared object + evict-on-rejoin (no dupe), flood/rate guards,
   parameterized SQL, TLS/WSS, Colyseus bound to 127.0.0.1, debounced persistence,

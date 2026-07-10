@@ -10,7 +10,7 @@ import * as store from "./store.js"; // username lookup/set for the lobby (accou
 // Domains we accept in the SIWE message (anti-phishing: a malicious site signs for ITS own
 // domain, which we reject). Both prod URLs + localhost for dev.
 const ALLOWED_DOMAINS = new Set(
-  (process.env.MYTHARUS_DOMAINS || "game.jailmine.co.uk,jailmine.co.uk,localhost").split(",").map((s) => s.trim()).filter(Boolean)
+  (process.env.MYTHARUS_DOMAINS || "mytharus.com,www.mytharus.com,game.jailmine.co.uk,jailmine.co.uk,localhost").split(",").map((s) => s.trim()).filter(Boolean)
 );
 // Browser ORIGINS allowed to read auth responses. SECURITY: with `Access-Control-Allow-Origin: *`
 // an attacker page could fetch a nonce and READ BACK the token after phishing a signature, taking
@@ -18,13 +18,21 @@ const ALLOWED_DOMAINS = new Set(
 // response — and we reject the request outright. Same-origin/native requests send no Origin (allowed);
 // localhost is allowed for dev. Override in prod with MYTHARUS_ORIGINS.
 const ALLOWED_ORIGINS = new Set(
-  (process.env.MYTHARUS_ORIGINS || "https://jailmine.co.uk,https://game.jailmine.co.uk").split(",").map((s) => s.trim()).filter(Boolean)
+  (process.env.MYTHARUS_ORIGINS || "https://mytharus.com,https://www.mytharus.com,https://jailmine.co.uk,https://game.jailmine.co.uk").split(",").map((s) => s.trim()).filter(Boolean)
 );
 function originAllowed(origin) {
   if (!origin) return true;                       // no Origin header: same-origin GET or a non-browser client
   if (ALLOWED_ORIGINS.has(origin)) return true;
   try { const h = new URL(origin).hostname; if (h === "localhost" || h === "127.0.0.1") return true; } catch { /* malformed origin */ }
   return false;
+}
+// SIWE `domain` is the page's host INCLUDING any port (location.host), so local dev signs
+// "localhost:8080". Accept a port only on loopback; real domains must match exactly.
+function domainAllowed(domain) {
+  if (!domain) return false;
+  if (ALLOWED_DOMAINS.has(domain)) return true;
+  const m = /^(localhost|127\.0\.0\.1):\d{1,5}$/.exec(domain);
+  return !!m && ALLOWED_DOMAINS.has("localhost");
 }
 const NONCE_TTL = 5 * 60 * 1000; // 5 min
 const nonces = new Map(); // nonce -> issuedAt (single-use, expiring)
@@ -146,7 +154,7 @@ export function createAuthServer() {
           const { message, signature } = JSON.parse(body || "{}");
           const { domain, addr, nonce, exp } = parseSiwe(message);
           if (!addr || !nonce || !signature || !message) return send(req, res, 400, { ok: false, error: "Bad request" });
-          if (!ALLOWED_DOMAINS.has(domain)) return send(req, res, 401, { ok: false, error: "Untrusted domain" });
+          if (!domainAllowed(domain)) return send(req, res, 401, { ok: false, error: "Untrusted domain" });
           if (!exp) return send(req, res, 401, { ok: false, error: "Message must set an expiration" }); // SECURITY: require message-level expiry (don't rely only on the nonce TTL)
           if (Date.now() > Date.parse(exp)) return send(req, res, 401, { ok: false, error: "Message expired" });
           const issued = nonces.get(nonce);
