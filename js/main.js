@@ -2946,8 +2946,13 @@ function renderInventory() {
   invBody.innerHTML = coinHdr + equipHtml + `<div class="inv-section-title">Backpack</div><div class="inv-grid">${grid}</div>`;
 }
 // eat food for energy, or equip seeds/materials
+let lastEatAt = 0; // eat tick — mirrors the server's 1.5s econ_consume gate (food is no longer an instant HP pool)
 function eat(amount, label) { // food now restores HEALTH (energy system removed)
+  const now = performance.now();
+  if (now - lastEatAt < 1500) { flash("You're still eating…"); return false; }
   if (player.health >= player.maxHealth) { flash("You're at full health"); return false; }
+  lastEatAt = now;
+  attackCd = Math.max(attackCd, 0.6); // eating takes your action this beat — the next swing waits (matches the server)
   player.health = Math.min(player.maxHealth, player.health + amount);
   updateHealth(); playSfx("eat"); flash(`Ate ${label} (+${amount} health)`);
   return true;

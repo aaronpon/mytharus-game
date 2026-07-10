@@ -843,7 +843,10 @@ class MytharusRoom extends Room {
       const mob = key && this.state.mobs.get(key);
       if (!p || !mob || (p.inside && !(this.mapId === "volcano" || (this.world && this.world.isDeep)))) return; // "inside" houses are safe; volcano + deep maps are combat arenas
       const atkNow = Date.now(); if (p._atkAt && atkNow - p._atkAt < 450) return; p._atkAt = atkNow; // per-swing cooldown (client swings ~every 600ms; mirrors PVP_COOLDOWN — was only the 60/s flood cap)
-      const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.0) return; // must be adjacent
+      // 2.75 (was 2.0): a FLEEING mob keeps moving at full speed between the client's swing decision and
+      // this check (state-sync latency + the 0.5 knockback per hit), so chase-swings the player clearly
+      // landed were silently rejected — "damage doesn't hit them while they run". LOS still blocks walls.
+      const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.75) return; // must be adjacent (with flee/latency grace)
       if (!losClear(this.world, lp.x, lp.y, mob.x, mob.y)) return; // can't reach THROUGH a rock/tree (cover cuts both ways now)
       const myAcct = this.accts.get(client.sessionId); const maxHit = maxHitFor(myAcct ? econ.skillLvl(myAcct, "combat") : 1, p.weaponTier); // weapon base + combat-skill-level bonus
       let dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
@@ -1100,9 +1103,13 @@ class MytharusRoom extends Room {
     this.onMessage("econ_unbuild", this.onEcon((p, a, m) => { const r = BUILD_REFUND[String(m.type || "")]; return r ? econ.unbuild(a, String(m.type), r) : false; }));
     this.onMessage("econ_consume", this.onEcon((p, a, m) => { // eat one -> restore HP server-authoritatively
       const id = String(m.id || "");
+      const now = Date.now();
+      if (p._eatAt && now - p._eatAt < 1500) return false; // eat tick (RS-style): food was an instant ~1200-HP pool — one bite per 1.5s
       if (!econ.take(a, id, 1)) return false;           // must actually hold the food
       const heal = foodHealFor(id);
       if (heal > 0 && p.health > 0) p.health = Math.min(100, p.health + heal); // server owns health in combat
+      p._eatAt = now;
+      p._atkAt = now; p._pvpAt = now; // eating counts as your action this beat — the next swing waits a full cooldown
       return true;
     }));
     // pick a display username (wallet account = address; username is the human-facing name). Unique, validated.
