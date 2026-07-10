@@ -2704,15 +2704,16 @@ function drawNpcPortrait(canvas, npc) { // render the ACTUAL in-game character m
   g.addColorStop(0, "rgba(140,160,105,.28)"); g.addColorStop(1, "rgba(0,0,0,.55)");
   c.fillStyle = g; c.fillRect(0, 0, 96, 96);
   const look = (npc && npc.look) || { skin: "#caa07a", hair: "#e4ded0", hairStyle: "long", shirt: "#46597e", pants: "#3a4866" };
-  const pl = { appearance: look, moving: false, animT: 0, facing: 0, swingT: 0, swingMax: 0.3, swingTool: null, equip: { kind: "tool", tool: "hand" }, weaponTier: 0, helmetTier: 0, bodyTier: 0, legsTier: 0, pickTier: 0, mount: null };
-  const z = 2.4, cx = 48, by = 90;
+  // RS-chathead style: FRONT-facing (dir 3 = the model's camera-facing view), zoomed so the face fills the frame
+  const pl = { appearance: look, moving: false, animT: 0, facing: 0, _vdir: 3, swingT: 0, swingMax: 0.3, swingTool: null, equip: { kind: "tool", tool: "hand" }, weaponTier: 0, helmetTier: 0, bodyTier: 0, legsTier: 0, pickTier: 0, mount: null };
+  const z = 5.4, cx = 46, by = 44 + 21 * z; // head centred in the 96px frame, body cropped below it
   const old = renderer.ctx; renderer.ctx = c; // borrow the world renderer for one frame (same trick as the wardrobe preview)
   try {
     renderer._player(cx, by, z, pl);
-    if (npc && npc.beard) { // grey beard — the exact rects _npc() paints in-world (retuned for the rigged model)
+    if (npc && npc.beard) { // chin beard sized for the closeup (in-world _npc keeps its own smaller rects)
       c.fillStyle = look.hair || "#e4ded0";
-      c.fillRect(cx - 3.4 * z, by - 19 * z, 8.4 * z, 4.4 * z);
-      c.fillRect(cx - 1.8 * z, by - 14.6 * z, 5 * z, 1.8 * z);
+      c.fillRect(cx - 3.2 * z, by - 16.9 * z, 6.6 * z, 2.2 * z);
+      c.fillRect(cx - 1.6 * z, by - 14.8 * z, 3.4 * z, 1.4 * z);
     }
   } finally { renderer.ctx = old; }
 }
