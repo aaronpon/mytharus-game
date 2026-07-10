@@ -21,7 +21,26 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Mytharus — Free Browser MMORPG" />
   <meta name="twitter:description" content="A shared fantasy valley you play in your browser — farm, fish, mine, fight and trade. Free to play." />
-  <link rel="stylesheet" href="css/style.css?v=133" />
+  <meta property="og:image" content="https://mytharus.com/img/ui/og.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The low-poly valley of Mytharus — village, farms, river and mountains" />
+  <meta name="twitter:image" content="https://mytharus.com/img/ui/og.jpg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <!-- structured data (a data block — never executed, so CSP script-src doesn't apply) -->
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@graph":[
+    {"@type":"VideoGame","name":"Mytharus","url":"https://mytharus.com/",
+     "image":"https://mytharus.com/img/ui/og.jpg",
+     "description":"Mytharus is a free browser MMORPG. Level up farming, fishing, mining, combat and defence, trade on a player-run Grand Exchange, and explore a shared fantasy valley — no download.",
+     "genre":["MMORPG","Role-playing game"],"playMode":"MultiPlayer",
+     "applicationCategory":"Game","operatingSystem":"Web browser",
+     "offers":{"@type":"Offer","price":"0","priceCurrency":"USD","availability":"https://schema.org/InStock"}},
+    {"@type":"WebSite","name":"Mytharus","url":"https://mytharus.com/"}]}
+  </script>
+  <link rel="stylesheet" href="css/style.css?v=134" />
   <style>
     /* Bestiary panel — mirrors the #skills/#quests overlay rules in css/style.css (kept inline so that file stays untouched) */
     #bestiary { position: absolute; inset: 0; background: rgba(6, 8, 6, 0.55); display: flex; align-items: center; justify-content: center; z-index: 8; }
@@ -185,6 +204,22 @@
         <span><b>Desktop:</b> WASD move · 1–6 tools (shift+scroll) · scroll to zoom · click use · E interact · Space sleep</span>
         <span><b>Mobile:</b> tap to walk · tap a tile near you to use the tool · pinch to zoom · Use button to interact</span>
       </div>
+      <!-- crawlable landing content (SEO): scroll below the fold; hidden with the title once in-game -->
+      <section id="about">
+        <h2>What is Mytharus?</h2>
+        <p>Mytharus is a <b>free multiplayer online RPG that runs entirely in your browser</b> — nothing to download or install. Inspired by classic games like RuneScape, you start with empty pockets in a quiet valley and build your fortune however you like: work the land, fish the rivers, dig the mines, or take your sword to the wilderness. Every coin, item and level is saved server-side, and everyone plays in the same persistent world.</p>
+        <div class="about-grid">
+          <div><h3>🌾 Farming</h3><p>Till soil, plant 18 different crops from turnips to sunflowers, and harvest them for food or profit. Higher Farming levels unlock rarer seeds.</p></div>
+          <div><h3>🎣 Fishing &amp; Cooking</h3><p>Cast a line off the docks, then cook your catch over a fire — cooked food is what keeps you alive in a fight.</p></div>
+          <div><h3>⛏️ Mining &amp; Woodcutting</h3><p>Chop pine forests and dig for coal, iron and gold. Better pickaxes mine faster; ore feeds the economy.</p></div>
+          <div><h3>⚔️ Combat &amp; Defence</h3><p>Fight wolves, golems, dragons and two bosses across escalating wild zones. RuneScape-style accuracy rolls, trainable Combat and Defence skills, prayers, potions — and a PvP wilderness for the brave.</p></div>
+          <div><h3>🏪 Grand Exchange</h3><p>A fully player-run marketplace: post buy and sell offers on any resource and let the order book match you, RS-style.</p></div>
+          <div><h3>🪙 Player economy</h3><p>Sell to NPC shops or other players, bank your coins so death can't touch them, and trade rare Bonds on the open market.</p></div>
+        </div>
+        <h2>Explore the valley</h2>
+        <p>Four arms stretch out from the peaceful town: the grassy <b>Greenwood</b>, the frozen <b>Frostpeak</b>, the scorching <b>Dunes</b> with their tomb-guarding Pharaoh, and the lawless <b>Wilderness</b> that ends in a fiery pit where dragons roost. Each runs deeper through ever-more-dangerous zones — the further you push, the better the loot.</p>
+        <nav class="about-links"><a href="/docs/">📖 Read the player guide</a> · <a href="/bestiary/">🐺 Browse the bestiary</a></nav>
+      </section>
     </div>
   </div>
 
