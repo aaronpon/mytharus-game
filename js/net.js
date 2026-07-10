@@ -59,6 +59,12 @@ export class Net {
     const me = this.room.state.players.get(this.self);
     return me ? me.health : null;
   }
+  // scaling Hitpoints (2026-07-10): the server-computed max pool (20 at combat L1, +2/level)
+  selfMaxHealth() {
+    if (!this.connected || !this.room || !this.room.state) return null;
+    const me = this.room.state.players.get(this.self);
+    return me && me.maxHealth > 0 ? me.maxHealth : null;
+  }
   // shared server-authoritative mobs (empty while disconnected). Keyed-map -> plain array.
   serverMobs() {
     if (!this.connected || !this.room || !this.room.state || !this.room.state.mobs) return [];

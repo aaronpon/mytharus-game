@@ -22,7 +22,7 @@ export const PICKS = [{ price: 60 }, { price: 200 }, { price: 500 }]; // bronze/
 const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
 
 // ---- Skills / XP (SERVER-AUTHORITATIVE — mirrors the client's formula EXACTLY so the gate agrees) ----
-export const SKILL_IDS = ["combat", "mining", "woodcutting", "fishing", "cooking", "farming", "prayer"];
+export const SKILL_IDS = ["combat", "defence", "mining", "woodcutting", "fishing", "cooking", "farming", "prayer"]; // defence (2026-07-10): levels by BLOCKING hits in combat
 const SKILL_CAP = 99;
 // OSRS XP curve: trivial early, exponential late (L2=83, L99=13,034,431). Precomputed L1..cap. MUST match client main.js.
 const XP_TABLE = (() => { const t = [0, 0]; let s = 0; for (let i = 1; i < SKILL_CAP; i++) { s += Math.floor(i + 300 * Math.pow(2, i / 7)); t[i + 1] = Math.floor(s / 4); } return t; })();

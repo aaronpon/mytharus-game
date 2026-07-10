@@ -1,7 +1,7 @@
 import { World, CROPS, FISH, T, makeInterior, makeCaveWorld, makeVolcanoWorld, makeDeepMap, inPvpZone, pvpZoneAt, PVP_ZONES, isCrossCell, mapIdAt, mapBounds } from "./world.js?v=134";
 import { Camera, gridToWorld } from "./iso.js?v=78";
 import { Renderer, whenFaceReady } from "./render.js?v=183";
-import { Net } from "./net.js?v=129";
+import { Net } from "./net.js?v=130";
 import { LOOKS, LOOK_LABELS, DEFAULT_LOOK } from "./looks.js?v=79";
 import { MOB_TYPES } from "./mobtypes.js?v=78";
 import { PRAYERS } from "./prayers.js?v=1";
@@ -86,7 +86,7 @@ const player = {
   tools: { hand: true }, // owned tools — the rest are given by skill-teacher NPCs
   swingT: 0, swingMax: 0.3, swingTool: null, // tool-swing animation
   equip: { kind: "tool", tool: "hand" }, // what's shown in the hand (start empty-handed; tools are earned)
-  health: 100, maxHealth: 100,
+  health: 20, maxHealth: 20, // scaling Hitpoints (2026-07-10): 18 + 2×combat level, server-synced (20 at L1)
   energy: 100, maxEnergy: 100,
   weaponTier: 0, armorTier: 0, pickTier: 0, helmetTier: 0, bodyTier: 0, legsTier: 0,
   appearance: { ...DEFAULT_LOOK }, // customizable look (skin/hair/hairStyle/shirt/pants)
@@ -129,6 +129,7 @@ const weaponDmg = () => (player.weaponTier > 0 ? WEAPONS[player.weaponTier - 1].
 // ---- skills & XP ----
 const SKILLS = [
   { id: "combat", name: "Combat", ico: "⚔️" },
+  { id: "defence", name: "Defence", ico: "🛡️" }, // trains by BLOCKING hits while fighting (2026-07-10 rework)
   { id: "mining", name: "Mining", ico: "⛏️" },
   { id: "woodcutting", name: "Woodcutting", ico: "🪓" },
   { id: "fishing", name: "Fishing", ico: "🎣" },
@@ -1850,7 +1851,7 @@ function update(dt) {
   }
   for (const id of remoteSmooth.keys()) if (!seen.has(id)) remoteSmooth.delete(id);
   env.remotePlayers = others;
-  if (net.connected) { const h = net.selfHealth(); if (typeof h === "number") player.health = h; } // server owns health online
+  if (net.connected) { const h = net.selfHealth(); if (typeof h === "number") player.health = h; const mh = net.selfMaxHealth(); if (typeof mh === "number" && mh > 0) player.maxHealth = mh; } // server owns health + the scaled max online
   const zone = inside ? null : pvpZoneAt(Math.round(player.gx), Math.round(player.gy));
   env.inPvp = !!zone;
   if ((zone ? zone.name : null) !== pvpZoneName) { // crossed a PvP boundary -> warn
@@ -3417,9 +3418,10 @@ net.onMobAttack = (m) => { // a mob struck a player: lunge it + spray blood (+ f
     if (m.ranged) { for (let i = 1; i <= 5; i++) spawnParticles(s.x + dx * i / 6, s.y + dy * i / 6, m.blood || "#c0392b", 1, 6); } // ranged bite: projectile streak in the mob's blood color
     else { s.lungeT = 0.28; s.lungeMax = 0.28; s.lungeDX = dx / dl; s.lungeDY = dy / dl; }
   }
-  if (m.dmg != null && m.victim !== net.self) floatHit(m.x, m.y, m.dmg | 0); // damage over the victim (NOT me — my own hit is shown once by the local health-drop splat, so it can't trail/repeat while I run)
+  if (m.blocked) floatText(m.x, m.y, "Block", "#8fd0f0"); // the hit MISSED (defence roll won) — trains the victim's Defence
+  else if (m.dmg != null && m.victim !== net.self) floatHit(m.x, m.y, m.dmg | 0); // damage over the victim (NOT me — my own hit is shown once by the local health-drop splat, so it can't trail/repeat while I run)
   playMobSfx(m.type);                          // the mob's attack cry
-  if (m.victim && m.victim === net.self) { env.hurt = 0.5; playSfx("hurt"); }
+  if (m.victim && m.victim === net.self && !m.blocked) { env.hurt = 0.5; playSfx("hurt"); }
 };
 net.onHitSplat = (m) => { // server rolled damage on a mob -> show the splat for EVERYONE + the attacker's swing
   if (!m || m.id == null) return;
@@ -3868,6 +3870,9 @@ function drawSkillIcon(c, id) {
   const steel = "#c2c8ce", steelHi = "#e6eaee", wood = "#6b4a2c", gold = "#e0b020";
   if (id === "combat") {                 // sword
     px(11, 2, 2, 11, steel); px(11, 1, 2, 2, steelHi); px(7, 12, 10, 2, gold); px(11, 14, 2, 5, wood); px(9, 19, 6, 2, gold);
+  } else if (id === "defence") {         // kite shield: steel rim, wooden face, gold boss
+    px(6, 3, 12, 12, steel); px(7, 4, 10, 10, wood); px(8, 15, 8, 3, steel); px(9, 18, 6, 2, steel); px(10, 20, 4, 1, steelHi);
+    px(6, 3, 12, 1, steelHi); px(11, 8, 2, 2, gold);
   } else if (id === "mining") {          // pickaxe
     px(11, 9, 2, 13, wood); px(3, 6, 18, 3, steel); px(3, 6, 18, 1, steelHi); px(3, 9, 3, 2, steel); px(18, 9, 3, 2, steel);
   } else if (id === "woodcutting") {     // axe

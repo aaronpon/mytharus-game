@@ -50,10 +50,41 @@ export const BALANCE = {
   // ---- Cooking throughput: a per-cook action time. Cooking had NO cooldown at all (a free XP
   // faucet — you could cook a full inventory instantly). 1.5s/cook caps it to ~30k XP/hr. -------
   cook: { cooldownMs: 1500 },
-  // ---- Mob → player damage scalar. Mobs were hitting too hard relative to the 100 HP pool vs
-  // RuneScape; 0.5 halves incoming PvE damage. (Per-mob dmg still lives in js/mobtypes.js.) ------
-  combat: { mobDmgScale: 0.5 },
+  // ---- Mob → player damage scalar. (Per-mob dmg still lives in js/mobtypes.js.) 0.7 with the
+  // 2026-07-10 accuracy rework: misses now gate incoming damage, so landed hits should matter. ----
+  combat: { mobDmgScale: 0.7 },
+
+  // ==== 2026-07-10 combat rework: OSRS-style accuracy + Defence skill + scaling Hitpoints ========
+  // Damage resolution is now OSRS-shaped: an ACCURACY roll decides hit-or-miss (attack roll vs
+  // defence roll), then a uniform 0..maxHit damage roll on success. Armour moved from flat damage
+  // reduction INTO the defence roll (RS: armour makes you harder to hit, not softer-hit).
+  // OSRS refs: atkRoll = effLvl*(bonus+64); defRoll = (lvl+9)*(bonus+64);
+  //            hit% = atk>def ? 1-(def+2)/(2(atk+1)) : atk/(2(def+1)).
+  hp: { base: 18, perLevel: 2 },  // max HP = base + perLevel*combatLvl -> L1=20, L50=118, L99=216
+  accuracy: {
+    styleBonus: 16,        // flat effective-level bonus (OSRS's +8 base +8 style, folded into one)
+    weaponAtkBonus: 20,    // attack equipment bonus per weapon tier (fists 0 .. steel 60)
+    armorDefBonus: 150,    // defence equipment bonus at FULL armour (scaled by summed reduce/0.6)
+    mobAtkFromDmg: 2,      // a mob's attack level = its dmg * this  (wolf 14, dragon 90)
+    mobDefFromHp: 1 / 12,  // a mob's defence level = its hp * this  (chicken 1, dragon 27)
+  },
+  // Defence skill: XP ONLY for BLOCKED (missed) incoming hits, and only while actively fighting
+  // (attacked something in the last inCombatMs) — standing in a mob pit AFK trains nothing.
+  defence: { xpPerBlock: 0.3, xpCap: 20, inCombatMs: 12000 }, // xp = round(xpPerBlock * maxRoll) + 1
 };
+
+// ---- rework helpers (all tuning above; used by server/index.js + balance-preview) ----
+export const maxHpFor = (combatLvl) => BALANCE.hp.base + BALANCE.hp.perLevel * Math.max(1, Math.min(99, combatLvl | 0));
+// OSRS hit chance from the two rolls
+export function hitChance(atkRoll, defRoll) {
+  return atkRoll > defRoll ? 1 - (defRoll + 2) / (2 * (atkRoll + 1)) : atkRoll / (2 * (defRoll + 1));
+}
+export const playerAtkRoll = (combatLvl, weaponTier, boost = 0) => // `boost` = accuracy prayers (Clarity)
+  Math.round((Math.max(1, combatLvl | 0) + BALANCE.accuracy.styleBonus) * (1 + boost)) * (64 + (weaponTier | 0) * BALANCE.accuracy.weaponAtkBonus);
+export const playerDefRoll = (defLvl, armorRed, boost = 0) =>       // `armorRed` = econ.armorReduce (0..0.6); `boost` = defence prayers
+  Math.round((Math.max(1, defLvl | 0) + 9) * (1 + boost)) * (64 + Math.round((Math.min(0.6, armorRed || 0) / 0.6) * BALANCE.accuracy.armorDefBonus));
+export const mobAtkRoll = (dmg) => Math.round((dmg * BALANCE.accuracy.mobAtkFromDmg + 8) * 64);
+export const mobDefRoll = (hp) => Math.round((hp * BALANCE.accuracy.mobDefFromHp + 9) * 64);
 
 // Combat XP for a mob kill (a per-mob override in mobXp beats the xpPerHp rate).
 export function mobKillXp(type, hp) {

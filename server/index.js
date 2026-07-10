@@ -17,7 +17,7 @@ import { MOB_TYPES, BIOME_SPAWN } from "../js/mobtypes.js";
 import { PRAYERS } from "../js/prayers.js"; // shared prayer data — bit i of Player.prayers = PRAYERS[i]
 import * as econ from "./economy.js";
 import { MAP_BAKED } from "./mapdata.js"; // the committed custom map (DB-reset-proof base; live DB edits layer on top)
-import { BALANCE, mobKillXp, maxHit as balanceMaxHit } from "./balance.js"; // central tunables: mob XP, max-hit, food heals
+import { BALANCE, mobKillXp, maxHit as balanceMaxHit, maxHpFor, hitChance, playerAtkRoll, playerDefRoll, mobAtkRoll, mobDefRoll } from "./balance.js"; // central tunables: mob XP, max-hit, food heals + the 2026-07-10 accuracy/defence/HP rework
 
 const FIRE_FLINT = 1, FIRE_WOOD = 3; // campfire cost (mirrors client FIRE_COST)
 // buildable structures: cost to place, refund on pick-up (mirrors client)
@@ -510,6 +510,7 @@ defineTypes(Player, {
   inside: "boolean", // indoors vs outdoors (so we only draw co-located players)
   coins: "number",   // server-authoritative Mytharus Coins balance
   health: "number",  // server-authoritative health (for PvP)
+  maxHealth: "number", // scaling Hitpoints (2026-07-10): 20 at combat L1, +2/level (216 at L99)
   weaponTier: "uint8", // equipped gear (cosmetic sync so others see it)
   armorTier: "uint8", helmetTier: "uint8", bodyTier: "uint8", legsTier: "uint8", // armor split into 3 slots
   combatLevel: "uint8", // server-computed Combat level (econ.combatLevel) — shown next to the overhead name
@@ -610,8 +611,9 @@ const prayerBoost = (p, effect) => {
   for (let i = 0; i < PRAYERS.length; i++) if ((p.prayers & (1 << i)) && PRAYERS[i].effect === effect) s += PRAYERS[i].mag;
   return s;
 };
-// damage-TAKEN reduction from active defence + protect prayers, capped at 60% (matches the armour cap)
-const prayerReduce = (p) => Math.min(0.6, prayerBoost(p, "defence") + prayerBoost(p, "protect"));
+// damage-TAKEN reduction from PROTECT prayers only, capped 60%. "defence"-effect prayers now boost the
+// defence ROLL instead (OSRS: defence prayers raise your defence level; protect prayers reduce damage).
+const prayerReduce = (p) => Math.min(0.6, prayerBoost(p, "protect"));
 
 // ---- room ----
 class MytharusRoom extends Room {
@@ -670,6 +672,7 @@ class MytharusRoom extends Room {
       p.weaponTier = acct.inv.weaponTier | 0;
       p.helmetTier = acct.inv.helmetTier | 0; p.bodyTier = acct.inv.bodyTier | 0; p.legsTier = acct.inv.legsTier | 0;
       p.combatLevel = Math.min(255, econ.combatLevel(acct)); // re-derive after any XP grant (covers grantXp "combat")
+      p.maxHealth = maxHpFor(econ.skillLvl(acct, "combat")); if (p.health > p.maxHealth) p.health = p.maxHealth; // Hitpoints scale with the Combat skill — a level-up grows the pool live
       p.prayerMax = Math.max(1, Math.min(65535, econ.skillLvl(acct, "prayer"))); // Prayer level == max points (min 1); re-derived after any XP grant (covers bone burials levelling it live)
       if (p.prayerPoints > p.prayerMax) p.prayerPoints = p.prayerMax; // never carry more points than the (possibly re-derived) max
       markAcctDirty(acct.name, acct); // debounced flush (~1.5s); in-memory acct is the truth + the snapshot is immediate
@@ -805,7 +808,7 @@ class MytharusRoom extends Room {
       // which parks a bot client where no mob can reach it. Overworld -> the town porch as before.
       const sf = this.world.safe;
       const rx = sf ? Math.round((sf.x0 + sf.x1) / 2) : SPAWN.x, ry = sf ? Math.round((sf.y0 + sf.y1) / 2) : SPAWN.y;
-      p.health = 100; p.x = rx; p.y = ry; p.inside = false; p.vx = 0; p.vy = 0; p.moving = false; p.mt = Date.now(); // stop dead-reckoning at the spawn
+      p.health = p.maxHealth || maxHpFor(1); p.x = rx; p.y = ry; p.inside = false; p.vx = 0; p.vy = 0; p.moving = false; p.mt = Date.now(); // stop dead-reckoning at the spawn (full scaled-HP pool)
       { const acct = this.accts.get(client && client.sessionId); if (acct) p.prayerMax = Math.max(1, Math.min(65535, econ.skillLvl(acct, "prayer"))); }
       p.prayerPoints = p.prayerMax; p.prayers = 0; // death restores prayer points to full and turns off active prayers
       if (client) { this.lastMove.set(client.sessionId, { x: p.x, y: p.y, t: Date.now() }); client.send("died", { by: by || "" }); } // reset anti-teleport tracker
@@ -848,19 +851,27 @@ class MytharusRoom extends Room {
       // landed were silently rejected — "damage doesn't hit them while they run". LOS still blocks walls.
       const lp = livePos(p); if (Math.hypot(lp.x - mob.x, lp.y - mob.y) > 2.75) return; // must be adjacent (with flee/latency grace)
       if (!losClear(this.world, lp.x, lp.y, mob.x, mob.y)) return; // can't reach THROUGH a rock/tree (cover cuts both ways now)
-      const myAcct = this.accts.get(client.sessionId); const maxHit = maxHitFor(myAcct ? econ.skillLvl(myAcct, "combat") : 1, p.weaponTier); // weapon base + combat-skill-level bonus
-      let dealt = Math.floor(Math.random() * (maxHit + 1)); // RuneScape-style: roll 0..maxHit (0 = a miss)
-      if (p.strengthUntil > atkNow && dealt > 0) dealt = Math.round(dealt * 1.25); // Strength potion: +25% damage while active
-      const strB = prayerBoost(p, "strength"); if (strB > 0 && dealt > 0) dealt = Math.round(dealt * (1 + strB)); // strength prayers: +5/10% damage dealt
-      const accB = prayerBoost(p, "accuracy"); if (accB > 0) dealt = Math.max(dealt, Math.round(maxHit * accB)); // Clarity: raises the roll floor (a 0-roll can't whiff)
+      const myAcct = this.accts.get(client.sessionId); const cLvl = myAcct ? econ.skillLvl(myAcct, "combat") : 1;
+      const maxHit = maxHitFor(cLvl, p.weaponTier); // weapon base + combat-skill-level bonus
+      // OSRS-style accuracy: your attack roll (combat level + weapon, boosted by Clarity) vs the mob's
+      // defence roll (derived from its HP). A miss deals 0 — training combat now improves CONSISTENCY, not just the ceiling.
+      const mdef = MOB_TYPES[mob.type] || MOB_TYPES.wolf;
+      const hitP = hitChance(playerAtkRoll(cLvl, p.weaponTier, prayerBoost(p, "accuracy")), mobDefRoll(mdef.hp));
+      let dealt = 0;
+      if (Math.random() < hitP) {
+        dealt = Math.floor(Math.random() * (maxHit + 1)); // on a HIT: uniform 0..maxHit damage roll (RS)
+        if (p.strengthUntil > atkNow && dealt > 0) dealt = Math.round(dealt * 1.25); // Strength potion: +25% damage while active
+        const strB = prayerBoost(p, "strength"); if (strB > 0 && dealt > 0) dealt = Math.round(dealt * (1 + strB)); // strength prayers: +5/10% damage dealt
+      }
       mob.hp = Math.max(0, mob.hp - dealt); p._combatAt = Date.now(); // attacker is now "in combat" (anti-log)
-      this.broadcast("hitsplat", { id: key, dmg: dealt, by: client.sessionId }); // everyone sees the damage on the mob + triggers the attacker's swing
-      // knockback away from the attacker (respecting collisions)
-      const kx = mob.x - lp.x, ky = mob.y - lp.y, kl = Math.hypot(kx, ky) || 1;
-      const nx = mob.x + (kx / kl) * 0.5, ny = mob.y + (ky / kl) * 0.5;
-      const ob = (xx, yy) => this.world.onBuilding && this.world.onBuilding(xx, yy); // knockback must respect building footprints too, else a hit can shove a mob onto a house roof (mirrors the wander/chase collision below)
-      if (!this.world.isSolid(Math.round(nx), Math.round(mob.y)) && !ob(Math.round(nx), Math.round(mob.y))) mob.x = nx;
-      if (!this.world.isSolid(Math.round(mob.x), Math.round(ny)) && !ob(Math.round(mob.x), Math.round(ny))) mob.y = ny;
+      this.broadcast("hitsplat", { id: key, dmg: dealt, by: client.sessionId }); // everyone sees the damage on the mob (0 = miss) + triggers the attacker's swing
+      if (dealt > 0) { // knockback away from the attacker (respecting collisions) — a MISS doesn't shove the mob
+        const kx = mob.x - lp.x, ky = mob.y - lp.y, kl = Math.hypot(kx, ky) || 1;
+        const nx = mob.x + (kx / kl) * 0.5, ny = mob.y + (ky / kl) * 0.5;
+        const ob = (xx, yy) => this.world.onBuilding && this.world.onBuilding(xx, yy); // knockback must respect building footprints too, else a hit can shove a mob onto a house roof (mirrors the wander/chase collision below)
+        if (!this.world.isSolid(Math.round(nx), Math.round(mob.y)) && !ob(Math.round(nx), Math.round(mob.y))) mob.x = nx;
+        if (!this.world.isSolid(Math.round(mob.x), Math.round(ny)) && !ob(Math.round(mob.x), Math.round(ny))) mob.y = ny;
+      }
       if (mob.hp <= 0) {
         const def = MOB_TYPES[mob.type] || MOB_TYPES.wolf;
         const type = mob.type;
@@ -917,10 +928,25 @@ class MytharusRoom extends Room {
       if (Math.hypot(la.x - lt.x, la.y - lt.y) > 2.0) return;
       a._pvpAt = now;
       const aA = this.accts.get(client.sessionId), tA = this.accts.get(String(m.target || ""));
-      let pdmg = Math.floor(Math.random() * (maxHitFor(aA ? econ.skillLvl(aA, "combat") : 1, a.weaponTier) + 1)); // attacker: weapon base + combat level
-      if (a.strengthUntil > now && pdmg > 0) pdmg = Math.round(pdmg * 1.25); // strength potion applies in PvP too
-      if (tA) pdmg = Math.round(pdmg * (1 - econ.armorReduce(tA.inv))); // defender's armour reduces it (up to 60%)
-      const tPray = prayerReduce(t); if (tPray > 0) pdmg = Math.round(pdmg * (1 - tPray)); // defender's defence/protect prayers (capped 60%)
+      // OSRS-style accuracy (2026-07-10): attacker's attack roll vs the defender's defence roll
+      // (Defence skill + armour + defence prayers). A miss = a block -> trains the defender's Defence.
+      const aLvl = aA ? econ.skillLvl(aA, "combat") : 1;
+      const hitP = hitChance(
+        playerAtkRoll(aLvl, a.weaponTier, prayerBoost(a, "accuracy")),
+        playerDefRoll(tA ? econ.skillLvl(tA, "defence") : 1, tA ? econ.armorReduce(tA.inv) : 0, prayerBoost(t, "defence")),
+      );
+      let pdmg = 0;
+      if (Math.random() < hitP) {
+        pdmg = Math.floor(Math.random() * (maxHitFor(aLvl, a.weaponTier) + 1)); // attacker: weapon base + combat level
+        if (a.strengthUntil > now && pdmg > 0) pdmg = Math.round(pdmg * 1.25); // strength potion applies in PvP too
+        const tPray = prayerReduce(t); if (tPray > 0) pdmg = Math.round(pdmg * (1 - tPray)); // defender's protect prayers (capped 60%)
+      } else if (tA && ((t._atkAt && now - t._atkAt < BALANCE.defence.inCombatMs) || (t._pvpAt && now - t._pvpAt < BALANCE.defence.inCombatMs))) {
+        // blocked while fighting back -> Defence XP for the defender (same in-combat gate as PvE)
+        const xp = Math.min(BALANCE.defence.xpCap, Math.round(BALANCE.defence.xpPerBlock * maxHitFor(aLvl, a.weaponTier)) + 1);
+        const lv = econ.grantXp(tA, "defence", xp);
+        const tc = this.clients.find((c) => c.sessionId === m.target);
+        if (lv && tc) this.afterEcon(tc, t, tA);
+      }
       t.health = Math.max(0, t.health - pdmg); t._combatAt = Date.now(); a._combatAt = Date.now(); // both fighters in combat
       const tClient = this.clients.find((c) => c.sessionId === m.target);
       this.broadcast("pvpsplat", { target: String(m.target), dmg: pdmg, by: a.name }); // everyone (incl. the attacker) sees the damage number over the target
@@ -1107,7 +1133,7 @@ class MytharusRoom extends Room {
       if (p._eatAt && now - p._eatAt < 1500) return false; // eat tick (RS-style): food was an instant ~1200-HP pool — one bite per 1.5s
       if (!econ.take(a, id, 1)) return false;           // must actually hold the food
       const heal = foodHealFor(id);
-      if (heal > 0 && p.health > 0) p.health = Math.min(100, p.health + heal); // server owns health in combat
+      if (heal > 0 && p.health > 0) p.health = Math.min(p.maxHealth || maxHpFor(1), p.health + heal); // server owns health in combat
       p._eatAt = now;
       p._atkAt = now; p._pvpAt = now; // eating counts as your action this beat — the next swing waits a full cooldown
       return true;
@@ -1176,7 +1202,7 @@ class MytharusRoom extends Room {
       if (!econ.drinkPotion(a, which)) return false;
       if (which === "strength") p.strengthUntil = now + 60000;          // +25% mob damage for 60s (applied in attackmob)
       else if (which === "regen") { p.regenUntil = now + 5000; p._regenAt = now; } // heal ~10 HP/s for 5s (applied in updateMobs)
-      else if (which === "health") { p.health = Math.min(100, (p.health || 0) + 50); p._drinkAt = now; } // instant +50 HP (server-authoritative, synced)
+      else if (which === "health") { p.health = Math.min(p.maxHealth || maxHpFor(1), (p.health || 0) + 50); p._drinkAt = now; } // instant +50 HP (server-authoritative, synced)
       else if (which === "speed") p.speedUntil = now + 30000;           // +40% move speed for 30s (client applies the multiplier, gated on this timer)
       else if (which === "antifire") p.antifireUntil = now + 60000;     // halves fire-mob (demon/dragon/imp/obsidian) damage for 60s (applied in updateMobs)
       return true;
@@ -1746,7 +1772,7 @@ class MytharusRoom extends Room {
     // "recover" to the previously-saved number on every switch.
     this.state.players.forEach((p, sid) => { const a = this.accts.get(sid); if (a && a.inv) { a.inv.health = p.health; a.inv.prayerPoints = p.prayerPoints; a.inv.prayers = p.prayers; } }); // persist health + prayer so they carry a map switch (no free heal/refill)
     const now = Date.now();
-    this.state.players.forEach((p) => { if (p.regenUntil > now && p.health > 0 && p.health < 100) { const rB = prayerBoost(p, "restore"); p.health = Math.min(100, p.health + 10 * (rB > 0 ? rB : 1) * dt); } }); // Regen potion: ~10 HP/s while active; Rapid Restore prayer multiplies the rate (mag 2 = 2x)
+    this.state.players.forEach((p) => { const mh = p.maxHealth || maxHpFor(1); if (p.regenUntil > now && p.health > 0 && p.health < mh) { const rB = prayerBoost(p, "restore"); p.health = Math.min(mh, p.health + 10 * (rB > 0 ? rB : 1) * dt); } }); // Regen potion: ~10 HP/s while active; Rapid Restore prayer multiplies the rate (mag 2 = 2x)
     const players = [];
     const combatRoom = this.mapId === "volcano" || (this.world && this.world.isDeep); // volcano + deep maps are combat arenas: mobs aggro even though the client flags players "inside"
     this.state.players.forEach((p) => {
@@ -1802,18 +1828,33 @@ class MytharusRoom extends Room {
             }
           }
           if (!summoned) {
-            const rr = near.ref, red = Math.min(0.6, (rr.helmetTier || 0) * 0.04 + (rr.bodyTier || 0) * 0.12 + (rr.legsTier || 0) * 0.04); // summed armor across helmet/body/legs
-            let hit = Math.floor(Math.random() * (def.dmg + 1)); // RuneScape-style: roll 0..maxHit, then armour reduces it
-            if (m.elite) hit = Math.round(hit * 1.5); // Elite variant (feature A): x1.5 damage
-            hit = Math.round(hit * ((BALANCE.combat && BALANCE.combat.mobDmgScale) ?? 1)); // scale mob damage toward RuneScape levels
-            let dealt = Math.round(hit * (1 - red));
-            if (rr.antifireUntil > now && FIRE_MOBS.has(m.type)) dealt = Math.round(dealt * 0.5); // Antifire potion (feature D): halves fire-mob damage while active
-            const pray = prayerReduce(rr); if (pray > 0) dealt = Math.round(dealt * (1 - pray)); // defence/protect prayers — Protect from Melee is the big one (cap 60%)
+            // 2026-07-10 rework: OSRS-style accuracy. Armour + the Defence skill now make you harder to
+            // HIT (they live in the defence roll) instead of flatly shrinking damage; protect prayers
+            // remain a flat reduction on landed hits. A BLOCKED (missed) hit trains Defence.
+            const rr = near.ref, vc = this.clientForPlayer(near.ref);
+            const vAcct = vc ? this.accts.get(vc.sessionId) : null;
+            const red = Math.min(0.6, (rr.helmetTier || 0) * 0.04 + (rr.bodyTier || 0) * 0.12 + (rr.legsTier || 0) * 0.04); // summed armor across helmet/body/legs -> defence-roll equipment bonus
+            const defLvl = vAcct ? econ.skillLvl(vAcct, "defence") : 1;
+            const hitP = hitChance(mobAtkRoll(def.dmg), playerDefRoll(defLvl, red, prayerBoost(rr, "defence")));
+            const scale = (BALANCE.combat && BALANCE.combat.mobDmgScale) ?? 1;
+            let dealt = 0;
+            if (Math.random() < hitP) {
+              let hit = Math.floor(Math.random() * (def.dmg + 1)); // on a HIT: uniform 0..dmg roll (RS)
+              if (m.elite) hit = Math.round(hit * 1.5); // Elite variant (feature A): x1.5 damage
+              dealt = Math.round(hit * scale); // scale mob damage toward the 20..216 HP band
+              if (rr.antifireUntil > now && FIRE_MOBS.has(m.type)) dealt = Math.round(dealt * 0.5); // Antifire potion (feature D): halves fire-mob damage while active
+              const pray = prayerReduce(rr); if (pray > 0) dealt = Math.round(dealt * (1 - pray)); // protect prayers — flat reduction on landed hits (cap 60%)
+            } else if (vAcct && rr._atkAt && now - rr._atkAt < BALANCE.defence.inCombatMs) {
+              // BLOCK: Defence XP for the damage you just avoided — only while actively fighting back
+              // (swung at something in the last 12s), so AFK-tanking a mob pit trains nothing.
+              const xp = Math.min(BALANCE.defence.xpCap, Math.round(BALANCE.defence.xpPerBlock * def.dmg * scale) + 1);
+              const lv = econ.grantXp(vAcct, "defence", xp);
+              if (lv && vc) this.afterEcon(vc, rr, vAcct); // level check + ship the XP in the snapshot
+            }
             near.ref.health = Math.max(0, near.ref.health - dealt); near.ref._combatAt = Date.now(); // victim in combat (anti-log)
-            const vc = this.clientForPlayer(near.ref);
             // tell everyone: lunge this mob + spray blood at the victim + show the damage number (so you see others take hits);
             // ranged:true lets the client draw a projectile streak (in def.blood) instead of a melee lunge
-            this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood, dmg: dealt, ranged: !!def.range });
+            this.broadcast("mobattack", { id: key, x: near.x, y: near.y, victim: vc ? vc.sessionId : "", blood: def.blood, dmg: dealt, blocked: dealt === 0, ranged: !!def.range });
             if (near.ref.health <= 0) this.respawn(near.ref, vc, (m.elite ? "Elite " : "") + def.label);
           }
         }
@@ -1881,7 +1922,7 @@ class MytharusRoom extends Room {
     p.moving = false;
     p.inside = false;
     p.equip = "hoe";
-    p.health = 100;
+    p.maxHealth = maxHpFor(1); p.health = p.maxHealth; // guests: level-1 pool (20); authed joins overwrite below
     p.combatLevel = 1; // guests / pre-auth default; authed joins overwrite from the account below
     p.prayers = 0; p.prayerMax = 1; p.prayerPoints = 1; // guests: a 1-point pool; authed joins overwrite from the Prayer level below
     p.connected = true;
@@ -1926,7 +1967,9 @@ class MytharusRoom extends Room {
       p.prayerPoints = (typeof acct.inv.prayerPoints === "number") ? Math.max(0, Math.min(p.prayerMax, Math.floor(acct.inv.prayerPoints))) : p.prayerMax;
       p.prayers = (typeof acct.inv.prayers === "number") ? (acct.inv.prayers & 0xff) : 0;
       if (acct.inv.look) p.look = JSON.stringify(sanitizeLook(acct.inv.look)); // restore saved look
-      if (typeof acct.inv.health === "number" && acct.inv.health > 0) p.health = acct.inv.health; // restore saved health (no logout-to-heal / map-switch-heal)
+      p.maxHealth = maxHpFor(econ.skillLvl(acct, "combat")); // scaling Hitpoints: 18 + 2×combat level
+      p.health = p.maxHealth; // default full…
+      if (typeof acct.inv.health === "number" && acct.inv.health > 0) p.health = Math.min(p.maxHealth, acct.inv.health); // …but restore saved health (no logout-to-heal), clamped to the new max
       this.accts.set(client.sessionId, acct); // authed players get the authoritative account + persistence
       this.acctKeys.set(client.sessionId, authed); // marketplace identity (token account, not display name)
       ONLINE.set(authed, { p, acct, client }); // global registry so cross-map trades reach them
