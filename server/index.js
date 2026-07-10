@@ -1936,11 +1936,14 @@ class MytharusRoom extends Room {
       if (JOINING.has(authed)) throw new Error("WORLD_BUSY:" + WORLD_ID);
       JOINING.add(authed);
       try {
-      // ONE live session per account, RS-style: this join TAKES the seat (kicks any other session).
-      // The world that previously held it detects the loss on its next heartbeat and evicts its ghost,
-      // poisoning that stale copy so it can never overwrite this session's state. Stale rows expire in 45s.
+      // ONE live session per account, FAIL-CLOSED across nodes: the seat is an atomic Postgres lock. This
+      // login succeeds only if no OTHER world already holds a fresh seat for the account — an account live on
+      // two nodes at once is the multi-node escrow-DUPLICATION precondition, so we REFUSE the login rather than
+      // steal-then-lazily-evict (the old 5s window that the dupe exploited). Same-node relogin + taking over a
+      // STALE seat (crashed node, past the 45s TTL) still pass; onLeave frees the seat so world-switch is instant.
+      // Thrown BEFORE any account/state mutation below, so the join is cleanly rejected.
       const lock = await store.acquireWorldSession(authed, WORLD_ID, 45000);
-      if (lock.stole && lock.stole !== WORLD_ID) console.log(`~ ${authed} seat taken from World ${lock.stole} (kick-on-login)`);
+      if (!lock.ok) { console.log(`x ${authed} login refused — already live on World ${lock.heldBy} (single-session lock)`); throw new Error("logged_in_elsewhere:" + (lock.heldBy || "?")); }
       // identity = the wallet ADDRESS (the signed token); display = the chosen username (set below)
       // or a short address until they pick one. Client-claimed names are ignored.
       p.name = authed.startsWith("0x") ? (authed.slice(0, 6) + "…" + authed.slice(-4)) : authed.slice(0, 16);

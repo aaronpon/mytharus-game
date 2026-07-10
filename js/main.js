@@ -2486,6 +2486,7 @@ net.onDisconnect = () => showConnLost(); // online-only: pause + overlay until w
     showConnLost("connect");
     ok = await net.connect(username, { x: player.gx, y: player.gy }, token, clientMap);
     if (!ok) {
+      if ((net.lastJoinError || "").startsWith("logged_in_elsewhere")) { hideConnLost(); if (net.onKicked) net.onKicked(); return; } // single-session lock: this account is live on another world/tab — stop retrying, show the "logged in elsewhere" screen
       showConnLost("retry");
       const delay = Math.min(8000, 1000 * Math.pow(2, attempt));
       await new Promise((res) => { const t = setTimeout(res, delay); connRetryNow = () => { clearTimeout(t); res(); }; });

@@ -203,18 +203,23 @@ export async function migrateExchangeToGlobal() {
 // A join acquires the row; a fresh row held by ANOTHER world rejects the join. Rows go stale after
 // ttlMs (crash safety) — the heartbeat keeps online accounts fresh.
 export async function acquireWorldSession(name, world, ttlMs) {
-  // Always TAKES the seat (RS-style: a new login kicks the old session). Returns the world that
-  // previously held it (if any and still fresh) so the caller can note "kicked from World N"; the
-  // old world's heartbeat then detects the loss and evicts its ghost.
-  const p = await init(), now = Date.now();
-  const prev = await p.query("SELECT world, seen FROM world_sessions WHERE name = $1", [key(name)]);
-  const stole = prev.rows[0] && prev.rows[0].world !== String(world) && (now - jnum(prev.rows[0].seen)) < Math.max(1000, ttlMs | 0) ? prev.rows[0].world : null;
-  await p.query(
+  // FAIL-CLOSED single-session lock (anti-dupe). The seat is claimed ONLY IF no OTHER world already holds a
+  // FRESH seat for this account. The conditional upsert is ONE atomic statement, so two simultaneous logins
+  // for the same account can NEVER both win — which makes the same account being live on two nodes (the
+  // multi-node escrow-duplication precondition) impossible. Same-world reclaim (reconnect / same-node relogin)
+  // and taking over a STALE seat (past the TTL, e.g. a crashed node) both still succeed. Returns {ok:false,
+  // heldBy} when another live node blocks the login — the caller refuses the join.
+  const p = await init(), now = Date.now(), stale = now - Math.max(1000, ttlMs | 0);
+  const r = await p.query(
     `INSERT INTO world_sessions(name, world, seen) VALUES($1,$2,$3)
-     ON CONFLICT(name) DO UPDATE SET world = EXCLUDED.world, seen = EXCLUDED.seen`,
-    [key(name), String(world), now]
+     ON CONFLICT(name) DO UPDATE SET world = EXCLUDED.world, seen = EXCLUDED.seen
+       WHERE world_sessions.world = EXCLUDED.world OR world_sessions.seen < $4::bigint
+     RETURNING world`,
+    [key(name), String(world), now, stale]
   );
-  return { ok: true, stole };
+  if (r.rows.length) return { ok: true };
+  const held = await p.query("SELECT world FROM world_sessions WHERE name = $1", [key(name)]);
+  return { ok: false, heldBy: held.rows[0] ? held.rows[0].world : null };
 }
 // Re-asserts ownership of every name (missing rows are re-inserted — self-heal after an expiry that
 // nobody claimed) and returns the names it could NOT keep: those seats were seized by another world
