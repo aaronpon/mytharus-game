@@ -54,6 +54,7 @@ MOBS = {  # id : short creature description (low-poly bestiary portrait)
 ICONS = {
     # id : (output path, subject)
     "combat":      ("img/skills/combat.png", "Two crossed steel swords with gold hilts"),
+    "defence":     ("img/skills/defence.png", "A tall steel kite shield with gold trim edges and a small gold diamond emblem in the centre"),
     "mining":      ("img/skills/mining.png", "A steel mining pickaxe with a wooden handle"),
     "woodcutting": ("img/skills/woodcutting.png", "A woodcutting axe with a wooden handle"),
     "fishing":     ("img/skills/fishing.png", "A fishing rod with a hanging hook, and a small fish"),
